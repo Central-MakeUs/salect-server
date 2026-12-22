@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
 
 /**
- * API마다 문서에 붙일 에러 코드를 정한다. {@link ApiErrorCodes}에 적은 코드에, 인증이 필요한 API라면 401(A001)을 더한다. 응답 모양은
+ * API마다 문서에 붙일 에러 코드를 정한다. {@link ApiErrorCodes}에 적은 코드에, 인증이 필요한 API라면 401(A001·A003)을 더한다. 응답 모양은
  * {@link ErrorResponseExamples}가 만든다.
  */
 @Component
@@ -49,6 +49,7 @@ public class ErrorExampleCustomizer implements OperationCustomizer {
         }
         if (requiresAuthentication(operation)) {
             codes.add(ErrorCode.UNAUTHORIZED);
+            codes.add(ErrorCode.ACCESS_TOKEN_EXPIRED);
         }
         return codes.stream().distinct().toList();
     }

@@ -20,6 +20,16 @@ public enum ErrorCode {
     // ===== 인증/인가 (A) =====
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "A001", "인증이 필요합니다."),
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "A002", "접근 권한이 없습니다."),
+    ACCESS_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "A003", "인증이 만료되었습니다."),
+    INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "A004", "다시 로그인해 주세요."),
+    INVALID_SOCIAL_TOKEN(HttpStatus.UNAUTHORIZED, "A005", "소셜 로그인 정보를 확인할 수 없습니다."),
+    INVALID_SIGNUP_TOKEN(HttpStatus.UNAUTHORIZED, "A006", "가입 시간이 지났습니다. 다시 로그인해 주세요."),
+    SOCIAL_KEY_UNAVAILABLE(
+            HttpStatus.SERVICE_UNAVAILABLE, "A007", "소셜 로그인 서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."),
+
+    // ===== 사용자 (U) =====
+    TERMS_NOT_AGREED(HttpStatus.BAD_REQUEST, "U001", "필수 약관에 모두 동의해 주세요."),
+    ALREADY_REGISTERED(HttpStatus.CONFLICT, "U002", "이미 가입된 계정입니다."),
     ;
 
     private final HttpStatus status;
