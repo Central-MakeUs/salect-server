@@ -1,15 +1,29 @@
 package com.salect.global.security;
 
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 /**
  * 보안 필터 체인 설정.
@@ -20,10 +34,17 @@ import org.springframework.security.web.access.AccessDeniedHandler;
  * <p>기본은 "전부 인증 필요"다. 공개 경로는 감사하기 쉽게 이 클래스 한 곳에서만 연다.
  */
 @Configuration
+@Import(JwtConfig.class)
 @RequiredArgsConstructor
 public class SecurityConfig {
 
     private static final String[] PUBLIC_PATHS = {"/actuator/health", "/error"};
+    private static final RequestMatcher PUBLIC_API =
+            new OrRequestMatcher(
+                    publicApi(HttpMethod.GET, "/api/v1/terms"),
+                    publicApi(HttpMethod.POST, "/api/v1/auth/social/login"),
+                    publicApi(HttpMethod.POST, "/api/v1/auth/signup"),
+                    publicApi(HttpMethod.POST, "/api/v1/auth/refresh"));
     private static final String[] SWAGGER_PATHS = {
         "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**"
     };
@@ -33,7 +54,9 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http, @Value("${springdoc.api-docs.enabled:true}") boolean swaggerEnabled)
+            HttpSecurity http,
+            JwtDecoder jwtDecoder,
+            @Value("${springdoc.api-docs.enabled:true}") boolean swaggerEnabled)
             throws Exception {
         http.csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -41,9 +64,11 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(
                         session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .addFilter(accessTokenFilter(jwtDecoder))
                 .authorizeHttpRequests(
                         auth -> {
                             auth.requestMatchers(PUBLIC_PATHS).permitAll();
+                            auth.requestMatchers(PUBLIC_API).permitAll();
                             // Swagger가 켜진 환경(local·dev)에서만 문서 경로를 연다
                             if (swaggerEnabled) {
                                 auth.requestMatchers(SWAGGER_PATHS).permitAll();
@@ -55,5 +80,31 @@ public class SecurityConfig {
                                 e.authenticationEntryPoint(authenticationEntryPoint) // 401 → A001
                                         .accessDeniedHandler(accessDeniedHandler)); // 403 → A002
         return http.build();
+    }
+
+    // oauth2ResourceServer() DSL은 /.well-known/oauth-protected-resource까지 공개하므로 필터만 직접 등록한다
+    private BearerTokenAuthenticationFilter accessTokenFilter(JwtDecoder jwtDecoder) {
+        JwtAuthenticationProvider provider = new JwtAuthenticationProvider(jwtDecoder);
+        provider.setJwtAuthenticationConverter(SecurityConfig::toAuthentication);
+
+        BearerTokenAuthenticationConverter bearerToken = new BearerTokenAuthenticationConverter();
+        BearerTokenAuthenticationFilter filter =
+                new BearerTokenAuthenticationFilter(
+                        new ProviderManager(provider),
+                        // 앱이 모든 요청에 토큰을 붙여도, 만료된 토큰 때문에 재발급 같은 공개 API가 막히지 않게 한다
+                        request ->
+                                PUBLIC_API.matches(request) ? null : bearerToken.convert(request));
+        filter.setAuthenticationEntryPoint(authenticationEntryPoint);
+        return filter;
+    }
+
+    // 컨트롤러가 @AuthenticationPrincipal Long userId로 받도록 주체를 회원 번호로 둔다
+    private static AbstractAuthenticationToken toAuthentication(Jwt jwt) {
+        return UsernamePasswordAuthenticationToken.authenticated(
+                Long.valueOf(jwt.getSubject()), null, List.of());
+    }
+
+    private static RequestMatcher publicApi(HttpMethod method, String path) {
+        return PathPatternRequestMatcher.pathPattern(method, path);
     }
 }

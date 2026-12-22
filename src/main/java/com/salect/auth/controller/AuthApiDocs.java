@@ -1,0 +1,54 @@
+package com.salect.auth.controller;
+
+import com.salect.auth.dto.RefreshTokenRequest;
+import com.salect.auth.dto.SignupRequest;
+import com.salect.auth.dto.SocialLoginRequest;
+import com.salect.auth.dto.SocialLoginResponse;
+import com.salect.auth.dto.TokenResponse;
+import com.salect.global.error.ErrorCode;
+import com.salect.global.swagger.ApiErrorCodes;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
+/** 인증 API 문서. */
+@Tag(name = "Auth", description = "로그인·가입·토큰")
+public interface AuthApiDocs {
+
+    @Operation(
+            summary = "소셜 로그인",
+            description =
+                    """
+                    소셜 SDK로 받은 ID 토큰과 그때 쓴 nonce를 보낸다.
+                    status가 LOGGED_IN이면 tokens를, SIGNUP_REQUIRED이면 30분 동안 쓸 수 있는 signupToken을 준다.""")
+    @SecurityRequirements
+    @ApiErrorCodes({
+        ErrorCode.INVALID_INPUT_VALUE,
+        ErrorCode.INVALID_SOCIAL_TOKEN,
+        ErrorCode.SOCIAL_KEY_UNAVAILABLE
+    })
+    SocialLoginResponse login(SocialLoginRequest request);
+
+    @Operation(
+            summary = "가입",
+            description = "동의한 약관만 agreements에 담아 보낸다. U001이면 같은 signupToken으로 다시 시도할 수 있다.")
+    @SecurityRequirements
+    @ApiErrorCodes({
+        ErrorCode.INVALID_INPUT_VALUE,
+        ErrorCode.INVALID_SIGNUP_TOKEN,
+        ErrorCode.TERMS_NOT_AGREED,
+        ErrorCode.ALREADY_REGISTERED
+    })
+    TokenResponse signup(SignupRequest request);
+
+    @Operation(
+            summary = "토큰 재발급",
+            description = "Access Token과 Refresh Token을 모두 새로 준다. 앱은 이전 Refresh Token을 버린다.")
+    @SecurityRequirements
+    @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE, ErrorCode.INVALID_REFRESH_TOKEN})
+    TokenResponse refresh(RefreshTokenRequest request);
+
+    @Operation(summary = "로그아웃", description = "이 기기의 로그인만 끝낸다. 이미 없는 토큰이어도 204를 준다.")
+    @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE})
+    void logout(Long userId, RefreshTokenRequest request);
+}

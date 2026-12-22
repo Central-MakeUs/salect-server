@@ -23,12 +23,39 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | Cloud Run | `salect-server` (최대 3대) | `salect-server-dev` (최대 1대) | 1 CPU · 1Gi · 최소 0 · 시작 CPU 부스트 |
 | Cloud SQL DB / 사용자 | `salect` | `salect_dev` | 인스턴스 `salect-db` (PostgreSQL 17, db-f1-micro, 매일 03:00 백업, 삭제 보호) |
 | Secret Manager | `salect-db-password` | `salect-dev-db-password` | Cloud Run 환경변수 `DB_PASSWORD`로 주입 |
+| Secret Manager | `salect-jwt-secret` | `salect-dev-jwt-secret` | Cloud Run 환경변수 `JWT_SECRET`으로 주입. 환경마다 값이 다르다 |
 | 실행 계정 | `salect-run` | `salect-run-dev` | Cloud SQL 접속 + 자기 환경 Secret만 읽기 |
 | 배포 계정 | `salect-deployer` | `salect-deployer-dev` | 개발 계정은 `salect-server-dev`에만 배포 가능 |
 | Artifact Registry | `salect` (공용) | | 이미지 `salect-server:<커밋 7자리>` |
 | Workload Identity | `github-actions/salect-server` | | 이 저장소의 **main 토큰 → 운영 계정, develop 토큰 → 개발 계정**만 빌릴 수 있다 |
 
 커넥션 한도: `db-f1-micro`는 동시 접속이 적다. 운영 3대 × 풀 5 + 개발 1대 × 풀 3 = 최대 18로 묶어 두었다. 최대 인스턴스나 풀 크기를 늘리면 합을 다시 본다.
+
+### 인증 환경변수
+
+| 이름 | 넣는 곳 | 없을 때 |
+|---|---|---|
+| `JWT_SECRET` | Secret Manager (32바이트 이상 임의 값) | 서버가 뜨지 않아 배포가 실패한다 |
+| `KAKAO_NATIVE_APP_KEY` | Cloud Run 일반 환경변수 (앱에 들어가는 값이라 비밀값이 아니다) | 서버는 뜨지만 카카오 로그인을 모두 거부한다(A005) |
+
+`deploy.yml`은 이미지만 바꾸고 환경변수·Secret은 기존 서비스 설정을 이어받으므로 한 번만 연결하면 된다.
+`JWT_SECRET`은 개발·운영 모두 연결했다 (2026-12-22). 운영에는 아래 명령을 썼다.
+
+```bash
+P=salect-518504; R=asia-northeast3
+openssl rand -base64 48 | tr -d '\n' | gcloud secrets create salect-jwt-secret --data-file=- --project $P
+gcloud secrets add-iam-policy-binding salect-jwt-secret --project $P \
+  --member=serviceAccount:salect-run@${P}.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+gcloud run services update salect-server --region $R --project $P \
+  --update-secrets JWT_SECRET=salect-jwt-secret:latest --no-traffic
+```
+
+카카오 앱 키를 받으면 서비스마다 넣는다. 개발 서버는 서비스 이름만 `salect-server-dev`로 바꾼다.
+
+```bash
+gcloud run services update salect-server --region asia-northeast3 --project salect-518504 \
+  --update-env-vars KAKAO_NATIVE_APP_KEY=<네이티브 앱 키>
+```
 
 ## 배포
 
@@ -100,6 +127,10 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
      --role=roles/cloudsql.client --condition=None
    gcloud secrets add-iam-policy-binding salect-db-password --project $P \
      --member=serviceAccount:salect-run@$P.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+   # Access Token 서명 키
+   openssl rand -base64 48 | tr -d '\n' | gcloud secrets create salect-jwt-secret --data-file=- --project $P
+   gcloud secrets add-iam-policy-binding salect-jwt-secret --project $P \
+     --member=serviceAccount:salect-run@${P}.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
    ```
 3. 첫 배포 (Cloud Run 서비스 생성 — 이후 배포는 deploy.yml이 이 설정을 이어받는다)
    ```bash
@@ -109,7 +140,7 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
      --service-account salect-run@$P.iam.gserviceaccount.com --allow-unauthenticated \
      --cpu 1 --memory 1Gi --min-instances 0 --max-instances 3 --cpu-boost --timeout 60 \
      --set-env-vars "SPRING_PROFILES_ACTIVE=prod,DB_USERNAME=salect,DB_URL=jdbc:postgresql:///salect?cloudSqlInstance=$P:$R:salect-db&socketFactory=com.google.cloud.sql.postgres.SocketFactory" \
-     --set-secrets DB_PASSWORD=salect-db-password:latest
+     --set-secrets DB_PASSWORD=salect-db-password:latest,JWT_SECRET=salect-jwt-secret:latest
    ```
 4. 개발 환경 (같은 인스턴스에 DB·사용자·Secret·실행 계정·서비스를 따로 만든다)
    ```bash
@@ -122,11 +153,14 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
      --role=roles/cloudsql.client --condition=None
    gcloud secrets add-iam-policy-binding salect-dev-db-password --project $P \
      --member=serviceAccount:salect-run-dev@$P.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+   openssl rand -base64 48 | tr -d '\n' | gcloud secrets create salect-dev-jwt-secret --data-file=- --project $P
+   gcloud secrets add-iam-policy-binding salect-dev-jwt-secret --project $P \
+     --member=serviceAccount:salect-run-dev@${P}.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
    # zsh에서는 "$P:a…"가 경로 수식자로 해석되므로 반드시 ${P}로 감싼다
    gcloud run deploy salect-server-dev --project $P --region $R --image <이미지> \
      --service-account salect-run-dev@${P}.iam.gserviceaccount.com --allow-unauthenticated \
      --cpu 1 --memory 1Gi --min-instances 0 --max-instances 1 --cpu-boost --timeout 60 \
      --set-env-vars "SPRING_PROFILES_ACTIVE=dev,DB_USERNAME=salect_dev,DB_URL=jdbc:postgresql:///salect_dev?cloudSqlInstance=${P}:${R}:salect-db&socketFactory=com.google.cloud.sql.postgres.SocketFactory" \
-     --set-secrets DB_PASSWORD=salect-dev-db-password:latest
+     --set-secrets DB_PASSWORD=salect-dev-db-password:latest,JWT_SECRET=salect-dev-jwt-secret:latest
    ```
 5. GitHub Actions 연결: `bash deploy/setup-gcp.sh` → 출력된 값을 저장소 Variables(`GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`, `GCP_DEPLOY_SA_DEV`)에 등록

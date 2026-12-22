@@ -1,5 +1,6 @@
 package com.salect.global.swagger;
 
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -78,11 +79,39 @@ class SwaggerDocsTest {
     }
 
     @Test
+    @DisplayName("인증이 필요한 API에는 토큰 만료 401(A003) 예시도 자동으로 붙는다")
+    void protectedApi_documented_hasExpiredTokenExample() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(
+                        jsonPath(
+                                        ITEM_GET
+                                                + ".responses['401']."
+                                                + PROBLEM_JSON
+                                                + ".examples.A003.value.code")
+                                .value("A003"));
+    }
+
+    @Test
     @DisplayName("@SecurityRequirements()로 공개 표시한 API에는 401이 붙지 않는다")
     void publicApi_documented_hasNoUnauthorizedResponse() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(jsonPath(PUBLIC_GET + ".responses").value(not(hasKey("401"))))
                 .andExpect(jsonPath(PUBLIC_GET + ".security").isEmpty());
+    }
+
+    @Test
+    @DisplayName("로그인 응답의 signupToken과 tokens는 null일 수 있다고 표시된다")
+    void loginResponse_exclusiveFields_areNullable() throws Exception {
+        String properties = "$.components.schemas.SocialLoginResponse.properties";
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(
+                        jsonPath(properties + ".signupToken.type")
+                                .value(containsInAnyOrder("string", "null")))
+                .andExpect(jsonPath(properties + ".tokens['$ref']").doesNotExist())
+                .andExpect(
+                        jsonPath(properties + ".tokens.oneOf[0]['$ref']")
+                                .value("#/components/schemas/TokenResponse"))
+                .andExpect(jsonPath(properties + ".tokens.oneOf[1].type").value("null"));
     }
 
     @Tag(name = "DocsTest", description = "Swagger 설정 검증용")

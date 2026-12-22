@@ -31,6 +31,8 @@ dependencies {
 
 	// Security
 	implementation("org.springframework.boot:spring-boot-starter-security")
+	// JWT 발급·검증 (우리 Access Token, 카카오 ID 토큰)
+	implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
 
 	// Database
 	implementation("org.springframework.boot:spring-boot-starter-data-jpa")
