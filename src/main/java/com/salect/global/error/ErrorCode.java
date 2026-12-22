@@ -1,0 +1,50 @@
+package com.salect.global.error;
+
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+
+/**
+ * 에러 코드는 이 enum 한 곳에서 관리한다 (컨벤션 7장).
+ * 형식은 도메인 접두어 1자 + 3자리 숫자. 한 번 배포된 코드값의 의미는 바꾸지 않는다.
+ */
+@Getter
+@RequiredArgsConstructor
+public enum ErrorCode {
+
+    // ===== 공통 (C) =====
+    INVALID_INPUT_VALUE(HttpStatus.BAD_REQUEST, "C001", "입력값이 올바르지 않습니다."),
+    METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "C002", "허용되지 않은 요청입니다."),
+    ENTITY_NOT_FOUND(HttpStatus.NOT_FOUND, "C003", "요청한 리소스를 찾을 수 없습니다."),
+    UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "C004", "지원하지 않는 요청 형식입니다."),
+    INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "C999", "서버 오류가 발생했습니다."),
+
+    // ===== 인증/인가 (A) =====
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "A001", "인증이 필요합니다."),
+    ACCESS_DENIED(HttpStatus.FORBIDDEN, "A002", "접근 권한이 없습니다."),
+    ;
+
+    private final HttpStatus status;
+    private final String code;
+    private final String message;
+
+    /**
+     * 프레임워크 예외(405·415 등)의 HTTP 상태에 대응하는 공통 코드를 고른다.
+     * 딱 맞는 코드가 없으면 4xx는 C001, 5xx는 C999로 보낸다.
+     */
+    public static ErrorCode fromFrameworkStatus(HttpStatusCode status) {
+        return switch (status.value()) {
+            case 400 -> INVALID_INPUT_VALUE;
+            case 404 -> ENTITY_NOT_FOUND;
+            case 405 -> METHOD_NOT_ALLOWED;
+            case 415 -> UNSUPPORTED_MEDIA_TYPE;
+            default -> status.is5xxServerError() ? INTERNAL_SERVER_ERROR : INVALID_INPUT_VALUE;
+        };
+    }
+
+    /** 이 코드의 HTTP 상태가 주어진 상태와 같은지. 대체 코드로 매핑된 경우를 가려낼 때 쓴다. */
+    public boolean matches(HttpStatusCode other) {
+        return status.value() == other.value();
+    }
+}
