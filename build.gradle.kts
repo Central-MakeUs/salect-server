@@ -22,6 +22,7 @@ repositories {
 
 // Spring Boot BOM이 관리하지 않는 라이브러리 버전
 val springdocVersion = "3.2.1"
+val cloudSqlSocketFactoryVersion = "1.31.2"
 
 dependencies {
 	// Web
@@ -36,6 +37,8 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-flyway")
 	implementation("org.flywaydb:flyway-database-postgresql")
 	runtimeOnly("org.postgresql:postgresql")
+	// 운영(Cloud Run)에서 Cloud SQL에 IP 노출 없이 소켓으로 붙는다
+	runtimeOnly("com.google.cloud.sql:postgres-socket-factory:$cloudSqlSocketFactoryVersion")
 
 	// API 문서 (Swagger)
 	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:$springdocVersion")
@@ -66,6 +69,14 @@ dependencies {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+}
+
+// 배포 이미지(Dockerfile)가 찾기 쉽게 실행 jar 이름을 고정하고, 쓰지 않는 plain jar는 만들지 않는다
+tasks.bootJar {
+	archiveFileName = "app.jar"
+}
+tasks.jar {
+	enabled = false
 }
 
 // 포맷: google-java-format AOSP 스타일(4칸 들여쓰기). pre-commit 훅이 커밋 전에 자동 적용한다.
