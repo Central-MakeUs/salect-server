@@ -444,8 +444,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
 ```java
 http.exceptionHandling(e -> e
-        .authenticationEntryPoint(restAuthEntryPoint)     // 401 → ProblemDetail(A001)
-        .accessDeniedHandler(restAccessDeniedHandler));   // 403 → ProblemDetail(A002)
+        .authenticationEntryPoint(authenticationEntryPoint)  // 401 → ProblemDetail(A001)
+        .accessDeniedHandler(accessDeniedHandler));          // 403 → ProblemDetail(A002)
 ```
 
 ### 6.5 근거
