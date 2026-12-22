@@ -19,6 +19,6 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Testcontainers가 러너의 Docker로 PostgreSQL을 띄운다
-      - name: Test
-        run: ./gradlew test
+      # 포맷(Spotless)·규칙(Checkstyle)·테스트를 함께 검사한다. 테스트는 러너의 Docker로 PostgreSQL을 띄운다.
+      - name: Check
+        run: ./gradlew check
