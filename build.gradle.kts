@@ -1,7 +1,9 @@
 plugins {
 	java
+	checkstyle
 	id("org.springframework.boot") version "4.2.1"
 	id("io.spring.dependency-management") version "1.1.7"
+	id("com.diffplug.spotless") version "8.9.0"
 }
 
 group = "com.salect"
@@ -64,4 +66,30 @@ dependencies {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+}
+
+// 포맷: google-java-format AOSP 스타일(4칸 들여쓰기). pre-commit 훅이 커밋 전에 자동 적용한다.
+spotless {
+	java {
+		target("src/**/*.java")
+		googleJavaFormat().aosp()
+		removeUnusedImports()
+	}
+}
+
+// 규칙 검사: 포맷은 Spotless가 맡으므로 네이밍·임포트·기본 품질 규칙만 본다.
+checkstyle {
+	toolVersion = "14.5.0"
+	configFile = file("config/checkstyle/checkstyle.xml")
+}
+
+// 클론 후 첫 빌드 때 .githooks를 git 훅 경로로 등록한다. 수동으로 하려면: git config core.hooksPath .githooks
+val gitDir = layout.projectDirectory.dir(".git").asFile
+val installGitHooks by tasks.registering(Exec::class) {
+	description = ".githooks를 git 훅 경로로 등록한다."
+	onlyIf { gitDir.exists() }
+	commandLine("git", "config", "core.hooksPath", ".githooks")
+}
+tasks.named("compileJava") {
+	dependsOn(installGitHooks)
 }
