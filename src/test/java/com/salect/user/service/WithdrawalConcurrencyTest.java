@@ -1,0 +1,307 @@
+package com.salect.user.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+
+import com.salect.auth.domain.SocialProvider;
+import com.salect.auth.dto.LoginStatus;
+import com.salect.auth.dto.SignupRequest;
+import com.salect.auth.dto.SocialLoginRequest;
+import com.salect.auth.dto.SocialLoginResponse;
+import com.salect.auth.service.SignupService;
+import com.salect.auth.service.SocialLoginService;
+import com.salect.auth.service.TokenService;
+import com.salect.global.error.BusinessException;
+import com.salect.global.error.ErrorCode;
+import com.salect.global.security.JwtConfig;
+import com.salect.global.security.SocialIdTokenVerifier;
+import com.salect.global.security.SocialUnlinker;
+import com.salect.support.Concurrently;
+import com.salect.support.ServiceDbTest;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** 탈퇴와 다른 요청이 겹치는 순서를 고정해, 오류와 교착 없이 끝나고 탈퇴한 회원의 토큰이 남지 않는지 확인한다. */
+@ServiceDbTest
+@Import({WithdrawalServiceTest.Services.class, JwtConfig.class})
+class WithdrawalConcurrencyTest {
+
+    private static final String KAKAO_USER_ID = "1001";
+
+    /** 다른 요청이 들어온 때의 탈퇴 진행 상태. */
+    enum Progress {
+        USER_LOCKED,
+        DELETED_NOT_COMMITTED
+    }
+
+    @Autowired private WithdrawalService withdrawalService;
+    @Autowired private UserDeletionService userDeletionService;
+    @Autowired private SocialLoginService socialLoginService;
+    @Autowired private SignupService signupService;
+    @Autowired private TokenService tokenService;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private TransactionTemplate transactionTemplate;
+    @MockitoBean private SocialIdTokenVerifier idTokenVerifier;
+    @MockitoBean private SocialUnlinker unlinker;
+
+    private Long userId;
+
+    @BeforeEach
+    void setUp() {
+        given(idTokenVerifier.verify(any(), any())).willReturn(KAKAO_USER_ID);
+        userId =
+                jdbc.queryForObject(
+                        "insert into users (created_at, updated_at) values (now(), now())"
+                                + " returning id",
+                        Long.class);
+        jdbc.update(
+                "insert into social_accounts"
+                        + " (user_id, provider, provider_user_id, created_at, updated_at)"
+                        + " values (?, 'KAKAO', ?, now(), now())",
+                userId,
+                KAKAO_USER_ID);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 재발급은 기다렸다가 A004로 끝난다")
+    void refresh_duringWithdrawal_isInvalidToken(Progress progress) throws Exception {
+        String token = tokenService.issue(userId).refreshToken();
+
+        Object result = runDuringDeletion(progress, () -> tokenService.refresh(token));
+
+        assertErrorCode(result, ErrorCode.INVALID_REFRESH_TOKEN);
+        assertNothingLeft();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 로그인은 기다렸다가 신규 가입 흐름으로 끝난다")
+    void login_duringWithdrawal_requiresSignup(Progress progress) throws Exception {
+        Object result = runDuringDeletion(progress, this::login);
+
+        assertThat(result)
+                .isInstanceOfSatisfying(
+                        SocialLoginResponse.class,
+                        response -> {
+                            assertThat(response.status()).isEqualTo(LoginStatus.SIGNUP_REQUIRED);
+                            assertThat(response.signupToken()).isNotNull();
+                        });
+        assertNothingLeft();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 로그아웃은 오류 없이 끝난다")
+    void logout_duringWithdrawal_succeeds(Progress progress) throws Exception {
+        String token = tokenService.issue(userId).refreshToken();
+
+        Object result =
+                runDuringDeletion(
+                        progress,
+                        () -> {
+                            tokenService.logout(userId, token);
+                            return "done";
+                        });
+
+        assertThat(result).isEqualTo("done");
+        assertNothingLeft();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 다시 탈퇴해도 오류 없이 끝나고 재시도 대상이 늘지 않는다")
+    void withdraw_duringWithdrawal_succeeds(Progress progress) throws Exception {
+        Object result =
+                runDuringDeletion(
+                        progress,
+                        () -> {
+                            withdrawalService.withdraw(userId);
+                            return "done";
+                        });
+
+        assertThat(result).isEqualTo("done");
+        assertNothingLeft();
+        assertThat(count("social_unlink_tasks")).isZero();
+    }
+
+    @Test
+    @DisplayName("탈퇴가 커밋되기 전에 이전 가입 대기표로 가입하면 기다렸다가 A006으로 끝난다")
+    void signup_oldTicketDuringWithdrawal_isInvalidTicket() throws Exception {
+        String ticket = ticketIssuedBeforeSignup();
+
+        Object result =
+                runDuringDeletion(
+                        Progress.DELETED_NOT_COMMITTED,
+                        () -> signupService.signup(new SignupRequest(ticket, List.of())));
+
+        assertErrorCode(result, ErrorCode.INVALID_SIGNUP_TOKEN);
+        assertNothingLeft();
+    }
+
+    @Test
+    @DisplayName("재발급이 커밋되기 전에 탈퇴하면, 막 발급된 토큰까지 지워진다")
+    void withdraw_duringRefresh_leavesNoToken() throws Exception {
+        String token = tokenService.issue(userId).refreshToken();
+
+        withdrawBeforeCommitOf(() -> tokenService.refresh(token));
+
+        assertNothingLeft();
+    }
+
+    @Test
+    @DisplayName("로그인이 커밋되기 전에 탈퇴하면, 막 발급된 토큰까지 지워진다")
+    void withdraw_duringLogin_leavesNoToken() throws Exception {
+        withdrawBeforeCommitOf(this::login);
+
+        assertNothingLeft();
+    }
+
+    @Test
+    @DisplayName("이전 가입 대기표로 가입하는 중이면, 탈퇴는 소셜 계정을 건드리지 않고 대기표부터 기다린다")
+    void withdraw_duringSignupWithOldTicket_waitsForTicketFirst() throws Exception {
+        ticketIssuedBeforeSignup();
+
+        CompletableFuture<Object> withdrawal =
+                transactionTemplate.execute(
+                        status -> {
+                            jdbc.queryForList("select id from signup_tickets for update");
+                            CompletableFuture<Object> started = start(this::withdraw);
+                            assertBlocked(started);
+                            // 탈퇴가 이 행을 먼저 잡았다면 가입과 서로 기다리게 된다
+                            jdbc.queryForList("select id from social_accounts for update nowait");
+                            return started;
+                        });
+
+        assertThat(withdrawal.get(10, TimeUnit.SECONDS)).isEqualTo("done");
+        assertNothingLeft();
+    }
+
+    @RepeatedTest(10)
+    @DisplayName("탈퇴 두 건, 재발급, 로그인이 한꺼번에 와도 오류와 남는 토큰이 없다")
+    void withdraw_manyConcurrentRequests_leavesNothing() throws Exception {
+        String token = tokenService.issue(userId).refreshToken();
+
+        List<Object> results =
+                Concurrently.run(
+                        this::withdraw,
+                        this::withdraw,
+                        () -> tokenService.refresh(token),
+                        this::login);
+
+        assertThat(results.subList(0, 2)).containsOnly("done");
+        if (results.get(2) instanceof Exception) {
+            assertErrorCode(results.get(2), ErrorCode.INVALID_REFRESH_TOKEN);
+        }
+        assertThat(results.get(3)).isInstanceOf(SocialLoginResponse.class);
+        assertNothingLeft();
+        assertThat(count("social_unlink_tasks")).isEqualTo(1);
+    }
+
+    /** 탈퇴 트랜잭션이 progress까지 진행된 상태에서 다른 스레드로 request를 시작하고, 막힌 것을 확인한 뒤 탈퇴를 끝낸다. */
+    private Object runDuringDeletion(Progress progress, Callable<Object> request) throws Exception {
+        CompletableFuture<Object> other =
+                transactionTemplate.execute(
+                        status -> {
+                            if (progress == Progress.USER_LOCKED) {
+                                jdbc.queryForList(
+                                        "select id from users where id = ? for update", userId);
+                            } else {
+                                userDeletionService.delete(userId, List.of());
+                            }
+                            CompletableFuture<Object> started = start(request);
+                            assertBlocked(started);
+                            userDeletionService.delete(userId, List.of());
+                            return started;
+                        });
+        return other.get(10, TimeUnit.SECONDS);
+    }
+
+    /** request를 처리한 트랜잭션을 열어 둔 채 탈퇴를 시작하고, 막힌 것을 확인한 뒤 커밋한다. */
+    private void withdrawBeforeCommitOf(Callable<Object> request) throws Exception {
+        CompletableFuture<Object> withdrawal =
+                transactionTemplate.execute(
+                        status -> {
+                            call(request);
+                            CompletableFuture<Object> started = start(this::withdraw);
+                            assertBlocked(started);
+                            return started;
+                        });
+        assertThat(withdrawal.get(10, TimeUnit.SECONDS)).isEqualTo("done");
+    }
+
+    private static CompletableFuture<Object> start(Callable<Object> request) {
+        return CompletableFuture.supplyAsync(
+                () -> {
+                    try {
+                        return request.call();
+                    } catch (Exception e) {
+                        return e;
+                    }
+                });
+    }
+
+    private static Object call(Callable<Object> request) {
+        try {
+            return request.call();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void assertBlocked(CompletableFuture<Object> started) {
+        assertThatThrownBy(() -> started.get(500, TimeUnit.MILLISECONDS))
+                .as("앞선 트랜잭션이 끝날 때까지 기다려야 한다")
+                .isInstanceOf(TimeoutException.class);
+    }
+
+    private Object withdraw() {
+        withdrawalService.withdraw(userId);
+        return "done";
+    }
+
+    private SocialLoginResponse login() {
+        return socialLoginService.login(
+                new SocialLoginRequest(SocialProvider.KAKAO, "id-token", "nonce"));
+    }
+
+    /** 가입 전에 로그인을 두 번 해서 하나가 남은 상황을 만든다. */
+    private String ticketIssuedBeforeSignup() {
+        jdbc.update("update social_accounts set provider_user_id = 'hidden'");
+        String ticket = login().signupToken();
+        jdbc.update("update social_accounts set provider_user_id = ?", KAKAO_USER_ID);
+        return ticket;
+    }
+
+    private static void assertErrorCode(Object result, ErrorCode expected) {
+        assertThat(result)
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(expected));
+    }
+
+    private void assertNothingLeft() {
+        assertThat(List.of("users", "social_accounts", "refresh_tokens"))
+                .allSatisfy(table -> assertThat(count(table)).as(table).isZero());
+    }
+
+    private Integer count(String table) {
+        return jdbc.queryForObject("select count(*) from " + table, Integer.class);
+    }
+}

@@ -9,6 +9,7 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -18,9 +19,11 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** 테스트에서 만든 RSA 키로 ID 토큰을 발급하고, 그 공개 키를 로컬 JWKS로 내주는 가짜 카카오. */
+/** 테스트에서 만든 RSA 키로 ID 토큰을 발급하고, 그 공개 키를 로컬 JWKS로 내주며, 연결 끊기 요청을 받는 가짜 카카오. */
 public class FakeKakao implements AutoCloseable {
 
     public static final String ISSUER = "https://kauth.kakao.com";
@@ -31,6 +34,18 @@ public class FakeKakao implements AutoCloseable {
     private final AtomicInteger requestCount = new AtomicInteger();
     private volatile int status = 200;
     private volatile long delayMillis;
+    private final List<UnlinkRequest> unlinkRequests = new CopyOnWriteArrayList<>();
+    private volatile UnlinkHandler unlinkHandler = respondUnlink(200, "{\"id\":123456789}");
+
+    /** 받은 연결 끊기 요청. */
+    public record UnlinkRequest(
+            String method, String authorization, String contentType, String body) {}
+
+    /** 연결 끊기 요청에 응답하는 방법. 응답을 늦추거나 중간에 멈추는 상황을 테스트가 만든다. */
+    @FunctionalInterface
+    public interface UnlinkHandler {
+        void handle(HttpExchange exchange) throws IOException;
+    }
 
     public FakeKakao() {
         try {
@@ -54,6 +69,20 @@ public class FakeKakao implements AutoCloseable {
                     exchange.getResponseBody().write(body);
                     exchange.close();
                 });
+        server.createContext(
+                "/v1/user/unlink",
+                exchange -> {
+                    unlinkRequests.add(
+                            new UnlinkRequest(
+                                    exchange.getRequestMethod(),
+                                    exchange.getRequestHeaders().getFirst("Authorization"),
+                                    exchange.getRequestHeaders().getFirst("Content-Type"),
+                                    new String(
+                                            exchange.getRequestBody().readAllBytes(),
+                                            StandardCharsets.UTF_8)));
+                    unlinkHandler.handle(exchange);
+                    exchange.close();
+                });
         server.start();
     }
 
@@ -64,6 +93,31 @@ public class FakeKakao implements AutoCloseable {
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    public URI unlinkUri() {
+        return URI.create("http://localhost:" + server.getAddress().getPort() + "/v1/user/unlink");
+    }
+
+    public void onUnlink(UnlinkHandler handler) {
+        unlinkHandler = handler;
+    }
+
+    public static UnlinkHandler respondUnlink(int status, String json) {
+        return exchange -> {
+            byte[] body = json.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json;charset=UTF-8");
+            exchange.sendResponseHeaders(status, body.length == 0 ? -1 : body.length);
+            exchange.getResponseBody().write(body);
+        };
+    }
+
+    public List<UnlinkRequest> unlinkRequests() {
+        return List.copyOf(unlinkRequests);
+    }
+
+    public void clearUnlinkRequests() {
+        unlinkRequests.clear();
     }
 
     public void respondWith(int status) {
@@ -131,7 +185,7 @@ public class FakeKakao implements AutoCloseable {
         }
     }
 
-    private static void sleep(long millis) {
+    public static void sleep(long millis) {
         try {
             Thread.sleep(millis);
         } catch (InterruptedException e) {
