@@ -7,8 +7,9 @@ on:
     # 문서만 바뀐 변경은 코드 검사가 필요 없다.
     # 나중에 branch protection의 필수 체크로 이 workflow를 걸면, 문서만 바꾼 PR이 체크 대기로 멈추니 그때 다시 본다.
     paths-ignore: ['docs/**', '**/*.md']
+  # main push는 deploy.yml이 배포 전에 같은 검사를 하므로 여기서는 develop만 본다
   push:
-    branches: [develop, main]
+    branches: [develop]
     paths-ignore: ['docs/**', '**/*.md']
 
 # 빌드 중 실행되는 의존성·테스트 코드가 저장소에 쓰지 못하게 읽기 권한만 준다
