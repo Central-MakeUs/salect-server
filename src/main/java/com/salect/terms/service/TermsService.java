@@ -17,7 +17,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 현재 약관을 알려 주고, 회원의 동의를 검사해 남긴다. */
+/** 현재 약관을 알려 주고, 회원의 동의를 검사해 남기거나 지운다. */
 @Service
 @RequiredArgsConstructor
 @EnableConfigurationProperties(TermsProperties.class)
@@ -56,6 +56,12 @@ public class TermsService implements TermsConsent {
                                         new TermsAgreement(
                                                 userId, terms.type(), terms.version(), now))
                         .toList());
+    }
+
+    /** 탈퇴하는 회원의 동의 내역을 모두 지운다. */
+    @Transactional
+    public void deleteAgreements(Long userId) {
+        termsAgreementRepository.deleteByUser(userId);
     }
 
     private Set<TermsAgreementRequest> currentVersions(boolean requiredOnly) {
