@@ -53,6 +53,9 @@ salect:
     native-app-key: ${KAKAO_NATIVE_APP_KEY:}  # 비어 있으면 카카오 로그인을 모두 거부한다
     issuer: https://kauth.kakao.com
     jwk-set-uri: https://kauth.kakao.com/.well-known/jwks.json
+    unlink:
+      admin-key: ${KAKAO_ADMIN_KEY:}          # 비어 있으면 탈퇴할 때 카카오 연결을 끊지 않고 재시도 대상으로 남긴다
+      uri: https://kapi.kakao.com/v1/user/unlink
   terms:                    # 현재 약관. 내용이 바뀌면 version을 올린다
     items:
       - type: SERVICE
