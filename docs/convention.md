@@ -613,7 +613,8 @@ release/1.1.0
 
 ### 12.4 운영 규칙
 
-- `main`·`develop` 둘 다 직접 push하지 않고, PR + 리뷰 1명 이상 승인 후 병합한다(branch protection).
+- `main`·`develop`에 직접 push하지 않고, **모든 변경은 PR로 올린다.** PR 본문은 `.github/pull_request_template.md` 양식을 채운다.
+- 백엔드 1인 개발 동안은 CI 통과 후 셀프 병합한다. 백엔드 인원이 늘면 리뷰 1명 이상 승인 후 병합으로 바꾼다(branch protection).
 - 기능 브랜치는 작고 짧게.
 - 병합 방식: 기능 → `develop`은 Squash merge, `develop` → `main`은 Merge commit.
 - 운영 긴급 수정은 `hotfix/*`를 `main`에서 떼어 고치고 `main`·`develop` 양쪽에 반영한다.
@@ -669,6 +670,7 @@ Closes #42
 | `build` | `build.gradle.kts`, `settings.gradle.kts`, Gradle wrapper, `.gitignore` 등 빌드·의존성 |
 | `config` | `application*.yml`, `docker-compose.yml`, Flyway 등 실행 환경 설정 |
 | `workflow` | `.github/workflows` |
+| `github` | `.github/`의 PR 템플릿 |
 | `guide` | `docs/`, `README.md`, `CLAUDE.md` |
 
 ### 13.3 작성 규칙
