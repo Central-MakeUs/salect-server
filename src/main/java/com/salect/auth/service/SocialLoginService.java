@@ -31,7 +31,7 @@ public class SocialLoginService {
         String providerUserId = verifierOf(provider).verify(request.idToken(), request.nonce());
         return socialAccountRepository
                 .findByProviderAndProviderUserId(provider, providerUserId)
-                .map(account -> tokenService.issue(account.getUserId()))
+                .flatMap(account -> tokenService.issueIfExists(account.getUserId()))
                 .map(SocialLoginResponse::loggedIn)
                 .orElseGet(
                         () ->

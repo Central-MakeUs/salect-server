@@ -6,6 +6,7 @@ import com.salect.auth.dto.SignupRequest;
 import com.salect.auth.dto.TokenResponse;
 import com.salect.auth.repository.SignupTicketRepository;
 import com.salect.auth.repository.SocialAccountRepository;
+import com.salect.auth.repository.SocialUnlinkTaskRepository;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
 import com.salect.terms.service.TermsConsent;
@@ -24,6 +25,7 @@ public class SignupService {
 
     private final SignupTicketRepository signupTicketRepository;
     private final SocialAccountRepository socialAccountRepository;
+    private final SocialUnlinkTaskRepository socialUnlinkTaskRepository;
     private final UserRepository userRepository;
     private final TermsConsent termsConsent;
     private final TokenService tokenService;
@@ -34,6 +36,8 @@ public class SignupService {
         SignupTicket ticket = findValidTicket(request.signupToken());
         Long userId = userRepository.save(new User()).getId();
         linkSocialAccount(userId, ticket);
+        // 남겨 두면 나중에 재시도가 새로 가입한 계정의 연결을 끊는다
+        socialUnlinkTaskRepository.deleteAccount(ticket.getProvider(), ticket.getProviderUserId());
         termsConsent.agree(userId, request.agreements());
         signupTicketRepository.delete(ticket);
         return tokenService.issue(userId);

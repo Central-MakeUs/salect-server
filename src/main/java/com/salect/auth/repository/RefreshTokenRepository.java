@@ -13,6 +13,9 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
 
     Optional<RefreshToken> findByTokenHash(String tokenHash);
 
+    @Query("select t.userId from RefreshToken t where t.tokenHash = :tokenHash")
+    Optional<Long> findUserId(String tokenHash);
+
     @Query("select t.familyId from RefreshToken t where t.tokenHash = :tokenHash")
     Optional<UUID> findFamilyId(String tokenHash);
 
@@ -23,4 +26,8 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Modifying
     @Query("delete from RefreshToken t where t.familyId = :familyId and t.userId = :userId")
     void deleteFamily(UUID familyId, Long userId);
+
+    @Modifying
+    @Query("delete from RefreshToken t where t.userId = :userId")
+    void deleteByUser(Long userId);
 }

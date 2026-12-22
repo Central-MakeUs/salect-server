@@ -47,8 +47,9 @@ git 훅(`.githooks/`)은 클론 후 첫 빌드 때 자동으로 켜진다. 수�
 |---|---|---|
 | `JWT_SECRET` | Access Token 서명 키. 32바이트 이상 임의 값(`openssl rand -base64 48`)이고 dev·prod를 따로 쓴다 | `local`은 로컬 전용 기본값, `dev`·`prod`는 서버가 뜨지 않음 |
 | `KAKAO_NATIVE_APP_KEY` | 카카오 네이티브 앱 키. ID 토큰이 우리 앱에 발급됐는지 확인한다 | 카카오 로그인을 모두 거부(A005) |
+| `KAKAO_ADMIN_KEY` | 카카오 어드민 키(비밀값). 회원이 탈퇴할 때 카카오 연결을 끊는다 | 탈퇴는 되지만 카카오 연결을 끊지 않고 재시도 대상(`social_unlink_tasks`)으로 남김 |
 
-서버의 `JWT_SECRET`은 Secret Manager에서 주입한다. Secret 이름과 연결 방법은 [deploy/README.md](deploy/README.md#인증-환경변수)에 있다.
+서버의 `JWT_SECRET`과 `KAKAO_ADMIN_KEY`는 Secret Manager에서 주입한다(`KAKAO_ADMIN_KEY`의 Secret은 아직 만들지 않았다). Secret 이름과 연결 방법은 [deploy/README.md](deploy/README.md#인증-환경변수)에 있다.
 
 프로필 선택: `SPRING_PROFILES_ACTIVE=prod`
 

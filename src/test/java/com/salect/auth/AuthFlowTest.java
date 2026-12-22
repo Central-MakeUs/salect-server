@@ -1,5 +1,7 @@
 package com.salect.auth;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -30,7 +32,7 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
-@Sql(statements = "truncate users, signup_tickets restart identity cascade")
+@Sql(statements = "truncate users, signup_tickets, social_unlink_tasks restart identity cascade")
 class AuthFlowTest {
 
     private static final FakeKakao KAKAO = new FakeKakao();
@@ -44,6 +46,8 @@ class AuthFlowTest {
     static void kakaoProperties(DynamicPropertyRegistry registry) {
         registry.add("salect.kakao.native-app-key", () -> FakeKakao.APP_KEY);
         registry.add("salect.kakao.jwk-set-uri", KAKAO::jwkSetUri);
+        registry.add("salect.kakao.unlink.admin-key", () -> "");
+        registry.add("salect.kakao.unlink.uri", KAKAO::unlinkUri);
     }
 
     @AfterAll
@@ -102,6 +106,23 @@ class AuthFlowTest {
                         FakeKakao.newKey(KAKAO.key().getKeyID()));
 
         expectError(login(forged), 401, "A005");
+    }
+
+    @Test
+    @DisplayName("어드민 키가 없으면 카카오를 부르지 않고 탈퇴시키고, 재시도 대상 1건을 남긴다")
+    void withdraw_withoutAdminKey_leavesTask() throws Exception {
+        String signupToken = read(login(KAKAO.idToken("1004", NONCE)), "$.signupToken");
+        String accessToken = read(signup(signupToken), "$.accessToken");
+
+        mockMvc.perform(
+                        delete("/api/v1/users/me")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isNoContent());
+
+        assertThat(KAKAO.unlinkRequests()).isEmpty();
+        assertThat(jdbc.queryForObject("select count(*) from users", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from social_unlink_tasks", Integer.class))
+                .isEqualTo(1);
     }
 
     @Test

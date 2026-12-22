@@ -5,6 +5,7 @@ import com.salect.auth.dto.TokenResponse;
 import com.salect.auth.repository.RefreshTokenRepository;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
+import com.salect.user.repository.UserRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
@@ -21,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class TokenService {
 
     private final RefreshTokenRepository refreshTokenRepository;
+    private final UserRepository userRepository;
     private final AccessTokenIssuer accessTokenIssuer;
     private final Clock clock;
 
@@ -28,6 +30,12 @@ public class TokenService {
     @Transactional
     public TokenResponse issue(Long userId) {
         return issue(userId, UUID.randomUUID());
+    }
+
+    /** 기존 회원의 로그인. 그사이 탈퇴했으면 발급하지 않고 빈 값을 준다. */
+    @Transactional
+    public Optional<TokenResponse> issueIfExists(Long userId) {
+        return userRepository.findByIdForShare(userId).map(user -> issue(userId));
     }
 
     /** 쓴 토큰은 버리고 같은 family의 새 토큰을 준다. 쓴 토큰이 뒤늦게 다시 오면 탈취로 보고 family를 폐기한다. */
@@ -59,10 +67,13 @@ public class TokenService {
                 .ifPresent(familyId -> refreshTokenRepository.deleteFamily(familyId, userId));
     }
 
-    // 잠그지 않으면 폐기와 동시에 커밋된 새 토큰이 삭제 대상에서 빠져 살아남는다
+    // family를 잠그지 않으면 폐기와 동시에 커밋된 새 토큰이 삭제 대상에서 빠져 살아남는다.
+    // 탈퇴는 회원을 잠근 뒤 토큰을 지우므로, 여기서도 회원부터 잠가야 서로 기다리지 않는다
     private Optional<UUID> lockFamily(String tokenHash) {
         return refreshTokenRepository
-                .findFamilyId(tokenHash)
+                .findUserId(tokenHash)
+                .flatMap(userRepository::findByIdForShare)
+                .flatMap(user -> refreshTokenRepository.findFamilyId(tokenHash))
                 .flatMap(refreshTokenRepository::findFirstByFamilyIdOrderByIdAsc)
                 .map(RefreshToken::getFamilyId);
     }

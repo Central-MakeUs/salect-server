@@ -1,0 +1,74 @@
+package com.salect.auth.service;
+
+import com.salect.auth.domain.SocialAccount;
+import com.salect.auth.domain.SocialProvider;
+import com.salect.auth.domain.SocialUnlinkTask;
+import com.salect.auth.repository.RefreshTokenRepository;
+import com.salect.auth.repository.SignupTicketRepository;
+import com.salect.auth.repository.SocialAccountRepository;
+import com.salect.auth.repository.SocialUnlinkTaskRepository;
+import com.salect.global.security.SocialUnlinker;
+import java.time.Clock;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 탈퇴하는 회원의 로그인 수단(소셜 계정, 토큰)을 정리한다. */
+@Service
+@RequiredArgsConstructor
+public class CredentialService {
+
+    private final SocialUnlinker kakaoUnlinker;
+    private final SocialAccountRepository socialAccountRepository;
+    private final SignupTicketRepository signupTicketRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final SocialUnlinkTaskRepository socialUnlinkTaskRepository;
+    private final Clock clock;
+
+    /** 제공자에게 연결 끊기를 요청하고, 실패한 계정을 돌려준다. 외부를 부르므로 트랜잭션 밖에서 부른다. */
+    public List<SocialIdentity> unlinkSocialAccounts(Long userId) {
+        return findIdentities(userId).stream()
+                .filter(
+                        identity ->
+                                !unlinkerOf(identity.provider()).unlink(identity.providerUserId()))
+                .toList();
+    }
+
+    /** 로그인 수단을 모두 지우고, 연결을 끊지 못한 계정은 재시도 대상으로 남긴다. */
+    @Transactional
+    public void deleteAll(Long userId, List<SocialIdentity> unlinkFailures) {
+        // 가입은 대기표를 잠근 뒤 소셜 계정을 넣는다. 같은 순서로 지워야 서로 기다리지 않는다
+        findIdentities(userId)
+                .forEach(
+                        identity ->
+                                signupTicketRepository.deleteAccount(
+                                        identity.provider(), identity.providerUserId()));
+        refreshTokenRepository.deleteByUser(userId);
+        socialAccountRepository.deleteByUser(userId);
+        unlinkFailures.forEach(
+                identity ->
+                        socialUnlinkTaskRepository.save(
+                                new SocialUnlinkTask(
+                                        identity.provider(),
+                                        identity.providerUserId(),
+                                        clock.instant())));
+    }
+
+    private List<SocialIdentity> findIdentities(Long userId) {
+        return socialAccountRepository.findByUserId(userId).stream()
+                .map(CredentialService::toIdentity)
+                .toList();
+    }
+
+    private static SocialIdentity toIdentity(SocialAccount account) {
+        return new SocialIdentity(account.getProvider(), account.getProviderUserId());
+    }
+
+    // default를 두지 않아, 제공자를 추가하면 연결 끊는 방법을 정하기 전까지 컴파일되지 않는다
+    private SocialUnlinker unlinkerOf(SocialProvider provider) {
+        return switch (provider) {
+            case KAKAO -> kakaoUnlinker;
+        };
+    }
+}
