@@ -1,0 +1,238 @@
+package com.salect.auth.controller;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.salect.auth.domain.SocialProvider;
+import com.salect.auth.dto.SignupRequest;
+import com.salect.auth.dto.SocialLoginRequest;
+import com.salect.auth.dto.SocialLoginResponse;
+import com.salect.auth.dto.TokenResponse;
+import com.salect.auth.service.AccessTokenIssuer;
+import com.salect.auth.service.SignupService;
+import com.salect.auth.service.SocialLoginService;
+import com.salect.auth.service.TokenService;
+import com.salect.global.error.BusinessException;
+import com.salect.global.error.ErrorCode;
+import com.salect.global.security.RestAccessDeniedHandler;
+import com.salect.global.security.RestAuthEntryPoint;
+import com.salect.global.security.SecurityConfig;
+import com.salect.terms.domain.TermsType;
+import com.salect.terms.dto.TermsAgreementRequest;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.json.JsonCompareMode;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+@WebMvcTest(AuthController.class)
+@Import({SecurityConfig.class, RestAuthEntryPoint.class, RestAccessDeniedHandler.class})
+class AuthControllerTest {
+
+    private static final TokenResponse TOKENS =
+            new TokenResponse(
+                    "access",
+                    Instant.parse("2026-12-22T05:42:00.999Z"),
+                    "refresh",
+                    Instant.parse("2027-02-20T05:12:00Z"));
+    private static final String TOKENS_JSON =
+            """
+            {"accessToken": "access", "accessTokenExpiresAt": "2026-12-22T05:42:00Z",
+             "refreshToken": "refresh", "refreshTokenExpiresAt": "2027-02-20T05:12:00Z"}
+            """;
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private JwtEncoder jwtEncoder;
+    @MockitoBean private SocialLoginService socialLoginService;
+    @MockitoBean private SignupService signupService;
+    @MockitoBean private TokenService tokenService;
+
+    @Test
+    @DisplayName("기존 회원이 로그인하면 토큰을 주고 signupToken은 null이다")
+    void login_existingUser_returnsTokens() throws Exception {
+        given(
+                        socialLoginService.login(
+                                new SocialLoginRequest(SocialProvider.KAKAO, "id-token", "n")))
+                .willReturn(SocialLoginResponse.loggedIn(TOKENS));
+
+        mockMvc.perform(
+                        json(
+                                "/api/v1/auth/social/login",
+                                """
+                                {"provider": "KAKAO", "idToken": "id-token", "nonce": "n"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(
+                        content()
+                                .json(
+                                        """
+                                        {"status": "LOGGED_IN", "signupToken": null, "tokens": %s}
+                                        """
+                                                .formatted(TOKENS_JSON),
+                                        JsonCompareMode.STRICT));
+    }
+
+    @Test
+    @DisplayName("신규 사용자가 로그인하면 signupToken을 주고 tokens는 null이다")
+    void login_newUser_returnsSignupToken() throws Exception {
+        given(socialLoginService.login(any()))
+                .willReturn(SocialLoginResponse.signupRequired("signup"));
+
+        mockMvc.perform(
+                        json(
+                                "/api/v1/auth/social/login",
+                                """
+                                {"provider": "KAKAO", "idToken": "id-token", "nonce": "n"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(
+                        content()
+                                .json(
+                                        """
+                                        {"status": "SIGNUP_REQUIRED", "signupToken": "signup",
+                                         "tokens": null}
+                                        """,
+                                        JsonCompareMode.STRICT));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{\"idToken\": \"t\", \"nonce\": \"n\"}",
+                "{\"provider\": \"UNKNOWN\", \"idToken\": \"t\", \"nonce\": \"n\"}",
+                "{\"provider\": \"KAKAO\", \"idToken\": \" \", \"nonce\": \"n\"}",
+                "{\"provider\": \"KAKAO\", \"idToken\": \"t\"}"
+            })
+    @DisplayName("로그인 요청에 빠진 값이나 모르는 제공자가 있으면 400(C001)이다")
+    void login_invalidBody_returnsBadRequest(String body) throws Exception {
+        assertBadRequest(json("/api/v1/auth/social/login", body));
+    }
+
+    @Test
+    @DisplayName("약관에 동의하고 가입하면 201과 토큰을 준다")
+    void signup_validRequest_returnsCreated() throws Exception {
+        given(
+                        signupService.signup(
+                                new SignupRequest(
+                                        "signup",
+                                        List.of(
+                                                new TermsAgreementRequest(
+                                                        TermsType.SERVICE, "1")))))
+                .willReturn(TOKENS);
+
+        mockMvc.perform(
+                        json(
+                                "/api/v1/auth/signup",
+                                """
+                                {"signupToken": "signup",
+                                 "agreements": [{"type": "SERVICE", "version": "1"}]}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(content().json(TOKENS_JSON, JsonCompareMode.STRICT));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{\"agreements\": []}",
+                "{\"signupToken\": \"s\"}",
+                "{\"signupToken\": \"s\", \"agreements\": [null]}",
+                "{\"signupToken\": \"s\", \"agreements\": [{\"type\": \"SERVICE\"}]}",
+                "{\"signupToken\": \"s\", \"agreements\": [{\"type\": \"NOPE\", \"version\": \"1\"}]}"
+            })
+    @DisplayName("가입 요청의 형식이 잘못되면 400(C001)이다")
+    void signup_invalidBody_returnsBadRequest(String body) throws Exception {
+        assertBadRequest(json("/api/v1/auth/signup", body));
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = ErrorCode.class,
+            names = {"INVALID_SIGNUP_TOKEN", "TERMS_NOT_AGREED", "ALREADY_REGISTERED"})
+    @DisplayName("가입 실패는 원인별 상태와 코드로 내려간다")
+    void signup_rejected_returnsErrorCode(ErrorCode errorCode) throws Exception {
+        given(signupService.signup(any())).willThrow(new BusinessException(errorCode));
+        int expectedStatus =
+                switch (errorCode) {
+                    case INVALID_SIGNUP_TOKEN -> 401;
+                    case TERMS_NOT_AGREED -> 400;
+                    default -> 409;
+                };
+        String expectedCode =
+                switch (errorCode) {
+                    case INVALID_SIGNUP_TOKEN -> "A006";
+                    case TERMS_NOT_AGREED -> "U001";
+                    default -> "U002";
+                };
+
+        mockMvc.perform(json("/api/v1/auth/signup", "{\"signupToken\": \"s\", \"agreements\": []}"))
+                .andExpect(status().is(expectedStatus))
+                .andExpect(jsonPath("$.code").value(expectedCode));
+    }
+
+    @Test
+    @DisplayName("Refresh Token으로 새 토큰을 받는다")
+    void refresh_validToken_returnsTokens() throws Exception {
+        given(tokenService.refresh("old")).willReturn(TOKENS);
+
+        mockMvc.perform(json("/api/v1/auth/refresh", "{\"refreshToken\": \"old\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().json(TOKENS_JSON, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    @DisplayName("재발급 요청에 토큰이 없으면 400(C001)이다")
+    void refresh_blankToken_returnsBadRequest() throws Exception {
+        assertBadRequest(json("/api/v1/auth/refresh", "{\"refreshToken\": \"\"}"));
+    }
+
+    @Test
+    @DisplayName("로그아웃은 인증된 회원 번호로 처리하고 204를 준다")
+    void logout_authenticated_returnsNoContent() throws Exception {
+        String accessToken =
+                new AccessTokenIssuer(jwtEncoder, Clock.systemUTC()).issue(42L).value();
+
+        mockMvc.perform(
+                        json("/api/v1/auth/logout", "{\"refreshToken\": \"mine\"}")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isNoContent());
+
+        then(tokenService).should().logout(42L, "mine");
+    }
+
+    @Test
+    @DisplayName("Access Token 없이 로그아웃하면 401(A001)이다")
+    void logout_withoutAuth_returnsUnauthorized() throws Exception {
+        mockMvc.perform(json("/api/v1/auth/logout", "{\"refreshToken\": \"mine\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("A001"));
+    }
+
+    private void assertBadRequest(MockHttpServletRequestBuilder request) throws Exception {
+        mockMvc.perform(request)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"));
+    }
+
+    private static MockHttpServletRequestBuilder json(String path, String body) {
+        return post(path).contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+}

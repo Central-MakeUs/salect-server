@@ -1,5 +1,7 @@
 package com.salect.global.security;
 
+import com.salect.global.error.BusinessException;
+import com.salect.global.error.ErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -10,7 +12,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
  * 필터 체인에서 터진 인증 실패(401)를 {@link com.salect.global.error.GlobalExceptionHandler}로 넘긴다 (컨벤션 6.4). 응답
- * 포맷을 한 곳에서만 만들기 위해 직접 JSON을 쓰지 않고 MVC 예외 처리로 위임한다.
+ * 포맷을 한 곳에서만 만들기 위해 직접 JSON을 쓰지 않고 MVC 예외 처리로 위임한다. Access Token 만료만 A003으로 구분한다.
  */
 @Component
 public class RestAuthEntryPoint implements AuthenticationEntryPoint {
@@ -28,6 +30,10 @@ public class RestAuthEntryPoint implements AuthenticationEntryPoint {
             HttpServletRequest request,
             HttpServletResponse response,
             AuthenticationException authException) {
-        resolver.resolveException(request, response, null, authException);
+        Exception exception =
+                AccessTokenExpiryValidator.isExpired(authException)
+                        ? new BusinessException(ErrorCode.ACCESS_TOKEN_EXPIRED)
+                        : authException;
+        resolver.resolveException(request, response, null, exception);
     }
 }

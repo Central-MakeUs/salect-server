@@ -27,12 +27,14 @@ COPY --from=build /workspace/extracted/snapshot-dependencies/ ./
 COPY --from=build /workspace/extracted/application/ ./
 
 # CDS 학습 실행: 컨텍스트가 뜨는 데까지 한 번 돌려 로딩한 클래스를 app.jsa에 저장한다.
+# JWT_SECRET은 이 실행에만 쓰는 가짜 값이다. ENV로 두면 이미지에 남아 운영에서 키 없이도 서버가 뜨므로 -D로만 넘긴다.
 # 빌드 중에는 DB가 없으므로 DB에 접속하는 단계(Flyway, 스키마 검증, JDBC 메타데이터 조회)만 끈다.
 RUN java -XX:ArchiveClassesAtExit=app.jsa \
         -Dspring.context.exit=onRefresh \
         -Dspring.profiles.active=prod \
         -DDB_URL=jdbc:postgresql://localhost:5432/cds-training \
         -DDB_USERNAME=cds -DDB_PASSWORD=cds \
+        -DJWT_SECRET=cds-training-only-not-a-real-secret \
         -Dspring.flyway.enabled=false \
         -Dspring.jpa.hibernate.ddl-auto=none \
         -Dspring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect \

@@ -17,7 +17,7 @@ import java.lang.annotation.Target;
  * UserResponse getMe(...);
  * </pre>
  *
- * 인증이 필요한 API의 401(A001)은 자동으로 붙으므로 적지 않는다.
+ * 인증이 필요한 API의 401(A001·A003)은 자동으로 붙으므로 적지 않는다.
  */
 @Documented
 @Target(ElementType.METHOD)

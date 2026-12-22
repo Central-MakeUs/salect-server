@@ -307,7 +307,7 @@ springdoc-openapi로 문서를 만든다. local·dev에서 `/swagger-ui/index.ht
 
 - **Swagger 어노테이션은 컨트롤러에 달지 않는다.** 컨트롤러마다 같은 패키지에 `XxxApiDocs` 인터페이스를 두고 `@Tag`·`@Operation`·`@ApiErrorCodes` 같은 문서 어노테이션은 거기에만 단다. 컨트롤러는 `implements XxxApiDocs` 하고 매핑·검증 어노테이션만 가진다.
 - **에러 응답은 `@ApiErrorCodes`로 적는다.** `ErrorCode`를 나열하면 상태코드별 ProblemDetail 예시가 자동으로 붙는다. 메시지를 문서에 따로 적지 않는다(실제 응답과 어긋나지 않게).
-- **인증이 필요한 API의 401(A001)은 자동으로 붙는다.** 기본은 전부 Bearer 토큰 필요로 표시되고, 공개 API만 `@SecurityRequirements`(빈 값)를 단다. `SecurityConfig`의 공개 경로와 반드시 함께 맞춘다.
+- **인증이 필요한 API의 401(A001·A003)은 자동으로 붙는다.** 기본은 전부 Bearer 토큰 필요로 표시되고, 공개 API만 `@SecurityRequirements`(빈 값)를 단다. `SecurityConfig`의 공개 경로와 반드시 함께 맞춘다.
 - 공통 설정·도구는 `global/swagger/`에만 둔다.
 
 ```java
@@ -470,8 +470,15 @@ http.exceptionHandling(e -> e
 | C999 | 500 | `INTERNAL_SERVER_ERROR` | 서버 오류가 발생했습니다. |
 | A001 | 401 | `UNAUTHORIZED` | 인증이 필요합니다. |
 | A002 | 403 | `ACCESS_DENIED` | 접근 권한이 없습니다. |
+| A003 | 401 | `ACCESS_TOKEN_EXPIRED` | 인증이 만료되었습니다. |
+| A004 | 401 | `INVALID_REFRESH_TOKEN` | 다시 로그인해 주세요. |
+| A005 | 401 | `INVALID_SOCIAL_TOKEN` | 소셜 로그인 정보를 확인할 수 없습니다. |
+| A006 | 401 | `INVALID_SIGNUP_TOKEN` | 가입 시간이 지났습니다. 다시 로그인해 주세요. |
+| A007 | 503 | `SOCIAL_KEY_UNAVAILABLE` | 소셜 로그인 서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요. |
+| U001 | 400 | `TERMS_NOT_AGREED` | 필수 약관에 모두 동의해 주세요. |
+| U002 | 409 | `ALREADY_REGISTERED` | 이미 가입된 계정입니다. |
 
-- 도메인 코드(U·P …)는 해당 도메인을 만들 때 추가한다.
+- 도메인 코드(P …)는 해당 도메인을 만들 때 추가한다.
 - 프레임워크 예외의 상태에 딱 맞는 코드가 없으면 4xx는 C001, 5xx는 C999로 보낸다(`ErrorCode.fromFrameworkStatus`).
 
 ### 7.2 코드 네이밍 규칙

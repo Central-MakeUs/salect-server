@@ -38,8 +38,17 @@ git 훅(`.githooks/`)은 클론 후 첫 빌드 때 자동으로 켜진다. 수�
 | 프로필 | 용도 | DB 설정 |
 |---|---|---|
 | `local` (기본) | 로컬 개발 | docker-compose 기본값, `DB_URL` 등으로 덮어쓰기 가능 |
-| `dev` | 개발 서버 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` 필수 |
-| `prod` | 운영 서버 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` 필수 |
+| `dev` | 개발 서버 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` 필수 (+ 아래 인증 환경변수) |
+| `prod` | 운영 서버 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` 필수 (+ 아래 인증 환경변수) |
+
+인증 환경변수
+
+| 이름 | 용도 | 없을 때 |
+|---|---|---|
+| `JWT_SECRET` | Access Token 서명 키. 32바이트 이상 임의 값(`openssl rand -base64 48`)이고 dev·prod를 따로 쓴다 | `local`은 로컬 전용 기본값, `dev`·`prod`는 서버가 뜨지 않음 |
+| `KAKAO_NATIVE_APP_KEY` | 카카오 네이티브 앱 키. ID 토큰이 우리 앱에 발급됐는지 확인한다 | 카카오 로그인을 모두 거부(A005) |
+
+서버의 `JWT_SECRET`은 Secret Manager에서 주입한다. Secret 이름과 연결 방법은 [deploy/README.md](deploy/README.md#인증-환경변수)에 있다.
 
 프로필 선택: `SPRING_PROFILES_ACTIVE=prod`
 
