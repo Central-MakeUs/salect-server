@@ -13,3 +13,8 @@ spring:
 logging:
   level:
     org.hibernate.SQL: debug
+
+salect:
+  jwt:
+    # 로컬 전용 키다. dev·prod는 JWT_SECRET 환경변수가 없으면 뜨지 않는다.
+    secret: ${JWT_SECRET:local-only-insecure-jwt-secret-do-not-use-in-dev-or-prod}
