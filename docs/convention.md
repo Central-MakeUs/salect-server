@@ -133,6 +133,26 @@ POST /api/v1/user/create
 - 테이블·컬럼은 snake_case, 테이블명은 복수형. 예: `users`, `post_tags`, `created_at`
 - 근거: Spring Boot 기본 `CamelCaseToUnderscoresNamingStrategy`가 자바 필드(`createdAt`)와 컬럼(`created_at`)을 매핑한다.
 
+### 2.8 포맷 · 정적 검사 (자동)
+
+스타일은 사람이 아니라 도구가 맞춘다. 리뷰에서 스타일 이야기를 하지 않기 위해서다.
+
+| 도구 | 역할 | 설정 |
+|---|---|---|
+| Spotless | 포맷 자동 정리 (google-java-format **AOSP**, 4칸 들여쓰기, 안 쓰는 import 제거) | `build.gradle.kts` |
+| Checkstyle | 네이밍·import·기본 품질 규칙 검사 (포맷은 다루지 않음) | `config/checkstyle/checkstyle.xml` |
+
+- 직접 돌리기: `./gradlew spotlessApply`(포맷 정리), `./gradlew check`(포맷 검사 + Checkstyle + 테스트)
+- CI도 `./gradlew check`를 돌린다.
+
+**git 훅** (`.githooks/`) — 클론 후 첫 빌드 때 자동 등록된다(`core.hooksPath`).
+
+| 훅 | 하는 일 |
+|---|---|
+| `pre-commit` | 스테이징된 자바 파일을 Spotless로 정리하고 Checkstyle 검사 |
+| `commit-msg` | 커밋 메시지가 13장 형식(scope 필수, 마침표·이모지 금지, 제목과 본문 사이 빈 줄)인지 검사 |
+| `pre-push` | 전체 테스트 실행 (Docker 필요). 급할 때만 `git push --no-verify` |
+
 ---
 
 ## 3. 패키지 구조: 도메인별 분리 + 내부 계층형
@@ -667,7 +687,7 @@ Closes #42
 |---|---|
 | 도메인 패키지명 (`user`, `auth` …) | 해당 도메인 패키지 |
 | `global` | `global/` 패키지 |
-| `build` | `build.gradle.kts`, `settings.gradle.kts`, Gradle wrapper, `.gitignore` 등 빌드·의존성 |
+| `build` | `build.gradle.kts`, `settings.gradle.kts`, Gradle wrapper, `.gitignore`, `.githooks/`, `config/checkstyle/` 등 빌드·검사 도구 |
 | `config` | `application*.yml`, `docker-compose.yml`, Flyway 등 실행 환경 설정 |
 | `workflow` | `.github/workflows` |
 | `github` | `.github/`의 PR 템플릿 |

@@ -21,11 +21,15 @@ API 문서(Swagger UI): http://localhost:8080/swagger-ui/index.html (local·dev�
 
 로컬에 Java 21이 없어도 Gradle이 toolchain을 자동으로 내려받는다.
 
-## 테스트
+## 테스트 · 검사
 
 ```bash
-./gradlew test           # Docker 필요 (Testcontainers가 PostgreSQL을 띄움)
+./gradlew test           # 테스트. Docker 필요 (Testcontainers가 PostgreSQL을 띄움)
+./gradlew spotlessApply  # 포맷 정리
+./gradlew check          # 포맷 검사 + Checkstyle + 테스트 (CI와 동일)
 ```
+
+git 훅(`.githooks/`)은 클론 후 첫 빌드 때 자동으로 켜진다. 수동으로 켜려면 `git config core.hooksPath .githooks`.
 
 ## 프로필 / 환경변수
 

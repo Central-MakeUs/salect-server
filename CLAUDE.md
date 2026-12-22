@@ -7,6 +7,7 @@
 ## 자주 쓰는 명령
 
 - 테스트: `./gradlew test` (Docker 필요)
+- 포맷 정리: `./gradlew spotlessApply` / 전체 검사(CI와 동일): `./gradlew check`
 - 로컬 실행: `docker compose up -d && ./gradlew bootRun`
 
 ## 주의
