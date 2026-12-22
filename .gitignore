@@ -62,3 +62,7 @@ logs/
 
 # google-github-actions/auth가 만드는 임시 인증 파일
 gha-creds-*.json
+
+### Harness (중간 산출물, 비공개 기획 문서) ###
+_workspace/
+docs/product-spec.md
