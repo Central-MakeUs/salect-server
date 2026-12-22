@@ -1,5 +1,7 @@
 server:
   port: ${PORT:8080}        # Cloud Run은 PORT 환경변수로 포트를 정해 준다
+  # Cloud Run 앞단이 HTTPS를 끝내고 HTTP로 넘긴다. X-Forwarded-* 헤더를 믿어야 Swagger 등이 https 주소를 만든다.
+  forward-headers-strategy: framework
 
 spring:
   application:
@@ -16,6 +18,10 @@ spring:
     open-in-view: false     # 컨벤션 9.1
     hibernate:
       ddl-auto: validate    # 스키마는 Flyway로만 바꾼다 (컨벤션 11.1)
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC    # 서버·DB 타임존 설정과 상관없이 시각을 UTC로 저장·조회한다 (컨벤션 5.6)
   flyway:
     enabled: true
     locations: classpath:db/migration
