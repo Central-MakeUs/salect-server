@@ -1,0 +1,15 @@
+# 로컬 개발용. docker compose up -d 로 띄운 PostgreSQL에 붙는다.
+# 아래 기본값은 로컬 컨테이너 전용이며 운영 비밀값이 아니다.
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/salect}
+    username: ${DB_USERNAME:salect}
+    password: ${DB_PASSWORD:salect}
+  jpa:
+    properties:
+      hibernate:
+        format_sql: true
+
+logging:
+  level:
+    org.hibernate.SQL: debug

@@ -36,6 +36,29 @@ out/
 ### VS Code ###
 .vscode/
 
+### macOS ###
+.DS_Store
+
 ### Env ###
 .env
+.env.*
 *.local.env
+!.env.example
+
+### Secrets (Apple 로그인 키, 인증서, FCM 서비스 계정) ###
+*.p8
+*.pem
+*.key
+*.p12
+*.jks
+firebase-adminsdk*.json
+
+### Logs ###
+*.log
+logs/
+
+### Claude Code ###
+.claude/settings.local.json
+
+# google-github-actions/auth가 만드는 임시 인증 파일
+gha-creds-*.json

@@ -1,0 +1,51 @@
+# CI: PR과 develop push마다 포맷·규칙·테스트를 검사한다.
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+    # 문서만 바뀐 변경은 코드 검사가 필요 없다.
+    # 나중에 branch protection의 필수 체크로 이 workflow를 걸면, 문서만 바꾼 PR이 체크 대기로 멈추니 그때 다시 본다.
+    paths-ignore: ['docs/**', '**/*.md']
+  # main push는 deploy.yml이 배포 전에 같은 검사를 하므로 여기서는 develop만 본다
+  push:
+    branches: [develop]
+    paths-ignore: ['docs/**', '**/*.md']
+
+# 빌드 중 실행되는 의존성·테스트 코드가 저장소에 쓰지 못하게 읽기 권한만 준다
+permissions:
+  contents: read
+
+# 같은 PR(브랜치)에 새 push가 오면 앞선 실행은 결과가 의미 없으므로 취소한다
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Gradle 의존성·빌드 캐시. 캐시는 기본 브랜치(develop)에서만 쓰고 다른 브랜치는 읽기만 한다.
+      - uses: gradle/actions/setup-gradle@v4
+
+      # 포맷(Spotless)·규칙(Checkstyle)·테스트. 테스트는 러너의 Docker로 PostgreSQL을 띄운다.
+      - name: Check
+        run: ./gradlew check
+
+      - name: 실패 리포트 업로드
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: |
+            build/reports/tests/
+            build/reports/checkstyle/
+          retention-days: 7

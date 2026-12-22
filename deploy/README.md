@@ -1,0 +1,110 @@
+# 배포 · 운영 가이드
+
+운영 서버는 GCP 프로젝트 `salect-518504`(서울 `asia-northeast3`)에 있다.
+
+- 서비스 URL: https://salect-server-226054046865.asia-northeast3.run.app
+- 콘솔: Cloud Run `salect-server` · Cloud SQL `salect-db`
+
+```
+main push ──▶ GitHub Actions (deploy.yml)
+               check → 이미지 빌드 → Artifact Registry
+               → Cloud Run 새 버전 (트래픽 0%) → smoke → 트래픽 100%
+                                    │
+               Cloud Run salect-server (0~3대, 실행 계정 salect-run)
+                                    │ Cloud SQL 커넥터 (공개 IP 허용 목록 없음)
+               Cloud SQL salect-db (PostgreSQL 17, db-f1-micro, 매일 03:00 백업)
+```
+
+## 리소스
+
+| 리소스 | 이름 | 비고 |
+|---|---|---|
+| Cloud Run | `salect-server` | 1 CPU · 1Gi · 최소 0 / 최대 3 · 시작 CPU 부스트 |
+| Cloud SQL | `salect-db` | DB·사용자 `salect`, 삭제 보호 켬 |
+| Secret Manager | `salect-db-password` | Cloud Run 환경변수 `DB_PASSWORD`로 주입 |
+| Artifact Registry | `salect` | 이미지 `salect-server:<커밋 7자리>` |
+| 서비스 계정 | `salect-run` | 실행용: Cloud SQL 접속, DB 비밀번호 Secret 읽기 |
+| 서비스 계정 | `salect-deployer` | GitHub Actions용: 배포, 이미지 업로드, DB 켜기·끄기 |
+| Workload Identity | `github-actions/salect-server` | `Central-MakeUs/salect-server`의 **main** workflow만 토큰 발급 |
+
+## 배포
+
+**자동**: `develop` → `main` 머지(push)하면 `deploy.yml`이 돈다.
+smoke 테스트(`/actuator/health`가 UP, 보호된 API가 401 `A001`)를 통과해야 트래픽이 넘어간다. 실패하면 트래픽은 기존 버전 그대로다.
+
+**같은 커밋 다시 배포**
+```bash
+gh workflow run deploy.yml -R Central-MakeUs/salect-server --ref main
+```
+
+**롤백**: 이전 버전으로 트래픽만 돌린다 (이미지·DB는 그대로).
+```bash
+gcloud run revisions list --service salect-server --region asia-northeast3 --project salect-518504
+gcloud run services update-traffic salect-server --region asia-northeast3 --project salect-518504 \
+  --to-revisions <이전-revision>=100
+```
+DB 스키마를 바꾼 배포(Flyway)를 롤백할 때는 이전 버전 코드가 새 스키마에서도 도는지 먼저 확인한다. Flyway는 자동으로 되돌리지 않는다.
+
+## DB 켜기 · 끄기
+
+Cloud SQL은 켜져 있는 시간만큼 과금된다. **출시 전** 개발 기간에 밤·주말 동안 끄는 용도다.
+꺼져 있는 동안 API는 DB 에러를 내고, 켜는 데 몇 분 걸린다.
+
+```bash
+gh workflow run db-power.yml -R Central-MakeUs/salect-server --ref main -f action=stop    # 끄기
+gh workflow run db-power.yml -R Central-MakeUs/salect-server --ref main -f action=start   # 켜기
+gh workflow run db-power.yml -R Central-MakeUs/salect-server --ref main -f action=status  # 상태
+```
+
+## 로그
+
+```bash
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="salect-server"' \
+  --project salect-518504 --limit 50 --format='value(timestamp,textPayload)'
+```
+콘솔: Cloud Run → `salect-server` → 로그.
+
+## 비용 · 성능 메모
+
+- Cloud Run은 요청이 없으면 0대로 줄어 거의 과금되지 않는다. 대신 **첫 요청은 콜드 스타트 약 10초**가 걸린다.
+  출시 시점에 최소 인스턴스를 1로 올리면 콜드 스타트가 없어진다(항상 1대분 과금):
+  `gcloud run services update salect-server --min-instances 1 --region asia-northeast3 --project salect-518504`
+- Cloud SQL `db-f1-micro`는 동시 접속 수가 적다. 그래서 Cloud Run 최대 3대 × 커넥션 풀 5로 묶어 두었다(`application-prod.yml`). 최대 인스턴스를 늘리면 풀 크기도 같이 본다.
+- 결제 계정은 무료 체험 크레딧이다. 결제 → 크레딧에서 남은 금액과 만료일을 확인한다.
+
+## 최초 세팅 (기록)
+
+새 환경을 다시 만들 때의 순서다. 2026-12-22에 `salect-518504`에 이미 적용했다.
+
+1. 콘솔에서 프로젝트를 만들고 결제 계정을 연결한다.
+2. API·저장소·DB·Secret·실행 계정
+   ```bash
+   P=salect-518504; R=asia-northeast3
+   gcloud services enable run.googleapis.com sqladmin.googleapis.com artifactregistry.googleapis.com \
+     secretmanager.googleapis.com cloudbuild.googleapis.com iam.googleapis.com --project $P
+   gcloud artifacts repositories create salect --repository-format=docker --location=$R --project $P
+   gcloud sql instances create salect-db --project $P --database-version=POSTGRES_17 --edition=ENTERPRISE \
+     --tier=db-f1-micro --region=$R --storage-type=SSD --storage-size=10GB --storage-auto-increase \
+     --backup-start-time=18:00 --deletion-protection
+   gcloud sql databases create salect --instance=salect-db --project $P
+   # 비밀번호는 랜덤으로 만들어 Secret에만 넣는다 (화면에 출력하지 않는다)
+   PW=$(openssl rand -base64 33 | tr -d '/+=\n' | cut -c1-32)
+   printf '%s' "$PW" | gcloud secrets create salect-db-password --data-file=- --project $P
+   gcloud sql users create salect --instance=salect-db --password="$PW" --project $P; unset PW
+   gcloud iam service-accounts create salect-run --project $P
+   gcloud projects add-iam-policy-binding $P --member=serviceAccount:salect-run@$P.iam.gserviceaccount.com \
+     --role=roles/cloudsql.client --condition=None
+   gcloud secrets add-iam-policy-binding salect-db-password --project $P \
+     --member=serviceAccount:salect-run@$P.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+   ```
+3. 첫 배포 (Cloud Run 서비스 생성 — 이후 배포는 deploy.yml이 이 설정을 이어받는다)
+   ```bash
+   gcloud builds submit --project $P --region $R --tag $R-docker.pkg.dev/$P/salect/salect-server:init .
+   gcloud run deploy salect-server --project $P --region $R \
+     --image $R-docker.pkg.dev/$P/salect/salect-server:init \
+     --service-account salect-run@$P.iam.gserviceaccount.com --allow-unauthenticated \
+     --cpu 1 --memory 1Gi --min-instances 0 --max-instances 3 --cpu-boost --timeout 60 \
+     --set-env-vars "SPRING_PROFILES_ACTIVE=prod,DB_USERNAME=salect,DB_URL=jdbc:postgresql:///salect?cloudSqlInstance=$P:$R:salect-db&socketFactory=com.google.cloud.sql.postgres.SocketFactory" \
+     --set-secrets DB_PASSWORD=salect-db-password:latest
+   ```
+4. GitHub Actions 연결: `bash deploy/setup-gcp.sh` → 출력된 두 값을 저장소 Variables(`GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`)에 등록

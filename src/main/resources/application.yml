@@ -1,0 +1,36 @@
+server:
+  port: ${PORT:8080}        # Cloud Run은 PORT 환경변수로 포트를 정해 준다
+
+spring:
+  application:
+    name: salect
+  profiles:
+    default: local          # 프로필을 지정하지 않으면 local로 뜬다
+  autoconfigure:
+    # 폼/Basic 로그인을 쓰지 않으므로 Boot 기본 인메모리 사용자(임시 비밀번호 로그)를 만들지 않는다
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  threads:
+    virtual:
+      enabled: true         # 컨벤션 1.1
+  jpa:
+    open-in-view: false     # 컨벤션 9.1
+    hibernate:
+      ddl-auto: validate    # 스키마는 Flyway로만 바꾼다 (컨벤션 11.1)
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  # ProblemDetail 응답은 global/error/GlobalExceptionHandler가 직접 만든다 (컨벤션 5.3)
+
+springdoc:                  # Swagger (컨벤션 5.5). prod에서는 application-prod.yml에서 끈다
+  paths-to-match: /api/**
+  default-produces-media-type: application/json
+  swagger-ui:
+    operations-sorter: alpha
+    tags-sorter: alpha
+    persist-authorization: true   # 새로고침해도 입력한 토큰 유지
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

@@ -1,0 +1,20 @@
+# 운영 서버(Cloud Run + Cloud SQL). 비밀값은 환경변수로만 주입한다 (컨벤션 11.1).
+# DB_URL 예: jdbc:postgresql:///salect?cloudSqlInstance=<프로젝트>:<리전>:<인스턴스>&socketFactory=com.google.cloud.sql.postgres.SocketFactory
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      # 작은 Cloud SQL 등급은 동시 접속 수가 적다. 인스턴스 최대 3대 × 5 = 15개를 넘지 않게 둔다.
+      maximum-pool-size: 5
+
+springdoc:                  # 운영 API 목록을 외부에 공개하지 않는다
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+logging:
+  level:
+    root: info              # 운영은 INFO 이상 (컨벤션 11.2)

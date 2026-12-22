@@ -1,0 +1,50 @@
+# Cloud SQL 켜기·끄기·상태 확인. Cloud SQL은 켜져 있는 시간만큼 과금된다.
+# 출시 전 개발 기간에 밤·주말 동안 끄는 용도다. 꺼져 있는 동안 API는 DB 에러를 낸다.
+#   gh workflow run db-power.yml -R Central-MakeUs/salect-server --ref main -f action=stop|start|status
+name: DB Power
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: start | stop | status
+        required: true
+        type: choice
+        options: [status, start, stop]
+
+permissions:
+  contents: read
+  id-token: write # GCP Workload Identity (main 브랜치에서 실행해야 토큰을 받는다)
+
+# 배포와 겹치지 않게 같은 그룹에서 하나씩
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+env:
+  PROJECT_ID: salect-518504
+  INSTANCE: salect-db
+
+jobs:
+  power:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20 # 켜는 데 몇 분 걸린다
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: ${{ inputs.action }}
+        env:
+          ACTION: ${{ inputs.action }}
+        run: |
+          case "$ACTION" in
+            start) gcloud sql instances patch "$INSTANCE" --project "$PROJECT_ID" --activation-policy=ALWAYS --quiet ;;
+            stop)  gcloud sql instances patch "$INSTANCE" --project "$PROJECT_ID" --activation-policy=NEVER --quiet ;;
+          esac
+          state=$(gcloud sql instances describe "$INSTANCE" --project "$PROJECT_ID" \
+            --format='value(state,settings.activationPolicy)')
+          echo "state / activationPolicy: $state"
+          echo "### DB ($INSTANCE): $ACTION → \`$state\`" >> "$GITHUB_STEP_SUMMARY"

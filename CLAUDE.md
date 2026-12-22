@@ -1,0 +1,22 @@
+# CLAUDE.md
+
+- 개발 컨벤션은 **[docs/convention.md](docs/convention.md)** 에 있다. 작업 전 반드시 읽고 따른다.
+- 실행·테스트 방법은 [README.md](README.md).
+- 클라이언트는 iOS·Android 네이티브 앱이다 (CORS 불필요, 토큰 기반 stateless 인증, `/api/v1` 버저닝과 에러 `code` 값은 앱이 분기에 쓰는 계약이므로 함부로 바꾸지 않는다).
+
+## 자주 쓰는 명령
+
+- 테스트: `./gradlew test` (Docker 필요)
+- 포맷 정리: `./gradlew spotlessApply` / 전체 검사(CI와 동일): `./gradlew check`
+- 로컬 실행: `docker compose up -d && ./gradlew bootRun`
+
+## 주의
+
+- SOLID를 지킨다. 특히 한 클래스에 책임을 섞지 않고(SRP), 다른 빈은 구현 클래스가 아니라 인터페이스로 주입받는다(DIP).
+- 주석은 클래스 책임 한두 줄과, 코드만으로 "왜"가 안 보이는 곳에만 단다 (컨벤션 2.6).
+
+- 새 에러는 `global/error/ErrorCode` 에 추가한다. 배포된 코드값의 의미는 바꾸지 않는다.
+- Security는 기본이 "전부 인증 필요"다. 공개 경로는 `global/security/SecurityConfig` 에 명시적으로 열고, 해당 `XxxApiDocs` 메서드에 `@SecurityRequirements`(빈 값)를 같이 단다.
+- Swagger 어노테이션은 컨트롤러에 달지 않는다. 같은 패키지의 `XxxApiDocs` 인터페이스에만 달고, 에러는 `@ApiErrorCodes` 로 적는다 (컨벤션 5.5).
+- ProblemDetail은 `global/error/ProblemDetailFactory` 로만 만든다.
+- 테스트 클래스 안의 중첩 클래스(테스트용 컨트롤러 등)는 컴포넌트 스캔에서 빠지므로 `@Import` 로 등록한다.

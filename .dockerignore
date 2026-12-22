@@ -1,0 +1,18 @@
+.git
+.gradle
+.idea
+build
+**/build
+docs
+*.md
+.env
+.env.*
+*.p8
+*.pem
+*.key
+*.p12
+*.jks
+firebase-adminsdk*.json
+
+# google-github-actions/auth가 만드는 임시 인증 파일
+gha-creds-*.json

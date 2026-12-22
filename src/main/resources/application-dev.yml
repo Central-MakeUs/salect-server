@@ -1,0 +1,11 @@
+# 개발 서버. 비밀값은 환경변수로만 주입한다 (컨벤션 11.1).
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+logging:
+  level:
+    root: info
+    com.salect: debug
