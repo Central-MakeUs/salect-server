@@ -1,0 +1,18 @@
+# 로컬 개발용 PostgreSQL. 실행: docker compose up -d
+services:
+  postgres:
+    image: postgres:17
+    container_name: salect-postgres
+    environment:
+      POSTGRES_DB: salect
+      POSTGRES_USER: salect
+      POSTGRES_PASSWORD: salect
+    ports:
+      # 로컬 전용 비밀번호라 이 PC에서만 접속되게 루프백에만 연다.
+      # 이미 깔린 PostgreSQL(5432)과 겹치지 않게 5433을 쓴다.
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - salect-postgres-data:/var/lib/postgresql/data
+
+volumes:
+  salect-postgres-data:

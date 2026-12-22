@@ -1,0 +1,16 @@
+# 운영 서버. 비밀값은 환경변수로만 주입한다 (컨벤션 11.1).
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+springdoc:                  # 운영 API 목록을 외부에 공개하지 않는다
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+logging:
+  level:
+    root: info              # 운영은 INFO 이상 (컨벤션 11.2)
