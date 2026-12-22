@@ -1,9 +1,13 @@
-# 개발 서버. 비밀값은 환경변수로만 주입한다 (컨벤션 11.1).
+# 개발 서버(Cloud Run salect-server-dev + Cloud SQL의 salect_dev DB). 비밀값은 환경변수로만 주입한다 (컨벤션 11.1).
+# 앱 팀이 연동·테스트하는 서버라 Swagger를 켠다 (application.yml 기본값).
 spring:
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+    hikari:
+      # 운영과 같은 Cloud SQL 인스턴스를 쓴다. 운영(3대 × 5) + 개발(1대 × 3)이 인스턴스 접속 한도를 넘지 않게 둔다.
+      maximum-pool-size: 3
 
 logging:
   level:

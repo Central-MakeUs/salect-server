@@ -19,4 +19,5 @@
 - Security는 기본이 "전부 인증 필요"다. 공개 경로는 `global/security/SecurityConfig` 에 명시적으로 열고, 해당 `XxxApiDocs` 메서드에 `@SecurityRequirements`(빈 값)를 같이 단다.
 - Swagger 어노테이션은 컨트롤러에 달지 않는다. 같은 패키지의 `XxxApiDocs` 인터페이스에만 달고, 에러는 `@ApiErrorCodes` 로 적는다 (컨벤션 5.5).
 - ProblemDetail은 `global/error/ProblemDetailFactory` 로만 만든다.
+- 시각은 `Instant`(DB `timestamptz`)로 다루고 `LocalDateTime`을 쓰지 않는다. 응답은 `2026-12-22T05:12:00Z` 형식으로 고정돼 있다 (컨벤션 5.6, iOS 디코딩 계약).
 - 테스트 클래스 안의 중첩 클래스(테스트용 컨트롤러 등)는 컴포넌트 스캔에서 빠지므로 `@Import` 로 등록한다.
