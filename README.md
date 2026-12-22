@@ -4,6 +4,7 @@
 클라이언트는 iOS·Android 네이티브 앱이다.
 
 - 개발 컨벤션: [docs/convention.md](docs/convention.md) — 코드 쓰기 전에 먼저 읽는다.
+- 배포·운영: [deploy/README.md](deploy/README.md) — `main` 머지 시 Cloud Run 자동 배포.
 
 ## 기술 스택
 

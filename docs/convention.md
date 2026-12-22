@@ -690,6 +690,7 @@ Closes #42
 | `build` | `build.gradle.kts`, `settings.gradle.kts`, Gradle wrapper, `.gitignore`, `.githooks/`, `config/checkstyle/` 등 빌드·검사 도구 |
 | `config` | `application*.yml`, `docker-compose.yml`, Flyway 등 실행 환경 설정 |
 | `workflow` | `.github/workflows` |
+| `deploy` | `deploy/`의 배포 스크립트·운영 가이드, `Dockerfile` 등 배포 이미지 |
 | `github` | `.github/`의 PR 템플릿 |
 | `guide` | `docs/`, `README.md`, `CLAUDE.md` |
 
