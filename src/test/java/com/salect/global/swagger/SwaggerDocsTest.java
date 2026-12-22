@@ -23,8 +23,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 테스트용 컨트롤러 + Docs 인터페이스로 실제 생성된 /v3/api-docs를 검증한다.
- * springdoc 자동 설정이 필요해 슬라이스가 아닌 @SpringBootTest로 띄운다.
+ * 테스트용 컨트롤러 + Docs 인터페이스로 실제 생성된 /v3/api-docs를 검증한다. springdoc 자동 설정이 필요해 슬라이스가 아닌 @SpringBootTest로
+ * 띄운다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -35,8 +35,7 @@ class SwaggerDocsTest {
     private static final String PUBLIC_GET = "$.paths['/api/v1/docs-test/public'].get";
     private static final String PROBLEM_JSON = "content['application/problem+json']";
 
-    @Autowired
-    private MockMvc mockMvc;
+    @Autowired private MockMvc mockMvc;
 
     @Test
     @DisplayName("Swagger UI와 API 문서는 local·dev에서 인증 없이 열린다")
@@ -69,8 +68,13 @@ class SwaggerDocsTest {
     @DisplayName("인증이 필요한 API에는 401(A001) 예시가 자동으로 붙는다")
     void protectedApi_documented_hasUnauthorizedExample() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
-                .andExpect(jsonPath(ITEM_GET + ".responses['401']." + PROBLEM_JSON + ".examples.A001.value.code")
-                        .value("A001"));
+                .andExpect(
+                        jsonPath(
+                                        ITEM_GET
+                                                + ".responses['401']."
+                                                + PROBLEM_JSON
+                                                + ".examples.A001.value.code")
+                                .value("A001"));
     }
 
     @Test

@@ -14,9 +14,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
 
 /**
- * API마다 문서에 붙일 에러 코드를 정한다.
- * {@link ApiErrorCodes}에 적은 코드에, 인증이 필요한 API라면 401(A001)을 더한다.
- * 응답 모양은 {@link ErrorResponseExamples}가 만든다.
+ * API마다 문서에 붙일 에러 코드를 정한다. {@link ApiErrorCodes}에 적은 코드에, 인증이 필요한 API라면 401(A001)을 더한다. 응답 모양은
+ * {@link ErrorResponseExamples}가 만든다.
  */
 @Component
 public class ErrorExampleCustomizer implements OperationCustomizer {
@@ -28,14 +27,20 @@ public class ErrorExampleCustomizer implements OperationCustomizer {
             return operation;
         }
 
-        ApiResponses responses = operation.getResponses() != null ? operation.getResponses() : new ApiResponses();
-        groupByStatus(codes).forEach((status, sameStatusCodes) ->
-                responses.addApiResponse(String.valueOf(status.value()), ErrorResponseExamples.of(status, sameStatusCodes)));
+        ApiResponses responses =
+                operation.getResponses() != null ? operation.getResponses() : new ApiResponses();
+        groupByStatus(codes)
+                .forEach(
+                        (status, sameStatusCodes) ->
+                                responses.addApiResponse(
+                                        String.valueOf(status.value()),
+                                        ErrorResponseExamples.of(status, sameStatusCodes)));
         operation.setResponses(responses);
         return operation;
     }
 
-    private static List<ErrorCode> collectErrorCodes(Operation operation, HandlerMethod handlerMethod) {
+    private static List<ErrorCode> collectErrorCodes(
+            Operation operation, HandlerMethod handlerMethod) {
         List<ErrorCode> codes = new ArrayList<>();
         // getMethodAnnotation은 구현한 인터페이스(XxxApiDocs)의 어노테이션까지 찾는다
         ApiErrorCodes annotation = handlerMethod.getMethodAnnotation(ApiErrorCodes.class);
@@ -54,10 +59,15 @@ public class ErrorExampleCustomizer implements OperationCustomizer {
     }
 
     private static Map<HttpStatus, List<ErrorCode>> groupByStatus(List<ErrorCode> codes) {
-        Map<HttpStatus, List<ErrorCode>> grouped = new TreeMap<>(Comparator.comparingInt(HttpStatus::value));
+        Map<HttpStatus, List<ErrorCode>> grouped =
+                new TreeMap<>(Comparator.comparingInt(HttpStatus::value));
         codes.stream()
                 .sorted(Comparator.comparing(ErrorCode::getCode))
-                .forEach(code -> grouped.computeIfAbsent(code.getStatus(), status -> new ArrayList<>()).add(code));
+                .forEach(
+                        code ->
+                                grouped.computeIfAbsent(
+                                                code.getStatus(), status -> new ArrayList<>())
+                                        .add(code));
         return grouped;
     }
 }

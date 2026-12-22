@@ -5,10 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 
-/**
- * 에러 코드는 이 enum 한 곳에서 관리한다 (컨벤션 7장).
- * 형식은 도메인 접두어 1자 + 3자리 숫자. 한 번 배포된 코드값의 의미는 바꾸지 않는다.
- */
+/** 에러 코드는 이 enum 한 곳에서 관리한다 (컨벤션 7장). 형식은 도메인 접두어 1자 + 3자리 숫자. 한 번 배포된 코드값의 의미는 바꾸지 않는다. */
 @Getter
 @RequiredArgsConstructor
 public enum ErrorCode {
@@ -29,10 +26,7 @@ public enum ErrorCode {
     private final String code;
     private final String message;
 
-    /**
-     * 프레임워크 예외(405·415 등)의 HTTP 상태에 대응하는 공통 코드를 고른다.
-     * 딱 맞는 코드가 없으면 4xx는 C001, 5xx는 C999로 보낸다.
-     */
+    /** 프레임워크 예외(405·415 등)의 HTTP 상태에 대응하는 공통 코드를 고른다. 딱 맞는 코드가 없으면 4xx는 C001, 5xx는 C999로 보낸다. */
     public static ErrorCode fromFrameworkStatus(HttpStatusCode status) {
         return switch (status.value()) {
             case 400 -> INVALID_INPUT_VALUE;

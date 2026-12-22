@@ -8,8 +8,8 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * 이 API가 낼 수 있는 에러 코드를 적는다. Swagger 문서에 상태코드별 ProblemDetail 예시가 자동으로 붙는다.
- * XxxApiDocs 인터페이스의 메서드에만 단다 (컨벤션 5.5).
+ * 이 API가 낼 수 있는 에러 코드를 적는다. Swagger 문서에 상태코드별 ProblemDetail 예시가 자동으로 붙는다. XxxApiDocs 인터페이스의 메서드에만
+ * 단다 (컨벤션 5.5).
  *
  * <pre>
  * &#64;Operation(summary = "내 정보 조회")

@@ -30,19 +30,20 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * 예외 종류별로 상태코드·code·응답 모양이 컨벤션대로 나가는지 검증한다.
- * 보안 필터까지 함께 띄워 401·403 경로도 실제와 같게 확인한다.
- */
+/** 예외 종류별로 상태코드·code·응답 모양이 컨벤션대로 나가는지 검증한다. 보안 필터까지 함께 띄워 401·403 경로도 실제와 같게 확인한다. */
 // 테스트 클래스 안의 중첩 클래스는 컴포넌트 스캔에서 빠지므로 컨트롤러도 @Import로 직접 등록한다
 @WebMvcTest(GlobalExceptionHandlerTest.ErrorTestController.class)
-@Import({GlobalExceptionHandlerTest.ErrorTestController.class, SecurityConfig.class, RestAuthEntryPoint.class, RestAccessDeniedHandler.class})
+@Import({
+    GlobalExceptionHandlerTest.ErrorTestController.class,
+    SecurityConfig.class,
+    RestAuthEntryPoint.class,
+    RestAccessDeniedHandler.class
+})
 class GlobalExceptionHandlerTest {
 
     private static final MediaType PROBLEM_JSON = MediaType.APPLICATION_PROBLEM_JSON;
 
-    @Autowired
-    private MockMvc mockMvc;
+    @Autowired private MockMvc mockMvc;
 
     @Nested
     @WithMockUser
@@ -63,23 +64,28 @@ class GlobalExceptionHandlerTest {
         @Test
         @DisplayName("@Valid 본문 검증 실패는 400과 fieldErrors를 준다")
         void invalidBody_posted_returnsFieldErrors() throws Exception {
-            mockMvc.perform(post("/test/validation")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("""
+            mockMvc.perform(
+                            post("/test/validation")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(
+                                            """
                                     {"name": "", "email": "not-an-email"}
                                     """))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("C001"))
                     .andExpect(jsonPath("$.fieldErrors.length()").value(2))
-                    .andExpect(jsonPath("$.fieldErrors[?(@.field == 'email')].value").value("not-an-email"));
+                    .andExpect(
+                            jsonPath("$.fieldErrors[?(@.field == 'email')].value")
+                                    .value("not-an-email"));
         }
 
         @Test
         @DisplayName("깨진 JSON 본문은 500이 아니라 400(C001)을 준다")
         void malformedJson_posted_returnsBadRequest() throws Exception {
-            mockMvc.perform(post("/test/validation")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{not json"))
+            mockMvc.perform(
+                            post("/test/validation")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{not json"))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("C001"));
         }
@@ -113,9 +119,10 @@ class GlobalExceptionHandlerTest {
         @Test
         @DisplayName("지원하지 않는 Content-Type은 500이 아니라 415(C004)를 준다")
         void unsupportedMediaType_posted_returnsUnsupportedMediaType() throws Exception {
-            mockMvc.perform(post("/test/validation")
-                            .contentType(MediaType.TEXT_PLAIN)
-                            .content("hello"))
+            mockMvc.perform(
+                            post("/test/validation")
+                                    .contentType(MediaType.TEXT_PLAIN)
+                                    .content("hello"))
                     .andExpect(status().isUnsupportedMediaType())
                     .andExpect(jsonPath("$.code").value("C004"));
         }
@@ -157,12 +164,10 @@ class GlobalExceptionHandlerTest {
         }
 
         @PostMapping("/validation")
-        void validation(@RequestBody @Valid SampleRequest request) {
-        }
+        void validation(@RequestBody @Valid SampleRequest request) {}
 
         @GetMapping("/type")
-        void type(@RequestParam Long id) {
-        }
+        void type(@RequestParam Long id) {}
 
         @GetMapping("/access-denied")
         void accessDenied() {
@@ -175,6 +180,5 @@ class GlobalExceptionHandlerTest {
         }
     }
 
-    record SampleRequest(@NotBlank String name, @Email String email) {
-    }
+    record SampleRequest(@NotBlank String name, @Email String email) {}
 }

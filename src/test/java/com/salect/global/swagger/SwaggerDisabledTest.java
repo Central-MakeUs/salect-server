@@ -13,16 +13,13 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** prod처럼 Swagger를 끄면 문서 경로가 공개되지 않는다. */
-@SpringBootTest(properties = {
-        "springdoc.api-docs.enabled=false",
-        "springdoc.swagger-ui.enabled=false"
-})
+@SpringBootTest(
+        properties = {"springdoc.api-docs.enabled=false", "springdoc.swagger-ui.enabled=false"})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class SwaggerDisabledTest {
 
-    @Autowired
-    private MockMvc mockMvc;
+    @Autowired private MockMvc mockMvc;
 
     @Test
     @DisplayName("Swagger를 끄면 API 문서 경로는 인증 없이 401을 준다")
