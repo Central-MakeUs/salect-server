@@ -24,6 +24,7 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | Cloud SQL DB / 사용자 | `salect` | `salect_dev` | 인스턴스 `salect-db` (PostgreSQL 17, db-f1-micro, 매일 03:00 백업, 삭제 보호) |
 | Secret Manager | `salect-db-password` | `salect-dev-db-password` | Cloud Run 환경변수 `DB_PASSWORD`로 주입 |
 | Secret Manager | `salect-jwt-secret` | `salect-dev-jwt-secret` | Cloud Run 환경변수 `JWT_SECRET`으로 주입. 환경마다 값이 다르다 |
+| Secret Manager | `salect-kakao-admin-key` (미생성) | `salect-dev-kakao-admin-key` (미생성) | Cloud Run 환경변수 `KAKAO_ADMIN_KEY`로 주입할 예정. 카카오 앱을 만든 뒤 등록한다 |
 | 실행 계정 | `salect-run` | `salect-run-dev` | Cloud SQL 접속 + 자기 환경 Secret만 읽기 |
 | 배포 계정 | `salect-deployer` | `salect-deployer-dev` | 개발 계정은 `salect-server-dev`에만 배포 가능 |
 | Artifact Registry | `salect` (공용) | | 이미지 `salect-server:<커밋 7자리>` |
@@ -37,6 +38,7 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 |---|---|---|
 | `JWT_SECRET` | Secret Manager (32바이트 이상 임의 값) | 서버가 뜨지 않아 배포가 실패한다 |
 | `KAKAO_NATIVE_APP_KEY` | Cloud Run 일반 환경변수 (앱에 들어가는 값이라 비밀값이 아니다) | 서버는 뜨지만 카카오 로그인을 모두 거부한다(A005) |
+| `KAKAO_ADMIN_KEY` | Secret Manager | 서버는 뜨고 탈퇴도 되지만, 카카오 연결을 끊지 않고 재시도 대상(`social_unlink_tasks`)으로 남긴다 |
 
 `deploy.yml`은 이미지만 바꾸고 환경변수·Secret은 기존 서비스 설정을 이어받으므로 한 번만 연결하면 된다.
 `JWT_SECRET`은 개발·운영 모두 연결했다 (2026-12-22). 운영에는 아래 명령을 썼다.
@@ -55,6 +57,26 @@ gcloud run services update salect-server --region $R --project $P \
 ```bash
 gcloud run services update salect-server --region asia-northeast3 --project salect-518504 \
   --update-env-vars KAKAO_NATIVE_APP_KEY=<네이티브 앱 키>
+```
+
+카카오 어드민 키는 비밀값이라 Secret Manager에 넣는다. **Secret은 개발·운영 모두 아직 만들지 않았다.** 카카오 앱을 만들면 아래 명령으로 등록한다(개발 서버 기준).
+운영은 Secret `salect-kakao-admin-key`, 실행 계정 `salect-run`, 서비스 `salect-server`로 바꾼다.
+`read` 줄에서 키를 붙여 넣고 Enter를 누른다. 명령 기록에 키가 남지 않는다.
+
+```bash
+P=salect-518504; R=asia-northeast3
+read -rs KEY
+printf '%s' "$KEY" | gcloud secrets create salect-dev-kakao-admin-key --data-file=- --project ${P}; unset KEY
+gcloud secrets add-iam-policy-binding salect-dev-kakao-admin-key --project ${P} \
+  --member=serviceAccount:salect-run-dev@${P}.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+gcloud run services update salect-server-dev --region ${R} --project ${P} \
+  --update-secrets KAKAO_ADMIN_KEY=salect-dev-kakao-admin-key:latest
+```
+
+**두 카카오 키는 등록한 뒤 다시 배포해야 적용된다.** 트래픽이 기존 버전에 고정돼 있어 위 명령으로 만든 새 버전은 요청을 받지 않는다.
+
+```bash
+gh workflow run deploy.yml -R Central-MakeUs/salect-server --ref develop   # 운영은 --ref main
 ```
 
 ## 배포
