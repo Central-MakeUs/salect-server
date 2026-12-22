@@ -23,7 +23,7 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | Cloud Run | `salect-server` (최대 3대) | `salect-server-dev` (최대 1대) | 1 CPU · 1Gi · 최소 0 · 시작 CPU 부스트 |
 | Cloud SQL DB / 사용자 | `salect` | `salect_dev` | 인스턴스 `salect-db` (PostgreSQL 17, db-f1-micro, 매일 03:00 백업, 삭제 보호) |
 | Secret Manager | `salect-db-password` | `salect-dev-db-password` | Cloud Run 환경변수 `DB_PASSWORD`로 주입 |
-| Secret Manager | `salect-jwt-secret` (**아직 없음**) | `salect-dev-jwt-secret` | Cloud Run 환경변수 `JWT_SECRET`으로 주입. 환경마다 값이 다르다 |
+| Secret Manager | `salect-jwt-secret` | `salect-dev-jwt-secret` | Cloud Run 환경변수 `JWT_SECRET`으로 주입. 환경마다 값이 다르다 |
 | 실행 계정 | `salect-run` | `salect-run-dev` | Cloud SQL 접속 + 자기 환경 Secret만 읽기 |
 | 배포 계정 | `salect-deployer` | `salect-deployer-dev` | 개발 계정은 `salect-server-dev`에만 배포 가능 |
 | Artifact Registry | `salect` (공용) | | 이미지 `salect-server:<커밋 7자리>` |
@@ -39,7 +39,7 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | `KAKAO_NATIVE_APP_KEY` | Cloud Run 일반 환경변수 (앱에 들어가는 값이라 비밀값이 아니다) | 서버는 뜨지만 카카오 로그인을 모두 거부한다(A005) |
 
 `deploy.yml`은 이미지만 바꾸고 환경변수·Secret은 기존 서비스 설정을 이어받으므로 한 번만 연결하면 된다.
-개발은 `JWT_SECRET` 연결까지 끝났다. **운영은 인증 기능을 `main`에 머지하기 전에** 아래를 실행한다.
+`JWT_SECRET`은 개발·운영 모두 연결했다 (2026-12-22). 운영에는 아래 명령을 썼다.
 
 ```bash
 P=salect-518504; R=asia-northeast3
@@ -47,7 +47,7 @@ openssl rand -base64 48 | tr -d '\n' | gcloud secrets create salect-jwt-secret -
 gcloud secrets add-iam-policy-binding salect-jwt-secret --project $P \
   --member=serviceAccount:salect-run@${P}.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
 gcloud run services update salect-server --region $R --project $P \
-  --update-secrets JWT_SECRET=salect-jwt-secret:latest
+  --update-secrets JWT_SECRET=salect-jwt-secret:latest --no-traffic
 ```
 
 카카오 앱 키를 받으면 서비스마다 넣는다. 개발 서버는 서비스 이름만 `salect-server-dev`로 바꾼다.
@@ -127,7 +127,7 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
      --role=roles/cloudsql.client --condition=None
    gcloud secrets add-iam-policy-binding salect-db-password --project $P \
      --member=serviceAccount:salect-run@$P.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
-   # Access Token 서명 키 (2026-12-22 기준 운영은 아직 만들지 않았다)
+   # Access Token 서명 키
    openssl rand -base64 48 | tr -d '\n' | gcloud secrets create salect-jwt-secret --data-file=- --project $P
    gcloud secrets add-iam-policy-binding salect-jwt-secret --project $P \
      --member=serviceAccount:salect-run@${P}.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
