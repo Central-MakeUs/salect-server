@@ -337,6 +337,25 @@ public class UserController implements UserApiDocs {
 
 - 근거: 문서 어노테이션은 금방 컨트롤러 코드보다 길어진다. 인터페이스로 빼면 컨트롤러는 "어떤 URL이 어떤 서비스를 부르는지"만 보이고, 문서는 문서끼리 리뷰할 수 있다. 에러 예시를 `ErrorCode`에서 만들면 코드·메시지가 바뀌어도 문서가 따라간다.
 
+### 5.6 날짜 · 시간
+
+**시각(언제 일어났는지)은 UTC ISO-8601, 초 단위, `Z` 표기로 주고받는다.**
+
+```json
+{ "createdAt": "2026-12-22T05:12:00Z" }
+```
+
+| 구분 | 자바 타입 | JSON | DB 컬럼 |
+|---|---|---|---|
+| 시각 (생성·수정 시각, 쿠폰 마감 등) | `Instant` | `"2026-12-22T05:12:00Z"` | `timestamptz` |
+| 날짜만 (생일 등, 시각이 의미 없을 때) | `LocalDate` | `"2026-12-22"` | `date` |
+
+- 시각에 `LocalDateTime`을 쓰지 않는다. 타임존이 없어서 클라이언트가 해석할 수 없다.
+- 응답의 `Instant`는 전역 직렬화기(`global/config/UtcInstantSerializer`)가 초 아래를 버리고 `Z`로 내보낸다. 필드마다 `@JsonFormat`을 달지 않는다.
+- 한국 시간 표시는 클라이언트가 기기 타임존으로 바꾼다. 서버는 UTC만 다룬다(`hibernate.jdbc.time_zone: UTC`).
+- 근거: iOS(Swift)의 기본 `.iso8601` 디코더는 타임존이 없거나 소수점 초가 붙으면 디코딩에 실패한다. 형식을 하나로 고정하면 앱마다 별도 포맷터를 둘 필요가 없다.
+- `LocalDate`(`"2026-12-22"`)는 Swift 기본 `.iso8601`로 디코딩되지 않으므로, 날짜만 쓰는 필드가 생기면 iOS와 처리 방식을 먼저 맞춘다.
+
 ---
 
 ## 6. 글로벌 예외 처리
@@ -519,7 +538,7 @@ public class User extends BaseTimeEntity {
 ### 8.3 생성/수정 시각은 Auditing으로 자동화
 
 구현: `global/common/entity/BaseTimeEntity`, `global/config/JpaConfig`(`@EnableJpaAuditing`).
-엔티티가 `BaseTimeEntity`를 상속하면 `created_at`·`updated_at`이 자동으로 채워진다. 마이그레이션에 두 컬럼(`timestamp not null`)을 잊지 않는다.
+엔티티가 `BaseTimeEntity`를 상속하면 `created_at`·`updated_at`이 자동으로 채워진다. 마이그레이션에 두 컬럼(`created_at timestamptz not null`, `updated_at timestamptz not null`)을 잊지 않는다(5.6).
 
 ---
 
@@ -636,11 +655,27 @@ release/1.1.0
 - `main`·`develop`에 직접 push하지 않고, **모든 변경은 PR로 올린다.** PR 본문은 `.github/pull_request_template.md` 양식을 채운다.
 - 백엔드 1인 개발 동안은 CI 통과 후 셀프 병합한다. 백엔드 인원이 늘면 리뷰 1명 이상 승인 후 병합으로 바꾼다(branch protection).
 - 기능 브랜치는 작고 짧게.
-- 병합 방식: 기능 → `develop`은 Squash merge, `develop` → `main`은 Merge commit.
+- 병합 방식: 기능 → `develop`은 Squash merge, `develop` → `main`은 Merge commit. 병합 커밋 제목은 PR 제목을 그대로 쓰므로 **PR 제목도 13장 커밋 형식**(`type(scope): subject`)으로 쓴다.
 - 운영 긴급 수정은 `hotfix/*`를 `main`에서 떼어 고치고 `main`·`develop` 양쪽에 반영한다.
-- 배포 시점에 `main`에 버전 태그(`v1.1.0`)를 단다.
 
-### 12.5 근거 · 대안
+### 12.5 릴리스
+
+**`main` 배포(Deploy 성공) 한 번마다 GitHub Release를 하나 만든다.** develop에만 쌓인 변경이나 실패한 배포는 릴리스하지 않는다.
+
+```bash
+gh release create v0.2.0 -R Central-MakeUs/salect-server --target main --title "v0.2.0" --generate-notes
+```
+
+| 이번 배포에 들어간 것 | 버전 (출시 전 `0.x`) |
+|---|---|
+| 기능 추가(`feat`)가 하나라도 있음 | 가운데 숫자 (`v0.1.0` → `v0.2.0`) |
+| 수정·설정 변경만 있음 (`fix`, `chore` 등) | 끝 숫자 (`v0.2.0` → `v0.2.1`) |
+| 앱 정식 출시 | `v1.0.0` |
+
+- `v1.0.0` 이후 앱을 깨뜨리는 API 변경은 버전을 올리기 전에 `/api/v2`로 구버전 앱을 지키는 게 먼저다(2.5).
+- 근거: 릴리스 목록만 보고 "운영에 언제 무엇이 나갔는지" 알 수 있다. 버전은 사람이 정하면서 이번 배포 내용을 한 번 더 확인한다.
+
+### 12.6 근거 · 대안
 
 - `develop`/`main`을 나누는 이유: "개발이 모이는 곳"과 "실제 떠 있는 것"을 분리한다. 배포 타이밍이 외부(앱스토어 심사 등)에 묶이는 경우에 특히 맞는다.
 - 대안(GitHub Flow): 소규모·지속 배포 팀이라면 `main` 하나 + 짧은 `feature/*`가 더 단순하다.

@@ -4,7 +4,8 @@
 클라이언트는 iOS·Android 네이티브 앱이다.
 
 - 개발 컨벤션: [docs/convention.md](docs/convention.md) — 코드 쓰기 전에 먼저 읽는다.
-- 배포·운영: [deploy/README.md](deploy/README.md) — `main` 머지 시 Cloud Run 자동 배포.
+- 배포·운영: [deploy/README.md](deploy/README.md) — `develop` push는 개발 서버, `main` 머지는 운영 서버에 자동 배포.
+- **앱 연동용 API 문서(개발 서버 Swagger)**: https://salect-server-dev-226054046865.asia-northeast3.run.app/swagger-ui/index.html
 
 ## 기술 스택
 

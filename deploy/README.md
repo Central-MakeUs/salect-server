@@ -1,43 +1,47 @@
 # 배포 · 운영 가이드
 
-운영 서버는 GCP 프로젝트 `salect-518504`(서울 `asia-northeast3`)에 있다.
+서버는 GCP 프로젝트 `salect-518504`(서울 `asia-northeast3`)에 있다.
 
-- 서비스 URL: https://salect-server-226054046865.asia-northeast3.run.app
-- 콘솔: Cloud Run `salect-server` · Cloud SQL `salect-db`
+| 환경 | 브랜치 | URL | Swagger |
+|---|---|---|---|
+| **개발** (앱 연동·테스트용) | `develop` | https://salect-server-dev-226054046865.asia-northeast3.run.app | [/swagger-ui/index.html](https://salect-server-dev-226054046865.asia-northeast3.run.app/swagger-ui/index.html) |
+| **운영** | `main` | https://salect-server-226054046865.asia-northeast3.run.app | 꺼짐 |
 
 ```
-main push ──▶ GitHub Actions (deploy.yml)
-               check → 이미지 빌드 → Artifact Registry
-               → Cloud Run 새 버전 (트래픽 0%) → smoke → 트래픽 100%
-                                    │
-               Cloud Run salect-server (0~3대, 실행 계정 salect-run)
-                                    │ Cloud SQL 커넥터 (공개 IP 허용 목록 없음)
-               Cloud SQL salect-db (PostgreSQL 17, db-f1-micro, 매일 03:00 백업)
+develop push ─┐                       ┌─▶ Cloud Run salect-server-dev (0~1대, salect-run-dev) ─┐
+              ├─▶ deploy.yml          │                                                      ├─▶ Cloud SQL salect-db
+main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run salect-server     (0~3대, salect-run)     ─┘   (DB: salect_dev / salect)
+                  → 새 버전(트래픽 0%) → smoke → 트래픽 100%
 ```
+
+두 환경은 Cloud SQL 인스턴스 하나를 같이 쓰고 **DB·사용자·비밀번호는 따로** 쓴다.
 
 ## 리소스
 
-| 리소스 | 이름 | 비고 |
-|---|---|---|
-| Cloud Run | `salect-server` | 1 CPU · 1Gi · 최소 0 / 최대 3 · 시작 CPU 부스트 |
-| Cloud SQL | `salect-db` | DB·사용자 `salect`, 삭제 보호 켬 |
-| Secret Manager | `salect-db-password` | Cloud Run 환경변수 `DB_PASSWORD`로 주입 |
-| Artifact Registry | `salect` | 이미지 `salect-server:<커밋 7자리>` |
-| 서비스 계정 | `salect-run` | 실행용: Cloud SQL 접속, DB 비밀번호 Secret 읽기 |
-| 서비스 계정 | `salect-deployer` | GitHub Actions용: 배포, 이미지 업로드, DB 켜기·끄기 |
-| Workload Identity | `github-actions/salect-server` | `Central-MakeUs/salect-server`의 **main** workflow만 토큰 발급 |
+| 리소스 | 운영 | 개발 | 비고 |
+|---|---|---|---|
+| Cloud Run | `salect-server` (최대 3대) | `salect-server-dev` (최대 1대) | 1 CPU · 1Gi · 최소 0 · 시작 CPU 부스트 |
+| Cloud SQL DB / 사용자 | `salect` | `salect_dev` | 인스턴스 `salect-db` (PostgreSQL 17, db-f1-micro, 매일 03:00 백업, 삭제 보호) |
+| Secret Manager | `salect-db-password` | `salect-dev-db-password` | Cloud Run 환경변수 `DB_PASSWORD`로 주입 |
+| 실행 계정 | `salect-run` | `salect-run-dev` | Cloud SQL 접속 + 자기 환경 Secret만 읽기 |
+| 배포 계정 | `salect-deployer` | `salect-deployer-dev` | 개발 계정은 `salect-server-dev`에만 배포 가능 |
+| Artifact Registry | `salect` (공용) | | 이미지 `salect-server:<커밋 7자리>` |
+| Workload Identity | `github-actions/salect-server` | | 이 저장소의 **main 토큰 → 운영 계정, develop 토큰 → 개발 계정**만 빌릴 수 있다 |
+
+커넥션 한도: `db-f1-micro`는 동시 접속이 적다. 운영 3대 × 풀 5 + 개발 1대 × 풀 3 = 최대 18로 묶어 두었다. 최대 인스턴스나 풀 크기를 늘리면 합을 다시 본다.
 
 ## 배포
 
-**자동**: `develop` → `main` 머지(push)하면 `deploy.yml`이 돈다.
+**자동**: `develop`에 push하면 개발 서버, `develop` → `main` 머지하면 운영 서버에 `deploy.yml`이 배포한다. 문서(`docs/`, `*.md`)만 바뀌면 배포하지 않는다.
 smoke 테스트(`/actuator/health`가 UP, 보호된 API가 401 `A001`)를 통과해야 트래픽이 넘어간다. 실패하면 트래픽은 기존 버전 그대로다.
 
 **같은 커밋 다시 배포**
 ```bash
-gh workflow run deploy.yml -R Central-MakeUs/salect-server --ref main
+gh workflow run deploy.yml -R Central-MakeUs/salect-server --ref main      # 운영
+gh workflow run deploy.yml -R Central-MakeUs/salect-server --ref develop   # 개발
 ```
 
-**롤백**: 이전 버전으로 트래픽만 돌린다 (이미지·DB는 그대로).
+**롤백**: 이전 버전으로 트래픽만 돌린다 (이미지·DB는 그대로). 개발 서버는 서비스 이름만 `salect-server-dev`로 바꾼다.
 ```bash
 gcloud run revisions list --service salect-server --region asia-northeast3 --project salect-518504
 gcloud run services update-traffic salect-server --region asia-northeast3 --project salect-518504 \
@@ -48,7 +52,7 @@ DB 스키마를 바꾼 배포(Flyway)를 롤백할 때는 이전 버전 코드�
 ## DB 켜기 · 끄기
 
 Cloud SQL은 켜져 있는 시간만큼 과금된다. **출시 전** 개발 기간에 밤·주말 동안 끄는 용도다.
-꺼져 있는 동안 API는 DB 에러를 내고, 켜는 데 몇 분 걸린다.
+꺼져 있는 동안 API는 DB 에러를 내고, 켜는 데 몇 분 걸린다. 인스턴스를 같이 쓰므로 **운영·개발 서버가 함께 멈춘다.** 앱 팀이 개발 서버로 테스트하는 시간에는 끄지 않는다.
 
 ```bash
 gh workflow run db-power.yml -R Central-MakeUs/salect-server --ref main -f action=stop    # 끄기
@@ -107,4 +111,22 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
      --set-env-vars "SPRING_PROFILES_ACTIVE=prod,DB_USERNAME=salect,DB_URL=jdbc:postgresql:///salect?cloudSqlInstance=$P:$R:salect-db&socketFactory=com.google.cloud.sql.postgres.SocketFactory" \
      --set-secrets DB_PASSWORD=salect-db-password:latest
    ```
-4. GitHub Actions 연결: `bash deploy/setup-gcp.sh` → 출력된 두 값을 저장소 Variables(`GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`)에 등록
+4. 개발 환경 (같은 인스턴스에 DB·사용자·Secret·실행 계정·서비스를 따로 만든다)
+   ```bash
+   gcloud sql databases create salect_dev --instance=salect-db --project $P
+   PW=$(openssl rand -base64 33 | tr -d '/+=\n' | cut -c1-32)
+   printf '%s' "$PW" | gcloud secrets create salect-dev-db-password --data-file=- --project $P
+   gcloud sql users create salect_dev --instance=salect-db --password="$PW" --project $P; unset PW
+   gcloud iam service-accounts create salect-run-dev --project $P
+   gcloud projects add-iam-policy-binding $P --member=serviceAccount:salect-run-dev@$P.iam.gserviceaccount.com \
+     --role=roles/cloudsql.client --condition=None
+   gcloud secrets add-iam-policy-binding salect-dev-db-password --project $P \
+     --member=serviceAccount:salect-run-dev@$P.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+   # zsh에서는 "$P:a…"가 경로 수식자로 해석되므로 반드시 ${P}로 감싼다
+   gcloud run deploy salect-server-dev --project $P --region $R --image <이미지> \
+     --service-account salect-run-dev@${P}.iam.gserviceaccount.com --allow-unauthenticated \
+     --cpu 1 --memory 1Gi --min-instances 0 --max-instances 1 --cpu-boost --timeout 60 \
+     --set-env-vars "SPRING_PROFILES_ACTIVE=dev,DB_USERNAME=salect_dev,DB_URL=jdbc:postgresql:///salect_dev?cloudSqlInstance=${P}:${R}:salect-db&socketFactory=com.google.cloud.sql.postgres.SocketFactory" \
+     --set-secrets DB_PASSWORD=salect-dev-db-password:latest
+   ```
+5. GitHub Actions 연결: `bash deploy/setup-gcp.sh` → 출력된 값을 저장소 Variables(`GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`, `GCP_DEPLOY_SA_DEV`)에 등록
