@@ -1,0 +1,4 @@
+# gcloud run deploy --source 로 올릴 때 제외할 파일. .gitignore 규칙을 그대로 따른다.
+.git
+.gcloudignore
+#!include:.gitignore
