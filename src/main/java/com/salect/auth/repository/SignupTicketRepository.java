@@ -3,6 +3,7 @@ package com.salect.auth.repository;
 import com.salect.auth.domain.SignupTicket;
 import com.salect.auth.domain.SocialProvider;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -20,4 +21,24 @@ public interface SignupTicketRepository extends JpaRepository<SignupTicket, Long
             "delete from SignupTicket t"
                     + " where t.provider = :provider and t.providerUserId = :providerUserId")
     void deleteAccount(SocialProvider provider, String providerUserId);
+
+    boolean existsByProviderAndProviderUserIdAndExpiresAtAfter(
+            SocialProvider provider, String providerUserId, Instant now);
+
+    /** 만료된 대기표를 최대 limit개 지운다. 다른 요청이 잠근 행은 기다리지 않고 건너뛴다. */
+    // array()로 감싸야 하위 쿼리가 한 번만 실행돼 limit보다 많이 잠그거나 지우지 않는다
+    @Modifying
+    @Query(
+            nativeQuery = true,
+            value =
+                    """
+                    delete from signup_tickets
+                    where id = any (array(
+                        select id from signup_tickets
+                        where expires_at <= :now
+                        order by id
+                        limit :limit
+                        for update skip locked))
+                    """)
+    int deleteExpired(Instant now, int limit);
 }
