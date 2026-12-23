@@ -19,6 +19,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class PriceRecord {
 
+    public static final int MAX_PRICE = 100_000_000;
+
     @Id private UUID id;
 
     @Column(nullable = false)

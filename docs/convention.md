@@ -165,7 +165,8 @@ com.salect
 │   ├── config/              # JpaConfig 등 기술 설정
 │   ├── common/
 │   │   ├── response/        # PageResponse 등 공통 응답 (5장)
-│   │   └── entity/          # BaseTimeEntity 등 (8장)
+│   │   ├── entity/          # BaseTimeEntity 등 (8장)
+│   │   └── validation/      # 여러 도메인이 쓰는 검증 어노테이션
 │   ├── error/               # ErrorCode, BusinessException, GlobalExceptionHandler, ProblemDetailFactory (6·7장)
 │   ├── security/            # SecurityConfig, 401·403 핸들러 (이후 토큰 필터·소셜 토큰 검증기도 여기) (6.4, 11.3)
 │   ├── swagger/             # SwaggerConfig, @ApiErrorCodes, 에러 예시 생성기 (5.5)

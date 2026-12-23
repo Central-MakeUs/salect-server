@@ -1,4 +1,4 @@
-package com.salect.wishlist.dto;
+package com.salect.product.dto;
 
 import jakarta.validation.Constraint;
 import jakarta.validation.ConstraintValidator;
@@ -13,7 +13,7 @@ import java.lang.annotation.Target;
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @Constraint(validatedBy = CouponPriceWithinSalePrice.Validator.class)
-@interface CouponPriceWithinSalePrice {
+public @interface CouponPriceWithinSalePrice {
 
     String message() default "쿠폰가는 판매가보다 클 수 없습니다";
 
@@ -21,11 +21,10 @@ import java.lang.annotation.Target;
 
     Class<? extends Payload>[] payload() default {};
 
-    class Validator
-            implements ConstraintValidator<CouponPriceWithinSalePrice, WishlistAddItemRequest> {
+    class Validator implements ConstraintValidator<CouponPriceWithinSalePrice, PricedItem> {
 
         @Override
-        public boolean isValid(WishlistAddItemRequest item, ConstraintValidatorContext context) {
+        public boolean isValid(PricedItem item, ConstraintValidatorContext context) {
             if (item.salePrice() == null
                     || item.couponPrice() == null
                     || item.couponPrice() <= item.salePrice()) {

@@ -12,7 +12,10 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     List<Product> findByNameIn(Collection<String> names);
 
-    /** 배열의 같은 자리 값들이 상품 하나다. 배열 순서대로 넣고 이미 있는 상품은 건너뛴다. 같은 상품을 다른 요청이 넣는 중이면 그 요청이 끝날 때까지 기다린다. */
+    /**
+     * 배열의 같은 자리 값들이 상품 하나다. 배열 순서대로 넣고 이미 있는 상품은 건너뛴다. 같은 상품을 다른 요청이 넣는 중이면 그 요청이 끝날 때까지 기다린다. 새로
+     * 넣은 수를 돌려준다.
+     */
     @Modifying
     @Query(
             nativeQuery = true,
@@ -29,7 +32,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
                     order by position
                     on conflict do nothing
                     """)
-    void insertAllIfAbsent(String[] brands, String[] names, String[] priceGroupKeys, Instant now);
+    int insertAllIfAbsent(String[] brands, String[] names, String[] priceGroupKeys, Instant now);
 
     /** 배열의 같은 자리 값들이 상품 하나다. 배열 순서대로 잠근 뒤 키가 빈 상품만 채운다. 기다리는 동안 다른 요청이 채운 키는 그대로 둔다. */
     @Modifying

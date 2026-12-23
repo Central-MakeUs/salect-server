@@ -28,17 +28,20 @@ public class ProductService {
     private final ProductRepository productRepository;
     private final Clock clock;
 
-    /** candidates와 같은 순서로 상품을 돌려준다. */
+    /** 상품은 candidates와 같은 순서로 돌려준다. */
     @Transactional
-    public List<Product> findOrCreate(List<ProductCandidate> candidates) {
+    public FoundProducts findOrCreate(List<ProductCandidate> candidates) {
         // 여러 회원이 같은 상품들을 동시에 담아도 서로 기다리지 않도록 항상 같은 순서로 넣는다
         List<ProductCandidate> ordered = candidates.stream().distinct().sorted(LOCK_ORDER).toList();
         String[] names = ordered.stream().map(ProductCandidate::name).toArray(String[]::new);
-        productRepository.insertAllIfAbsent(
-                ordered.stream().map(ProductCandidate::brand).toArray(String[]::new),
-                names,
-                ordered.stream().map(ProductService::priceGroupKeyOf).toArray(String[]::new),
-                clock.instant());
+        int createdCount =
+                productRepository.insertAllIfAbsent(
+                        ordered.stream().map(ProductCandidate::brand).toArray(String[]::new),
+                        names,
+                        ordered.stream()
+                                .map(ProductService::priceGroupKeyOf)
+                                .toArray(String[]::new),
+                        clock.instant());
 
         Map<ProductCandidate, Product> products =
                 productRepository.findByNameIn(Arrays.asList(names)).stream()
@@ -49,7 +52,7 @@ public class ProductService {
                                                         product.getBrand(), product.getName()),
                                         Function.identity()));
         fillPriceGroupKeys(ordered, products);
-        return candidates.stream().map(products::get).toList();
+        return new FoundProducts(candidates.stream().map(products::get).toList(), createdCount);
     }
 
     // 배포로 버전이 바뀌는 동안 이전 버전 서버가 넣은 상품은 키가 비어 있다. 이미 있는 키는 지금 규칙과 달라도 두어,
