@@ -56,6 +56,16 @@ salect:
     unlink:
       admin-key: ${KAKAO_ADMIN_KEY:}          # 비어 있으면 탈퇴할 때 카카오 연결을 끊지 않고 재시도 대상으로 남긴다
       uri: https://kapi.kakao.com/v1/user/unlink
+  apple:
+    bundle-id: ${APPLE_BUNDLE_ID:}            # 비어 있으면 애플 로그인을 모두 거부한다
+    issuer: https://appleid.apple.com
+    jwk-set-uri: https://appleid.apple.com/auth/keys
+    revoke:                                   # 하나라도 비어 있으면 탈퇴할 때 애플 연결을 끊지 않는다
+      team-id: ${APPLE_TEAM_ID:}
+      key-id: ${APPLE_KEY_ID:}
+      private-key: ${APPLE_PRIVATE_KEY:}      # .p8 파일 내용 그대로. 형식이 틀리면 서버가 뜨지 않는다
+      token-uri: https://appleid.apple.com/auth/token
+      revoke-uri: https://appleid.apple.com/auth/revoke
   terms:                    # 현재 약관. 내용이 바뀌면 version을 올린다
     items:
       - type: SERVICE
