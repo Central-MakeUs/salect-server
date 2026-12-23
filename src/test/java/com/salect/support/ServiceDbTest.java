@@ -18,5 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 @DataJpaTest
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import({TestcontainersConfiguration.class, JpaConfig.class, MutableClock.class})
-@Sql(statements = "truncate users, signup_tickets, social_unlink_tasks restart identity cascade")
+@Sql(
+        statements =
+                "truncate users, signup_tickets, social_unlink_tasks, products"
+                        + " restart identity cascade")
 public @interface ServiceDbTest {}

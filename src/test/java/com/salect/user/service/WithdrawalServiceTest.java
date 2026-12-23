@@ -24,10 +24,15 @@ import com.salect.global.security.JwtConfig;
 import com.salect.global.security.SocialAuthorizationRevoker;
 import com.salect.global.security.SocialIdTokenVerifier;
 import com.salect.global.security.SocialUnlinker;
+import com.salect.product.service.ProductService;
 import com.salect.support.ServiceDbTest;
 import com.salect.terms.domain.TermsType;
 import com.salect.terms.dto.TermsAgreementRequest;
 import com.salect.terms.service.TermsService;
+import com.salect.wishlist.dto.WishlistAddItemRequest;
+import com.salect.wishlist.dto.WishlistAddRequest;
+import com.salect.wishlist.service.WishlistService;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -58,6 +63,7 @@ class WithdrawalServiceTest {
     @Autowired private SocialLoginService socialLoginService;
     @Autowired private SignupService signupService;
     @Autowired private TokenService tokenService;
+    @Autowired private WishlistService wishlistService;
     @Autowired private JwtDecoder jwtDecoder;
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private SocialIdTokenVerifier idTokenVerifier;
@@ -104,6 +110,22 @@ class WithdrawalServiceTest {
         assertThat(count("terms_agreements")).isEqualTo(2);
         assertThat(count("refresh_tokens")).isEqualTo(1);
         assertThat(count("signup_tickets")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("탈퇴하면 내 위시리스트만 지워지고, 공용 상품과 가격 기록은 남는다")
+    void withdraw_withWishlist_keepsProductsAndPriceRecords() {
+        Long userId = signUp(KAKAO_USER_ID);
+        Long otherUserId = signUp(OTHER_KAKAO_USER_ID);
+        addToWishlist(userId);
+        addToWishlist(otherUserId);
+
+        withdrawalService.withdraw(userId, null);
+
+        assertThat(jdbc.queryForList("select user_id from wishlist_items", Long.class))
+                .containsExactly(otherUserId);
+        assertThat(count("products")).isEqualTo(1);
+        assertThat(count("price_records")).isEqualTo(1);
     }
 
     @Test
@@ -251,11 +273,33 @@ class WithdrawalServiceTest {
         return Long.valueOf(jwtDecoder.decode(tokens.accessToken()).getSubject());
     }
 
+    private void addToWishlist(Long userId) {
+        wishlistService.add(
+                userId,
+                new WishlistAddRequest(
+                        List.of(
+                                new WishlistAddItemRequest(
+                                        "브랜드",
+                                        "Hoodie",
+                                        null,
+                                        null,
+                                        50_000,
+                                        null,
+                                        Instant.parse("2026-12-20T05:12:00Z"),
+                                        false))));
+    }
+
     private Integer count(String table) {
         return jdbc.queryForObject("select count(*) from " + table, Integer.class);
     }
 
     @ComponentScan(
-            basePackageClasses = {TokenService.class, TermsService.class, WithdrawalService.class})
+            basePackageClasses = {
+                TokenService.class,
+                TermsService.class,
+                WithdrawalService.class,
+                WishlistService.class,
+                ProductService.class
+            })
     static class Services {}
 }
