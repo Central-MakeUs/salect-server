@@ -117,7 +117,8 @@ class AuthFlowTest {
         mockMvc.perform(
                         delete("/api/v1/users/me")
                                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isAppleUnlinkFailed").value(false));
 
         assertThat(KAKAO.unlinkRequests()).isEmpty();
         assertThat(jdbc.queryForObject("select count(*) from users", Integer.class)).isZero();

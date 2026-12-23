@@ -76,7 +76,7 @@ class WishlistFlowTest {
         perform(token, get(PATH)).andExpect(jsonPath("$.items").isEmpty());
 
         add(token, 49_000, "2026-12-21T05:12:00Z");
-        perform(token, delete("/api/v1/users/me")).andExpect(status().isNoContent());
+        perform(token, delete("/api/v1/users/me")).andExpect(status().isOk());
         assertThat(count("wishlist_items")).isZero();
         assertThat(count("price_records")).isEqualTo(2);
         add(token, 49_000, "2026-12-21T05:12:00Z")

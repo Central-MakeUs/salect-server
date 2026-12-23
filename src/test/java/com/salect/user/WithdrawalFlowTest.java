@@ -73,16 +73,20 @@ class WithdrawalFlowTest {
     }
 
     @Test
-    @DisplayName("탈퇴하면 재발급은 A004, 로그인은 신규 가입 흐름이고, 같은 토큰으로 다시 탈퇴해도 204다")
+    @DisplayName("탈퇴하면 재발급은 A004, 로그인은 신규 가입 흐름이고, 같은 토큰으로 다시 탈퇴해도 200이다")
     void withdraw_success_endsMembership() throws Exception {
         ResultActions tokens = signUp();
         String accessToken = read(tokens, "$.accessToken");
 
-        withdraw(accessToken).andExpect(status().isNoContent());
+        withdraw(accessToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isAppleUnlinkFailed").value(false));
 
         assertThat(count("users")).isZero();
         assertThat(count("social_unlink_tasks")).isZero();
-        withdraw(accessToken).andExpect(status().isNoContent());
+        withdraw(accessToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isAppleUnlinkFailed").value(false));
         assertThat(KAKAO.unlinkRequests()).hasSize(1);
         postJson(
                         "/api/v1/auth/refresh",
@@ -101,13 +105,15 @@ class WithdrawalFlowTest {
 
     @ParameterizedTest
     @MethodSource("kakaoFailures")
-    @DisplayName("카카오가 실패해도 204이고 재시도 대상 1건이 남으며, 다시 가입하면 사라진다")
+    @DisplayName("카카오가 실패해도 200에 false이고 재시도 대상 1건이 남으며, 다시 가입하면 사라진다")
     void withdraw_kakaoFails_leavesTaskUntilRejoin(
             FakeKakao.UnlinkHandler failure, CapturedOutput output) throws Exception {
         String accessToken = read(signUp(), "$.accessToken");
         KAKAO.onUnlink(failure);
 
-        withdraw(accessToken).andExpect(status().isNoContent());
+        withdraw(accessToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isAppleUnlinkFailed").value(false));
 
         assertThat(count("users")).isZero();
         assertThat(count("social_unlink_tasks")).isEqualTo(1);
@@ -128,15 +134,18 @@ class WithdrawalFlowTest {
                     FakeKakao.respondUnlink(200, "{\"id\":5550001234}").handle(exchange);
                 });
 
-        withdraw(accessToken).andExpect(status().isNoContent());
+        withdraw(accessToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isAppleUnlinkFailed").value(false));
 
         assertThat(activeConnections).hasValue(0);
     }
 
     @Test
-    @DisplayName("Swagger 문서에 선택 헤더와 204, 인증 오류가 있고, 인증이 필요한 API로 표시된다")
+    @DisplayName("Swagger 문서에 선택 헤더와 200 응답 필드 설명, 인증 오류가 있고, 인증이 필요한 API로 표시된다")
     void withdraw_documented() throws Exception {
         String operation = "$.paths['/api/v1/users/me'].delete";
+        String schema = "$.components.schemas.WithdrawalResponse";
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(jsonPath(operation + ".summary").value("회원 탈퇴"))
                 .andExpect(jsonPath(operation + ".parameters.length()").value(1))
@@ -147,7 +156,16 @@ class WithdrawalFlowTest {
                 // OpenAPI에서 required가 없으면 선택이다
                 .andExpect(jsonPath(operation + ".parameters[0].required").doesNotExist())
                 .andExpect(jsonPath(operation + ".parameters[0].description").isNotEmpty())
-                .andExpect(jsonPath(operation + ".responses['204']").exists())
+                .andExpect(
+                        jsonPath(operation + ".responses['200'].content..['$ref']")
+                                .value("#/components/schemas/WithdrawalResponse"))
+                .andExpect(jsonPath(operation + ".responses['204']").doesNotExist())
+                .andExpect(jsonPath(schema + ".properties.length()").value(1))
+                .andExpect(
+                        jsonPath(schema + ".properties.isAppleUnlinkFailed.type").value("boolean"))
+                .andExpect(
+                        jsonPath(schema + ".properties.isAppleUnlinkFailed.description")
+                                .isNotEmpty())
                 .andExpect(jsonPath(operation + ".responses['401']").exists());
     }
 

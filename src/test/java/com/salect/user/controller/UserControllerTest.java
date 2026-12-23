@@ -2,6 +2,7 @@ package com.salect.user.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.never;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -13,12 +14,15 @@ import com.salect.auth.service.AccessTokenIssuer;
 import com.salect.global.security.RestAccessDeniedHandler;
 import com.salect.global.security.RestAuthEntryPoint;
 import com.salect.global.security.SecurityConfig;
+import com.salect.user.dto.WithdrawalResponse;
 import com.salect.user.service.WithdrawalService;
 import java.time.Clock;
 import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -27,6 +31,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -39,12 +44,22 @@ class UserControllerTest {
     @Autowired private JwtEncoder jwtEncoder;
     @MockitoBean private WithdrawalService withdrawalService;
 
-    @Test
-    @DisplayName("탈퇴는 인증된 회원 번호로 처리하고 본문 없이 204를 준다")
-    void withdraw_authenticated_returnsNoContent() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("탈퇴는 인증된 회원 번호로 처리하고, 200과 isAppleUnlinkFailed 하나만 담은 본문을 준다")
+    void withdraw_authenticated_returnsAppleUnlinkResult(boolean isAppleUnlinkFailed)
+            throws Exception {
+        given(withdrawalService.withdraw(42L, null))
+                .willReturn(new WithdrawalResponse(isAppleUnlinkFailed));
+
         mockMvc.perform(withdrawWith(Clock.systemUTC()))
-                .andExpect(status().isNoContent())
-                .andExpect(content().string(""));
+                .andExpect(status().isOk())
+                .andExpect(
+                        content()
+                                .json(
+                                        "{\"isAppleUnlinkFailed\": %s}"
+                                                .formatted(isAppleUnlinkFailed),
+                                        JsonCompareMode.STRICT));
 
         then(withdrawalService).should().withdraw(42L, null);
     }
@@ -55,7 +70,7 @@ class UserControllerTest {
         mockMvc.perform(
                         withdrawWith(Clock.systemUTC())
                                 .header("Apple-Authorization-Code", "c0a1b2.0.code"))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk());
 
         then(withdrawalService).should().withdraw(42L, "c0a1b2.0.code");
     }
@@ -67,7 +82,7 @@ class UserControllerTest {
         mockMvc.perform(
                         withdrawWith(Clock.systemUTC())
                                 .header("Apple-Authorization-Code", "secret-code\u0095"))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk());
 
         then(withdrawalService).should().withdraw(42L, null);
         assertThat(output.getAll()).doesNotContain("secret-code");

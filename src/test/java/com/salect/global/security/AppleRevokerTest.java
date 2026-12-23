@@ -55,6 +55,16 @@ class AppleRevokerTest {
     private static final List<String> TOKEN_ONLY = List.of("/auth/token");
     private static final List<String> TOKEN_THEN_REVOKE = List.of("/auth/token", "/auth/revoke");
 
+    private static final HttpHandler NO_RESPONSE = exchange -> FakeKakao.sleep(8_000);
+    private static final HttpHandler STALLED_BODY =
+            exchange -> {
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, 100);
+                exchange.getResponseBody().write('{');
+                exchange.getResponseBody().flush();
+                FakeKakao.sleep(8_000);
+            };
+
     private final FakeApple apple = new FakeApple();
     private final MutableClock clock = new MutableClock();
     private final AppleRevoker revoker = revokerFor(PRIVATE_KEY);
@@ -70,9 +80,9 @@ class AppleRevokerTest {
     }
 
     @Test
-    @DisplayName("인가 코드를 토큰으로 바꾼 뒤 refresh_token을 폐기하고, redirect_uri는 보내지 않는다")
+    @DisplayName("인가 코드를 토큰으로 바꾼 뒤 refresh_token을 폐기하고 성공을 돌려주며, redirect_uri는 보내지 않는다")
     void revoke_validCode_exchangesThenRevokes(CapturedOutput output) {
-        revoker.revoke(USER_ID, CODE);
+        assertThat(revoker.revoke(USER_ID, CODE)).isTrue();
 
         assertThat(apple.requestedPaths()).isEqualTo(TOKEN_THEN_REVOKE);
         assertThat(apple.requests())
@@ -128,9 +138,9 @@ class AppleRevokerTest {
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", " "})
-    @DisplayName("인가 코드가 없으면 요청하지 않고 경고만 남긴다")
+    @DisplayName("인가 코드가 없으면 요청하지 않고 경고를 남기며 실패를 돌려준다")
     void revoke_withoutCode_doesNotRequest(String code, CapturedOutput output) {
-        revoker.revoke(USER_ID, code);
+        assertThat(revoker.revoke(USER_ID, code)).isFalse();
 
         assertThat(apple.requests()).isEmpty();
         assertThat(output.getAll()).contains("애플 연결 끊기 실패: 인가 코드 없음");
@@ -143,13 +153,13 @@ class AppleRevokerTest {
         "TEAM,KEY,'',true",
         "TEAM,KEY,BUNDLE,"
     })
-    @DisplayName("설정이 하나라도 비어 있으면 요청하지 않고 경고만 남긴다")
+    @DisplayName("설정이 하나라도 비어 있으면 요청하지 않고 경고를 남기며 실패를 돌려준다")
     void revoke_notConfigured_doesNotRequest(
             String teamId, String keyId, String bundleId, Boolean hasKey, CapturedOutput output) {
         AppleRevoker unconfigured =
                 revokerFor(bundleId, teamId, keyId, hasKey == null ? " " : PRIVATE_KEY);
 
-        unconfigured.revoke(USER_ID, CODE);
+        assertThat(unconfigured.revoke(USER_ID, CODE)).isFalse();
 
         assertThat(apple.requests()).isEmpty();
         assertThat(output.getAll()).contains("애플 연결 끊기 실패: 설정 없음");
@@ -170,11 +180,11 @@ class AppleRevokerTest {
                 "200 | {\"refresh_token\":\"r\"}",
                 "200 | {\"refresh_token\":\"r\",\"id_token\":\"not-a-jwt\"}"
             })
-    @DisplayName("코드 교환이 실패하거나 응답을 읽을 수 없으면 폐기를 부르지 않고 다시 시도하지 않는다")
+    @DisplayName("코드 교환이 실패하거나 응답을 읽을 수 없으면 폐기를 부르지 않고 실패를 돌려준다")
     void revoke_exchangeFails_stops(int status, String body, CapturedOutput output) {
         apple.onToken(FakeApple.respond(status, body));
 
-        revoker.revoke(USER_ID, CODE);
+        assertThat(revoker.revoke(USER_ID, CODE)).isFalse();
 
         assertThat(apple.requestedPaths()).isEqualTo(TOKEN_ONLY);
         assertThat(output.getAll()).contains("애플 연결 끊기 실패");
@@ -195,23 +205,23 @@ class AppleRevokerTest {
     }
 
     @Test
-    @DisplayName("refresh_token이 없으면 폐기를 부르지 않는다")
+    @DisplayName("refresh_token이 없으면 폐기를 부르지 않고 실패를 돌려준다")
     void revoke_withoutRefreshToken_stops() {
         apple.onToken(
                 FakeApple.respond(
                         200, "{\"id_token\":\"" + apple.idToken(USER_ID, "nonce") + "\"}"));
 
-        revoker.revoke(USER_ID, CODE);
+        assertThat(revoker.revoke(USER_ID, CODE)).isFalse();
 
         assertThat(apple.requestedPaths()).isEqualTo(TOKEN_ONLY);
     }
 
     @Test
-    @DisplayName("다른 애플 계정으로 인증한 코드면 그 계정의 연결을 끊지 않는다")
+    @DisplayName("다른 애플 계정으로 인증한 코드면 그 계정의 연결을 끊지 않고 실패를 돌려준다")
     void revoke_otherAccount_stops(CapturedOutput output) {
         apple.onToken(apple.issueTokensFor("009999.other.9999"));
 
-        revoker.revoke(USER_ID, CODE);
+        assertThat(revoker.revoke(USER_ID, CODE)).isFalse();
 
         assertThat(apple.requestedPaths()).isEqualTo(TOKEN_ONLY);
         assertThat(output.getAll()).contains("애플 연결 끊기 실패: 다른 애플 계정");
@@ -219,56 +229,56 @@ class AppleRevokerTest {
 
     @ParameterizedTest
     @ValueSource(ints = {302, 400, 500})
-    @DisplayName("폐기가 실패해도 예외 없이 끝나고 다시 시도하지 않는다")
+    @DisplayName("폐기가 실패하면 예외 없이 실패를 돌려주고 다시 시도하지 않는다")
     void revoke_revokeFails_endsQuietly(int status, CapturedOutput output) {
         apple.onRevoke(FakeApple.respond(status, "{\"error\":\"invalid_request\"}"));
 
-        revoker.revoke(USER_ID, CODE);
+        assertThat(revoker.revoke(USER_ID, CODE)).isFalse();
 
         assertThat(apple.requestedPaths()).isEqualTo(TOKEN_THEN_REVOKE);
         assertThat(output.getAll()).contains("애플 연결 끊기 실패", "status=" + status);
     }
 
     static Stream<Named<HttpHandler>> hangs() {
-        return Stream.of(
-                Named.of("응답 없음", exchange -> FakeKakao.sleep(8_000)),
-                Named.of(
-                        "본문이 중간에 멈춤",
-                        exchange -> {
-                            exchange.getResponseHeaders().add("Content-Type", "application/json");
-                            exchange.sendResponseHeaders(200, 100);
-                            exchange.getResponseBody().write('{');
-                            exchange.getResponseBody().flush();
-                            FakeKakao.sleep(8_000);
-                        }));
+        return Stream.of(Named.of("응답 없음", NO_RESPONSE), Named.of("본문이 중간에 멈춤", STALLED_BODY));
     }
 
     @ParameterizedTest
     @MethodSource("hangs")
     @Timeout(5)
-    @DisplayName("코드 교환이 3초 안에 끝나지 않으면 포기한다")
+    @DisplayName("코드 교환이 3초 안에 끝나지 않으면 포기하고 실패를 돌려준다")
     void revoke_exchangeHangs_timesOut(HttpHandler hang) {
         apple.onToken(hang);
 
-        revoker.revoke(USER_ID, CODE);
+        assertThat(revoker.revoke(USER_ID, CODE)).isFalse();
 
         assertThat(apple.requestedPaths()).isEqualTo(TOKEN_ONLY);
     }
 
-    @ParameterizedTest
-    @MethodSource("hangs")
+    @Test
     @Timeout(5)
-    @DisplayName("폐기가 3초 안에 끝나지 않으면 포기한다")
-    void revoke_revokeHangs_timesOut(HttpHandler hang) {
-        apple.onRevoke(hang);
+    @DisplayName("폐기 응답이 3초 안에 오지 않으면 포기하고 실패를 돌려준다")
+    void revoke_revokeHangs_timesOut() {
+        apple.onRevoke(NO_RESPONSE);
 
-        revoker.revoke(USER_ID, CODE);
+        assertThat(revoker.revoke(USER_ID, CODE)).isFalse();
 
         assertThat(apple.requestedPaths()).isEqualTo(TOKEN_THEN_REVOKE);
     }
 
     @Test
-    @DisplayName("연결할 수 없어도 예외 없이 끝난다")
+    @Timeout(5)
+    @DisplayName("폐기가 200을 줬으면 본문이 중간에 멈춰도 3초 안에 끝내고 성공을 돌려준다")
+    void revoke_revokeBodyStalls_succeeds() {
+        apple.onRevoke(STALLED_BODY);
+
+        assertThat(revoker.revoke(USER_ID, CODE)).isTrue();
+
+        assertThat(apple.requestedPaths()).isEqualTo(TOKEN_THEN_REVOKE);
+    }
+
+    @Test
+    @DisplayName("연결할 수 없으면 예외 없이 실패를 돌려준다")
     void revoke_connectionRefused_endsQuietly(CapturedOutput output) throws IOException {
         int closedPort;
         try (ServerSocket socket = new ServerSocket(0)) {
@@ -282,7 +292,7 @@ class AppleRevokerTest {
                                 FakeApple.TEAM_ID, FakeApple.KEY_ID, PRIVATE_KEY, closed, closed),
                         clock);
 
-        unreachable.revoke(USER_ID, CODE);
+        assertThat(unreachable.revoke(USER_ID, CODE)).isFalse();
 
         assertThat(output.getAll()).contains("애플 연결 끊기 실패");
     }
