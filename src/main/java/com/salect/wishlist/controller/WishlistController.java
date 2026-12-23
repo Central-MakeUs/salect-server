@@ -3,8 +3,10 @@ package com.salect.wishlist.controller;
 import com.salect.wishlist.dto.WishlistAddRequest;
 import com.salect.wishlist.dto.WishlistAddResponse;
 import com.salect.wishlist.dto.WishlistItemResponse;
+import com.salect.wishlist.dto.WishlistPriceRecordsResponse;
 import com.salect.wishlist.dto.WishlistResponse;
 import com.salect.wishlist.dto.WishlistUpdateRequest;
+import com.salect.wishlist.service.WishlistPriceRecordService;
 import com.salect.wishlist.service.WishlistService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -26,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class WishlistController implements WishlistApiDocs {
 
     private final WishlistService wishlistService;
+    private final WishlistPriceRecordService priceRecordService;
 
     @Override
     @PostMapping("/api/v1/wishlist-items")
@@ -38,6 +41,13 @@ public class WishlistController implements WishlistApiDocs {
     @GetMapping("/api/v1/wishlist-items")
     public WishlistResponse getItems(@AuthenticationPrincipal Long userId) {
         return wishlistService.getItems(userId);
+    }
+
+    @Override
+    @GetMapping("/api/v1/wishlist-items/{itemId}/price-records")
+    public WishlistPriceRecordsResponse getPriceRecords(
+            @AuthenticationPrincipal Long userId, @PathVariable Long itemId) {
+        return priceRecordService.getPriceRecords(userId, itemId);
     }
 
     @Override

@@ -1,9 +1,9 @@
 package com.salect.product.service;
 
+import com.salect.global.util.KoreanDate;
 import com.salect.product.domain.PriceSource;
 import com.salect.product.repository.PriceRecordRepository;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -15,7 +15,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class PriceRecordService {
 
-    private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
     private static final Comparator<DailyPrice> LOCK_ORDER =
             Comparator.comparing(DailyPrice::productId)
                     .thenComparing(DailyPrice::capturedOn)
@@ -48,7 +47,7 @@ public class PriceRecordService {
                     price.productId(),
                     price.salePrice(),
                     price.couponPrice(),
-                    LocalDate.ofInstant(price.capturedAt(), KOREA));
+                    KoreanDate.of(price.capturedAt()));
         }
     }
 }

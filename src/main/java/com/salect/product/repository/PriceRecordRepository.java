@@ -2,6 +2,7 @@ package com.salect.product.repository;
 
 import com.salect.product.domain.PriceRecord;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -35,4 +36,75 @@ public interface PriceRecordRepository extends JpaRepository<PriceRecord, UUID> 
             Integer[] couponPrices,
             LocalDate[] capturedOns,
             String source);
+
+    /** 배열의 같은 자리 값들이 상품과 지금 가격 하나다. 배열 순서대로 하나씩 돌려준다. 묶인 상품의 기록 중 날짜와 판매가가 같은 것은 한 건으로 센다. */
+    @Query(
+            nativeQuery = true,
+            value =
+                    """
+                    with target as (
+                        select t.position, t.product_id, t.sale_price, t.priced_on,
+                            p.price_group_key
+                        from unnest(
+                                cast(:productIds as bigint[]),
+                                cast(:salePrices as integer[]),
+                                cast(:pricedOns as date[]))
+                            with ordinality
+                            as t (product_id, sale_price, priced_on, position)
+                        join products p on p.id = t.product_id
+                    ),
+                    member as (
+                        select position, product_id from target
+                        union
+                        select t.position, p.id
+                        from target t
+                        join products p on p.price_group_key = t.price_group_key
+                    ),
+                    record as (
+                        select distinct m.position, r.captured_on, r.sale_price
+                        from member m
+                        join price_records r on r.product_id = m.product_id
+                        where r.captured_on >= :firstDay
+                    )
+                    select
+                        count(r.position) as record_count,
+                        count(distinct r.captured_on) as day_count,
+                        min(r.captured_on) as first_day,
+                        max(r.captured_on) as last_day,
+                        (array_agg(r.sale_price order by r.sale_price, r.captured_on desc)
+                            filter (where p.is_past))[1] as lowest_price,
+                        (array_agg(r.captured_on order by r.sale_price, r.captured_on desc)
+                            filter (where p.is_past))[1] as lowest_recorded_on,
+                        (array_agg(r.sale_price order by r.sale_price desc, r.captured_on desc)
+                            filter (where p.is_past))[1] as highest_price,
+                        (array_agg(r.captured_on order by r.sale_price desc, r.captured_on desc)
+                            filter (where p.is_past))[1] as highest_recorded_on
+                    from target t
+                    left join record r on r.position = t.position
+                    cross join lateral (
+                        select r.position is not null
+                            and (r.captured_on, r.sale_price) <> (t.priced_on, t.sale_price)
+                            as is_past
+                    ) p
+                    group by t.position
+                    order by t.position
+                    """)
+    List<PriceSummary> summarizeAll(
+            Long[] productIds, Integer[] salePrices, LocalDate[] pricedOns, LocalDate firstDay);
+
+    /** 최근 날짜부터, 같은 날은 낮은 가격부터. 날짜와 판매가가 같은 기록은 이 상품의 것을 우선해 하나만 돌려준다. */
+    @Query(
+            nativeQuery = true,
+            value =
+                    """
+                    select distinct on (r.captured_on, r.sale_price)
+                        r.captured_on as recorded_on, r.sale_price, p.name as product_name
+                    from products mine
+                    join products p
+                        on p.id = mine.id or p.price_group_key = mine.price_group_key
+                    join price_records r on r.product_id = p.id
+                    where mine.id = :productId and r.captured_on >= :firstDay
+                    order by r.captured_on desc, r.sale_price, (p.id = mine.id) desc, p.id
+                    """)
+    List<GroupedPrice> findAllInGroup(Long productId, LocalDate firstDay);
 }

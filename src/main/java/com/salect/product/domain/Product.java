@@ -26,4 +26,7 @@ public class Product extends BaseTimeEntity {
 
     @Column(nullable = false)
     private String name;
+
+    /** 값이 같은 상품끼리 가격 기록을 함께 쓴다. null이면 이 상품의 기록만 쓴다. */
+    private String priceGroupKey;
 }

@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.RepeatedTest;
@@ -36,6 +37,10 @@ class WishlistConcurrencyTest {
             IntStream.range(0, 30).mapToObj(WishlistConcurrencyTest::item).toList();
     private static final WishlistAddRequest FORWARD = new WishlistAddRequest(ITEMS);
     private static final WishlistAddRequest BACKWARD = new WishlistAddRequest(ITEMS.reversed());
+
+    // 행을 고치면 유니크 인덱스에 새 항목이 생겨 상품 insert부터 막힌다. 잠그기만 하면 insert는 지나가고 키를 채우는 곳에서 막힌다
+    private static final String LOCK_MIDDLE_PRODUCT =
+            "do $$ begin perform 1 from products where name = '상품 15' for no key update; end $$";
 
     @Autowired private WishlistService wishlistService;
     @Autowired private JdbcTemplate jdbc;
@@ -117,6 +122,35 @@ class WishlistConcurrencyTest {
         assertThat(count("price_records")).isEqualTo(ITEMS.size());
     }
 
+    @Test
+    @DisplayName("키를 채울 상품들을 반대 순서로 담는 두 회원이 모두 중간에서 멈췄다 이어져도 교착 없이 채운다")
+    void add_emptyKeysInReverseOrder_locksInSameOrder() throws Exception {
+        wishlistService.add(createUser(), new WishlistAddRequest(ITEMS));
+        jdbc.update("update products set price_group_key = null");
+
+        List<Object> results = addInReverseOrderWhileHolding(LOCK_MIDDLE_PRODUCT);
+
+        assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
+        assertThat(count("products where price_group_key is null")).isZero();
+    }
+
+    @Test
+    @DisplayName("빈 키를 읽은 뒤 다른 서버가 먼저 채운 키는 덮지 않는다")
+    void add_keyFilledAfterRead_keepsFilledKey() throws Exception {
+        wishlistService.add(createUser(), new WishlistAddRequest(ITEMS));
+        jdbc.update("update products set price_group_key = null");
+
+        List<Object> results =
+                addInReverseOrderWhileHolding(
+                        LOCK_MIDDLE_PRODUCT,
+                        "update products set price_group_key = '다른 서버의 키' where name = '상품 15'");
+
+        assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
+        assertThat(count("products where price_group_key is null")).isZero();
+        assertThat(count("products where name = '상품 15' and price_group_key = '다른 서버의 키'"))
+                .isEqualTo(1);
+    }
+
     @RepeatedTest(10)
     @DisplayName("다시 담기와 수정이 겹쳐도 새 가격과 고친 이름이 모두 남는다")
     void addAndUpdate_concurrently_keepBothChanges() throws Exception {
@@ -176,17 +210,19 @@ class WishlistConcurrencyTest {
     }
 
     /**
-     * 가운데 행(상품 15)을 넣는 트랜잭션을 열어 둔 채 두 회원이 반대 순서로 담게 하고, 둘 다 막힌 뒤에 커밋한다. 넣는 순서가 요청 순서를 따르면 양 끝에서 시작한
-     * 두 요청이 서로가 이미 넣은 행을 기다려 반드시 교착된다.
+     * 가운데 행(상품 15)을 넣거나 잠근 트랜잭션을 열어 둔 채 두 회원이 반대 순서로 담게 하고, 둘 다 막힌 뒤에 beforeCommit을 실행하고 커밋한다. 잠그는
+     * 순서가 요청 순서를 따르면 양 끝에서 시작한 두 요청이 서로가 이미 잠근 행을 기다려 반드시 교착된다.
      */
-    private List<Object> addInReverseOrderWhileHolding(String insertMiddleRow) throws Exception {
+    private List<Object> addInReverseOrderWhileHolding(String holdMiddleRow, String... beforeCommit)
+            throws Exception {
         CompletableFuture<List<Object>> adding =
                 transactionTemplate.execute(
                         status -> {
-                            jdbc.update(insertMiddleRow);
+                            jdbc.execute(holdMiddleRow);
                             CompletableFuture<List<Object>> started =
                                     CompletableFuture.supplyAsync(this::addForwardAndBackward);
                             awaitTwoBlockedRequests();
+                            Stream.of(beforeCommit).forEach(jdbc::execute);
                             return started;
                         });
         return adding.get(20, TimeUnit.SECONDS);

@@ -4,6 +4,9 @@ import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
 import com.salect.product.domain.Product;
 import com.salect.product.service.CapturedPrice;
+import com.salect.product.service.CurrentPrice;
+import com.salect.product.service.PriceComparison;
+import com.salect.product.service.PriceHistoryService;
 import com.salect.product.service.PriceRecordService;
 import com.salect.product.service.ProductCandidate;
 import com.salect.product.service.ProductService;
@@ -48,6 +51,7 @@ public class WishlistService {
     private final WishlistItemRepository wishlistItemRepository;
     private final ProductService productService;
     private final PriceRecordService priceRecordService;
+    private final PriceHistoryService priceHistoryService;
     private final Clock clock;
 
     /** 하나라도 담을 수 없으면 전부 되돌린다. */
@@ -65,30 +69,25 @@ public class WishlistService {
                         .collect(
                                 Collectors.toMap(
                                         item -> item.getProduct().getId(), Function.identity()));
-        List<WishlistAddResult> results = new ArrayList<>();
+        List<AddedItem> added = new ArrayList<>();
         for (Capture capture : captures) {
             WishlistItem existing = itemsByProduct.get(capture.product().getId());
             if (existing != null) {
-                results.add(recapture(existing, capture));
+                added.add(recapture(existing, capture));
                 continue;
             }
             if (itemsByProduct.size() >= MAX_ITEMS) {
                 throw new BusinessException(ErrorCode.WISHLIST_LIMIT_EXCEEDED);
             }
-            WishlistItem added = wishlistItemRepository.save(capture.toItem(userId));
-            itemsByProduct.put(capture.product().getId(), added);
-            results.add(
-                    new WishlistAddResult(
-                            WishlistAddStatus.ADDED, null, WishlistItemResponse.from(added)));
+            WishlistItem newItem = wishlistItemRepository.save(capture.toItem(userId));
+            itemsByProduct.put(capture.product().getId(), newItem);
+            added.add(AddedItem.of(WishlistAddStatus.ADDED, null, newItem));
         }
-        return new WishlistAddResponse(results);
+        return new WishlistAddResponse(toResults(added));
     }
 
     public WishlistResponse getItems(Long userId) {
-        return new WishlistResponse(
-                wishlistItemRepository.findAllByUser(userId).stream()
-                        .map(WishlistItemResponse::from)
-                        .toList());
+        return new WishlistResponse(toResponses(wishlistItemRepository.findAllByUser(userId)));
     }
 
     /** 보낸 값만 바꾼다. 없는 상품과 남의 상품은 구분하지 않는다. */
@@ -112,7 +111,7 @@ public class WishlistService {
         if (request.isMustBuy() != null) {
             item.changeMustBuy(request.isMustBuy());
         }
-        return WishlistItemResponse.from(item);
+        return toResponses(List.of(item)).getFirst();
     }
 
     /** 없는 상품과 남의 상품은 조용히 건너뛴다. */
@@ -161,7 +160,7 @@ public class WishlistService {
                         .toList());
     }
 
-    private static WishlistAddResult recapture(WishlistItem item, Capture capture) {
+    private static AddedItem recapture(WishlistItem item, Capture capture) {
         int before = item.getSalePrice();
         item.recapture(
                 capture.category(),
@@ -170,8 +169,54 @@ public class WishlistService {
                 capture.couponPrice(),
                 capture.capturedAt());
         Integer previousSalePrice = item.getSalePrice() == before ? null : before;
-        return new WishlistAddResult(
-                WishlistAddStatus.ALREADY_IN, previousSalePrice, WishlistItemResponse.from(item));
+        return AddedItem.of(WishlistAddStatus.ALREADY_IN, previousSalePrice, item);
+    }
+
+    private List<WishlistAddResult> toResults(List<AddedItem> added) {
+        List<PriceComparison> comparisons =
+                priceHistoryService.compareAll(
+                        added.stream().map(AddedItem::currentPrice).toList());
+        return IntStream.range(0, added.size())
+                .mapToObj(i -> added.get(i).toResult(comparisons.get(i)))
+                .toList();
+    }
+
+    private List<WishlistItemResponse> toResponses(List<WishlistItem> items) {
+        List<PriceComparison> comparisons =
+                priceHistoryService.compareAll(
+                        items.stream().map(WishlistService::currentPriceOf).toList());
+        return IntStream.range(0, items.size())
+                .mapToObj(
+                        i ->
+                                WishlistItemResponse.from(items.get(i))
+                                        .withPriceComparison(comparisons.get(i)))
+                .toList();
+    }
+
+    private static CurrentPrice currentPriceOf(WishlistItem item) {
+        return new CurrentPrice(item.getProduct().getId(), item.getSalePrice(), item.getPricedAt());
+    }
+
+    /** 담은 직후의 상품. 같은 상품이 한 요청에 또 있으면 값이 다시 바뀌므로 그때의 값을 따로 남긴다. */
+    private record AddedItem(
+            WishlistAddStatus status,
+            Integer previousSalePrice,
+            CurrentPrice currentPrice,
+            WishlistItemResponse item) {
+
+        static AddedItem of(
+                WishlistAddStatus status, Integer previousSalePrice, WishlistItem item) {
+            return new AddedItem(
+                    status,
+                    previousSalePrice,
+                    currentPriceOf(item),
+                    WishlistItemResponse.from(item));
+        }
+
+        WishlistAddResult toResult(PriceComparison comparison) {
+            return new WishlistAddResult(
+                    status, previousSalePrice, item.withPriceComparison(comparison));
+        }
     }
 
     /** 담을 상품과 캡처한 분류·가격. */
