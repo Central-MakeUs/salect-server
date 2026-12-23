@@ -6,7 +6,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
-import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.never;
 
 import com.salect.auth.domain.SocialProvider;
@@ -29,6 +28,7 @@ import com.salect.support.ServiceDbTest;
 import com.salect.terms.domain.TermsType;
 import com.salect.terms.dto.TermsAgreementRequest;
 import com.salect.terms.service.TermsService;
+import com.salect.user.dto.WithdrawalResponse;
 import com.salect.wishlist.dto.WishlistAddItemRequest;
 import com.salect.wishlist.dto.WishlistAddRequest;
 import com.salect.wishlist.service.WishlistService;
@@ -39,6 +39,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
@@ -129,23 +131,26 @@ class WithdrawalServiceTest {
     }
 
     @Test
-    @DisplayName("카카오 연결을 끊지 못해도 회원은 지우고 재시도 대상 1건을 남긴다")
+    @DisplayName("카카오 연결을 끊지 못해도 회원은 지우고 재시도 대상 1건을 남기며, 애플 실패로 알리지 않는다")
     void withdraw_unlinkFailed_savesTask() {
         Long userId = signUp(KAKAO_USER_ID);
         given(unlinker.unlink(KAKAO_USER_ID)).willReturn(false);
 
-        withdrawalService.withdraw(userId, null);
+        WithdrawalResponse response = withdrawalService.withdraw(userId, null);
 
+        assertThat(response.isAppleUnlinkFailed()).isFalse();
         assertThat(count("users")).isZero();
         assertThat(jdbc.queryForList("select provider, provider_user_id from social_unlink_tasks"))
                 .containsExactly(Map.of("provider", "KAKAO", "provider_user_id", KAKAO_USER_ID));
     }
 
     @Test
-    @DisplayName("이미 탈퇴한 회원이면 카카오를 부르지 않고 조용히 끝난다")
+    @DisplayName("이미 탈퇴한 회원이면 카카오·애플을 부르지 않고 조용히 끝난다")
     void withdraw_alreadyWithdrawn_doesNothing() {
-        withdrawalService.withdraw(999L, null);
+        WithdrawalResponse response = withdrawalService.withdraw(999L, null);
 
+        assertThat(response.isAppleUnlinkFailed()).isFalse();
+        then(revoker).should(never()).revoke(any(), any());
         then(unlinker).should(never()).unlink(any());
         assertThat(count("social_unlink_tasks")).isZero();
     }
@@ -221,22 +226,57 @@ class WithdrawalServiceTest {
     void withdraw_appleUser_revokesAndDeletesEverything() {
         Long userId = signUp(SocialProvider.APPLE, APPLE_USER_ID);
         AtomicBoolean inTransaction = new AtomicBoolean(true);
-        willAnswer(
+        given(revoker.revoke(APPLE_USER_ID, "code"))
+                .willAnswer(
                         invocation -> {
                             inTransaction.set(
                                     TransactionSynchronizationManager.isActualTransactionActive());
-                            return null;
-                        })
-                .given(revoker)
-                .revoke(APPLE_USER_ID, "code");
+                            return true;
+                        });
 
-        withdrawalService.withdraw(userId, "code");
+        WithdrawalResponse response = withdrawalService.withdraw(userId, "code");
 
+        assertThat(response.isAppleUnlinkFailed()).isFalse();
         then(revoker).should().revoke(APPLE_USER_ID, "code");
         then(unlinker).should(never()).unlink(any());
         assertThat(inTransaction).isFalse();
         assertThat(USER_TABLES).allSatisfy(table -> assertThat(count(table)).as(table).isZero());
         assertThat(count("social_unlink_tasks")).isZero();
+    }
+
+    @Test
+    @DisplayName("애플 연결을 끊지 못하면 실패로 알리고, 데이터는 모두 지우며 재시도 대상은 남기지 않는다")
+    void withdraw_appleRevokeFailed_reportsFailureWithoutTask() {
+        Long userId = signUp(SocialProvider.APPLE, APPLE_USER_ID);
+        given(revoker.revoke(APPLE_USER_ID, "code")).willReturn(false);
+
+        WithdrawalResponse response = withdrawalService.withdraw(userId, "code");
+
+        assertThat(response.isAppleUnlinkFailed()).isTrue();
+        assertThat(USER_TABLES).allSatisfy(table -> assertThat(count(table)).as(table).isZero());
+        assertThat(count("social_unlink_tasks")).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("애플과 카카오가 모두 연결된 회원이면 애플 결과만 알리고, 재시도 대상은 카카오만 남긴다")
+    void withdraw_bothProviders_reportsAppleResultOnly(boolean isAppleRevoked) {
+        Long userId = signUp(KAKAO_USER_ID);
+        jdbc.update(
+                "insert into social_accounts"
+                        + " (user_id, provider, provider_user_id, created_at, updated_at)"
+                        + " values (?, 'APPLE', ?, now(), now())",
+                userId,
+                APPLE_USER_ID);
+        given(unlinker.unlink(KAKAO_USER_ID)).willReturn(false);
+        given(revoker.revoke(APPLE_USER_ID, "code")).willReturn(isAppleRevoked);
+
+        WithdrawalResponse response = withdrawalService.withdraw(userId, "code");
+
+        assertThat(response.isAppleUnlinkFailed()).isEqualTo(!isAppleRevoked);
+        assertThat(count("users")).isZero();
+        assertThat(jdbc.queryForList("select provider, provider_user_id from social_unlink_tasks"))
+                .containsExactly(Map.of("provider", "KAKAO", "provider_user_id", KAKAO_USER_ID));
     }
 
     @Test

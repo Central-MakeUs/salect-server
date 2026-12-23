@@ -4,8 +4,9 @@ package com.salect.global.security;
 public interface SocialAuthorizationRevoker {
 
     /**
-     * 코드가 이 사용자의 것일 때만 연결을 끊는다. 코드는 없을 수 있다(null). 실패해도 예외를 던지지 않고 경고 로그만 남긴다. 외부를 부르므로 트랜잭션 밖에서
-     * 부른다.
+     * 코드가 이 사용자의 것일 때만 연결을 끊는다. 코드는 없을 수 있다(null). 외부를 부르므로 트랜잭션 밖에서 부른다.
+     *
+     * @return 연결이 끊긴 것을 확인했으면 true. 실패하면 예외를 던지지 않고 경고 로그를 남긴 뒤 false
      */
-    void revoke(String providerUserId, String authorizationCode);
+    boolean revoke(String providerUserId, String authorizationCode);
 }

@@ -72,37 +72,38 @@ public class AppleRevoker implements SocialAuthorizationRevoker {
     }
 
     @Override
-    public void revoke(String providerUserId, String authorizationCode) {
+    public boolean revoke(String providerUserId, String authorizationCode) {
         if (!configured) {
             log.warn("애플 연결 끊기 실패: 설정 없음");
-            return;
+            return false;
         }
         if (!StringUtils.hasText(authorizationCode)) {
             log.warn("애플 연결 끊기 실패: 인가 코드 없음");
-            return;
+            return false;
         }
         try {
-            exchangeAndRevoke(providerUserId, authorizationCode);
+            return exchangeAndRevoke(providerUserId, authorizationCode);
         } catch (JOSEException | ParseException | RuntimeException e) {
             // 예외 메시지에 토큰이나 응답 본문이 들어 있을 수 있어 클래스 이름만 남긴다
             log.warn("애플 연결 끊기 실패: {}", e.getClass().getSimpleName());
+            return false;
         }
     }
 
-    private void exchangeAndRevoke(String providerUserId, String authorizationCode)
+    private boolean exchangeAndRevoke(String providerUserId, String authorizationCode)
             throws JOSEException, ParseException {
         String clientSecret = clientSecretIssuer.issue();
         TokenResponse tokens = exchange(clientSecret, authorizationCode);
         if (tokens == null) {
-            return;
+            return false;
         }
         // 애플에서 TLS로 직접 받은 토큰이라 서명은 다시 확인하지 않는다
         String subject = SignedJWT.parse(tokens.idToken()).getJWTClaimsSet().getSubject();
         if (!providerUserId.equals(subject)) {
             log.warn("애플 연결 끊기 실패: 다른 애플 계정");
-            return;
+            return false;
         }
-        requestRevoke(clientSecret, tokens.refreshToken());
+        return requestRevoke(clientSecret, tokens.refreshToken());
     }
 
     /** 실패하면 경고를 남기고 null을 돌려준다. */
@@ -136,8 +137,8 @@ public class AppleRevoker implements SocialAuthorizationRevoker {
         return tokens;
     }
 
-    private void requestRevoke(String clientSecret, String refreshToken) {
-        post(
+    private boolean requestRevoke(String clientSecret, String refreshToken) {
+        return post(
                 revokeProperties.revokeUri(),
                 Map.of(
                         "client_id",

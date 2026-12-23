@@ -25,6 +25,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -111,8 +113,10 @@ class AppleFlowTest {
                 .andExpect(status().isNoContent());
         expectError(refresh(refreshToken), "A004");
 
-        withdraw(accessToken, FakeApple.AUTHORIZATION_CODE).andExpect(status().isNoContent());
+        expectWithdrawn(withdraw(accessToken, FakeApple.AUTHORIZATION_CODE), false);
 
+        // 이미 탈퇴한 회원이면 애플을 다시 부르지 않고 실패로 알리지도 않는다
+        expectWithdrawn(withdraw(accessToken, FakeApple.AUTHORIZATION_CODE), false);
         assertThat(APPLE.requestedPaths()).containsExactly("/auth/token", "/auth/revoke");
         assertEverythingDeleted();
         login("APPLE", APPLE.idToken(USER_ID, NONCE))
@@ -145,14 +149,14 @@ class AppleFlowTest {
 
     @ParameterizedTest
     @MethodSource("appleFailures")
-    @DisplayName("애플이 실패해도 204이고, 회원 데이터와 재시도 대상이 남지 않으며, 로그에 민감값이 없다")
+    @DisplayName("애플이 실패하면 200으로 실패를 알리고, 회원 데이터와 재시도 대상이 남지 않으며, 로그에 민감값이 없다")
     void withdraw_appleFails_stillDeletes(
             HttpHandler token, HttpHandler revoke, CapturedOutput output) throws Exception {
         String accessToken = read(signUp(), "$.accessToken");
         APPLE.onToken(token);
         APPLE.onRevoke(revoke);
 
-        withdraw(accessToken, FakeApple.AUTHORIZATION_CODE).andExpect(status().isNoContent());
+        expectWithdrawn(withdraw(accessToken, FakeApple.AUTHORIZATION_CODE), true);
 
         assertEverythingDeleted();
         assertThat(output.getAll())
@@ -162,12 +166,14 @@ class AppleFlowTest {
                 .doesNotContain(USER_ID);
     }
 
-    @Test
-    @DisplayName("인가 코드 없이 탈퇴해도 204이고, 애플을 부르지 않으며 데이터는 모두 지워진다")
-    void withdraw_withoutCode_stillDeletes() throws Exception {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "secret-code\u0095")
+    @DisplayName("인가 코드가 없거나 허용되지 않는 문자가 있으면 애플을 부르지 않고 실패로 알리며, 데이터는 모두 지워진다")
+    void withdraw_withoutUsableCode_stillDeletes(String code) throws Exception {
         String accessToken = read(signUp(), "$.accessToken");
 
-        withdraw(accessToken, null).andExpect(status().isNoContent());
+        expectWithdrawn(withdraw(accessToken, code), true);
 
         assertThat(APPLE.requests()).isEmpty();
         assertEverythingDeleted();
@@ -185,7 +191,7 @@ class AppleFlowTest {
                     FakeApple.respond(200, "").handle(exchange);
                 });
 
-        withdraw(accessToken, FakeApple.AUTHORIZATION_CODE).andExpect(status().isNoContent());
+        expectWithdrawn(withdraw(accessToken, FakeApple.AUTHORIZATION_CODE), false);
 
         assertThat(activeConnections).hasValue(0);
     }
@@ -233,6 +239,12 @@ class AppleFlowTest {
             request.header("Apple-Authorization-Code", code);
         }
         return mockMvc.perform(request);
+    }
+
+    private static void expectWithdrawn(ResultActions response, boolean isAppleUnlinkFailed)
+            throws Exception {
+        response.andExpect(status().isOk())
+                .andExpect(jsonPath("$.isAppleUnlinkFailed").value(isAppleUnlinkFailed));
     }
 
     private ResultActions postJson(String path, String body) throws Exception {

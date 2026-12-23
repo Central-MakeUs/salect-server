@@ -1,8 +1,8 @@
 package com.salect.user.service;
 
 import com.salect.auth.service.CredentialService;
-import com.salect.auth.service.SocialIdentity;
-import java.util.List;
+import com.salect.auth.service.SocialUnlinkResult;
+import com.salect.user.dto.WithdrawalResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -19,9 +19,10 @@ public class WithdrawalService {
     private final UserDeletionService userDeletionService;
 
     /** appleAuthorizationCode는 애플 회원의 연결을 끊는 데만 쓰고, 없을 수 있다(null). */
-    public void withdraw(Long userId, String appleAuthorizationCode) {
-        List<SocialIdentity> unlinkFailures =
+    public WithdrawalResponse withdraw(Long userId, String appleAuthorizationCode) {
+        SocialUnlinkResult unlinkResult =
                 credentialService.unlinkSocialAccounts(userId, appleAuthorizationCode);
-        userDeletionService.delete(userId, unlinkFailures);
+        userDeletionService.delete(userId, unlinkResult.retryTargets());
+        return new WithdrawalResponse(unlinkResult.isAppleUnlinkFailed());
     }
 }
