@@ -10,6 +10,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.web.firewall.RequestRejectedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -56,7 +57,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetailFactory.of(ErrorCode.ACCESS_DENIED, request.getRequestURI());
     }
 
-    // 4) 마지막 안전망 (예상 못 한 예외만)
+    // 4) 보안 필터가 거부한 헤더·파라미터. 읽는 순간 터져서 여기로 오고, 예외 메시지에 값이 그대로 들어 있어 남기지 않는다
+    @ExceptionHandler(RequestRejectedException.class)
+    public ProblemDetail handleRejectedRequest(
+            RequestRejectedException e, HttpServletRequest request) {
+        log.warn("[BadRequest] {}", e.getClass().getSimpleName());
+        return ProblemDetailFactory.of(ErrorCode.INVALID_INPUT_VALUE, request.getRequestURI());
+    }
+
+    // 5) 마지막 안전망 (예상 못 한 예외만)
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleUnexpected(Exception e, HttpServletRequest request) {
         log.error("[Unexpected]", e); // 스택트레이스는 서버 로그에만

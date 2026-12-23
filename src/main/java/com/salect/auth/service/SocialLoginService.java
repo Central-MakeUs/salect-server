@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 public class SocialLoginService {
 
     private final SocialIdTokenVerifier kakaoIdTokenVerifier;
+    private final SocialIdTokenVerifier appleIdTokenVerifier;
     private final SocialAccountRepository socialAccountRepository;
     private final SignupTicketRepository signupTicketRepository;
     private final TokenService tokenService;
@@ -43,6 +44,7 @@ public class SocialLoginService {
     private SocialIdTokenVerifier verifierOf(SocialProvider provider) {
         return switch (provider) {
             case KAKAO -> kakaoIdTokenVerifier;
+            case APPLE -> appleIdTokenVerifier;
         };
     }
 

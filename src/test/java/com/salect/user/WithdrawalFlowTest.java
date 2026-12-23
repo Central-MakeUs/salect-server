@@ -134,12 +134,19 @@ class WithdrawalFlowTest {
     }
 
     @Test
-    @DisplayName("Swagger 문서에 204와 인증 오류가 있고, 인증이 필요한 API로 표시된다")
+    @DisplayName("Swagger 문서에 선택 헤더와 204, 인증 오류가 있고, 인증이 필요한 API로 표시된다")
     void withdraw_documented() throws Exception {
         String operation = "$.paths['/api/v1/users/me'].delete";
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(jsonPath(operation + ".summary").value("회원 탈퇴"))
-                .andExpect(jsonPath(operation + ".parameters").doesNotExist())
+                .andExpect(jsonPath(operation + ".parameters.length()").value(1))
+                .andExpect(
+                        jsonPath(operation + ".parameters[0].name")
+                                .value("Apple-Authorization-Code"))
+                .andExpect(jsonPath(operation + ".parameters[0].in").value("header"))
+                // OpenAPI에서 required가 없으면 선택이다
+                .andExpect(jsonPath(operation + ".parameters[0].required").doesNotExist())
+                .andExpect(jsonPath(operation + ".parameters[0].description").isNotEmpty())
                 .andExpect(jsonPath(operation + ".responses['204']").exists())
                 .andExpect(jsonPath(operation + ".responses['401']").exists());
     }

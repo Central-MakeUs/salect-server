@@ -20,7 +20,11 @@ public interface AuthApiDocs {
             description =
                     """
                     소셜 SDK로 받은 ID 토큰과 그때 쓴 nonce를 보낸다.
-                    status가 LOGGED_IN이면 tokens를, SIGNUP_REQUIRED이면 30분 동안 쓸 수 있는 signupToken을 준다.""")
+                    status가 LOGGED_IN이면 tokens를, SIGNUP_REQUIRED이면 30분 동안 쓸 수 있는 signupToken을 준다.
+
+                    - KAKAO: idToken은 카카오 SDK의 ID 토큰, nonce는 로그인을 요청할 때 넣은 값이다.
+                    - APPLE(iOS): idToken은 identityToken을 UTF-8 문자열로 바꾼 값이다.
+                      nonce는 request.nonce에 넣은 문자열 그대로다. 해시해서 넣었다면 해시한 값을 보낸다.""")
     @SecurityRequirements
     @ApiErrorCodes({
         ErrorCode.INVALID_INPUT_VALUE,

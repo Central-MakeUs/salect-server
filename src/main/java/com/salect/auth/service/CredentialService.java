@@ -1,12 +1,12 @@
 package com.salect.auth.service;
 
 import com.salect.auth.domain.SocialAccount;
-import com.salect.auth.domain.SocialProvider;
 import com.salect.auth.domain.SocialUnlinkTask;
 import com.salect.auth.repository.RefreshTokenRepository;
 import com.salect.auth.repository.SignupTicketRepository;
 import com.salect.auth.repository.SocialAccountRepository;
 import com.salect.auth.repository.SocialUnlinkTaskRepository;
+import com.salect.global.security.SocialAuthorizationRevoker;
 import com.salect.global.security.SocialUnlinker;
 import java.time.Clock;
 import java.util.List;
@@ -20,18 +20,20 @@ import org.springframework.transaction.annotation.Transactional;
 public class CredentialService {
 
     private final SocialUnlinker kakaoUnlinker;
+    private final SocialAuthorizationRevoker appleRevoker;
     private final SocialAccountRepository socialAccountRepository;
     private final SignupTicketRepository signupTicketRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final SocialUnlinkTaskRepository socialUnlinkTaskRepository;
     private final Clock clock;
 
-    /** 제공자에게 연결 끊기를 요청하고, 실패한 계정을 돌려준다. 외부를 부르므로 트랜잭션 밖에서 부른다. */
-    public List<SocialIdentity> unlinkSocialAccounts(Long userId) {
+    /**
+     * 제공자에게 연결 끊기를 요청하고, 나중에 다시 시도할 계정을 돌려준다. 인가 코드는 애플 계정에만 쓰고 없을 수 있다(null). 외부를 부르므로 트랜잭션 밖에서
+     * 부른다.
+     */
+    public List<SocialIdentity> unlinkSocialAccounts(Long userId, String appleAuthorizationCode) {
         return findIdentities(userId).stream()
-                .filter(
-                        identity ->
-                                !unlinkerOf(identity.provider()).unlink(identity.providerUserId()))
+                .filter(identity -> needsRetryAfterUnlink(identity, appleAuthorizationCode))
                 .toList();
     }
 
@@ -66,9 +68,14 @@ public class CredentialService {
     }
 
     // default를 두지 않아, 제공자를 추가하면 연결 끊는 방법을 정하기 전까지 컴파일되지 않는다
-    private SocialUnlinker unlinkerOf(SocialProvider provider) {
-        return switch (provider) {
-            case KAKAO -> kakaoUnlinker;
+    private boolean needsRetryAfterUnlink(SocialIdentity identity, String appleAuthorizationCode) {
+        return switch (identity.provider()) {
+            case KAKAO -> !kakaoUnlinker.unlink(identity.providerUserId());
+            case APPLE -> {
+                appleRevoker.revoke(identity.providerUserId(), appleAuthorizationCode);
+                // 1회용 인가 코드가 있어야 해서 실패해도 나중에 다시 시도할 수 없다
+                yield false;
+            }
         };
     }
 }
