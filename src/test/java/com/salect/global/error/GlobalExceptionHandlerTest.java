@@ -1,5 +1,6 @@
 package com.salect.global.error;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -16,7 +17,10 @@ import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -26,6 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,6 +44,7 @@ import org.springframework.web.bind.annotation.RestController;
     RestAuthEntryPoint.class,
     RestAccessDeniedHandler.class
 })
+@ExtendWith(OutputCaptureExtension.class)
 class GlobalExceptionHandlerTest {
 
     private static final MediaType PROBLEM_JSON = MediaType.APPLICATION_PROBLEM_JSON;
@@ -59,6 +65,16 @@ class GlobalExceptionHandlerTest {
                     .andExpect(jsonPath("$.code").value("C003"))
                     .andExpect(jsonPath("$.detail").value("요청한 리소스를 찾을 수 없습니다."))
                     .andExpect(jsonPath("$.instance").value("/test/business"));
+        }
+
+        @Test
+        @DisplayName("보안 필터가 거부한 헤더 값은 400(C001)이고 값을 로그에 남기지 않는다")
+        void rejectedHeaderValue_returnsBadRequest(CapturedOutput output) throws Exception {
+            mockMvc.perform(get("/test/header").header("X-Test", "secret-value\u0095"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("C001"));
+
+            assertThat(output.getAll()).doesNotContain("secret-value");
         }
 
         @Test
@@ -157,6 +173,11 @@ class GlobalExceptionHandlerTest {
     @RestController
     @RequestMapping("/test")
     static class ErrorTestController {
+
+        @GetMapping("/header")
+        String header(@RequestHeader("X-Test") String value) {
+            return value;
+        }
 
         @GetMapping("/business")
         void business() {
