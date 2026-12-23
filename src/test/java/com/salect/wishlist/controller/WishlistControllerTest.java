@@ -1,0 +1,408 @@
+package com.salect.wishlist.controller;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.salect.auth.service.AccessTokenIssuer;
+import com.salect.global.error.BusinessException;
+import com.salect.global.error.ErrorCode;
+import com.salect.global.security.RestAccessDeniedHandler;
+import com.salect.global.security.RestAuthEntryPoint;
+import com.salect.global.security.SecurityConfig;
+import com.salect.wishlist.domain.ProductCategory;
+import com.salect.wishlist.dto.WishlistAddItemRequest;
+import com.salect.wishlist.dto.WishlistAddRequest;
+import com.salect.wishlist.dto.WishlistAddResponse;
+import com.salect.wishlist.dto.WishlistAddResult;
+import com.salect.wishlist.dto.WishlistAddStatus;
+import com.salect.wishlist.dto.WishlistItemResponse;
+import com.salect.wishlist.dto.WishlistResponse;
+import com.salect.wishlist.dto.WishlistUpdateRequest;
+import com.salect.wishlist.service.WishlistService;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Collections;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.json.JsonCompareMode;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+@WebMvcTest(WishlistController.class)
+@Import({SecurityConfig.class, RestAuthEntryPoint.class, RestAccessDeniedHandler.class})
+class WishlistControllerTest {
+
+    private static final String PATH = "/api/v1/wishlist-items";
+    private static final Instant CAPTURED_AT = Instant.parse("2026-12-20T05:12:00Z");
+    private static final String VALID_ITEM =
+            """
+            {"name": "Hoodie", "salePrice": 1000, "capturedAt": "2026-12-20T05:12:00Z"}""";
+    private static final WishlistItemResponse ITEM =
+            new WishlistItemResponse(
+                    1L,
+                    "브랜드",
+                    "Hoodie",
+                    ProductCategory.TOP,
+                    "니트",
+                    49_000,
+                    null,
+                    null,
+                    true,
+                    CAPTURED_AT);
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private JwtEncoder jwtEncoder;
+    @MockitoBean private WishlistService wishlistService;
+
+    @Test
+    @DisplayName("담기 요청의 모든 값을 넘기고 상태, 이전 판매가, 상품을 준다")
+    void add_validRequest_returnsResults() throws Exception {
+        WishlistAddRequest expected =
+                new WishlistAddRequest(
+                        List.of(
+                                new WishlistAddItemRequest(
+                                        "브랜드",
+                                        "Hoodie",
+                                        ProductCategory.TOP,
+                                        "니트",
+                                        49_000,
+                                        45_000,
+                                        CAPTURED_AT,
+                                        true)));
+        given(wishlistService.add(42L, expected))
+                .willReturn(
+                        new WishlistAddResponse(
+                                List.of(
+                                        new WishlistAddResult(
+                                                WishlistAddStatus.ALREADY_IN, 52_000, ITEM))));
+
+        add("""
+                        {"brand": "브랜드", "name": "Hoodie", "category": "TOP",
+                         "subCategory": "니트", "salePrice": 49000, "couponPrice": 45000,
+                         "capturedAt": "2026-12-20T05:12:00Z", "isManualInput": true}""")
+                .andExpect(status().isOk())
+                .andExpect(
+                        content()
+                                .json(
+                                        """
+                                        {"results": [{"status": "ALREADY_IN",
+                                          "previousSalePrice": 52000,
+                                          "item": {"id": 1, "brand": "브랜드", "name": "Hoodie",
+                                            "category": "TOP", "subCategory": "니트",
+                                            "salePrice": 49000, "couponPrice": null,
+                                            "optionText": null, "isMustBuy": true,
+                                            "addedAt": "2026-12-20T05:12:00Z"}}]}""",
+                                        JsonCompareMode.STRICT));
+    }
+
+    @Test
+    @DisplayName("필수 값만 보내면 분류는 ETC, 직접 입력은 아닌 것으로 본다")
+    void add_onlyRequiredFields_usesDefaults() throws Exception {
+        add(VALID_ITEM).andExpect(status().isOk());
+
+        then(wishlistService)
+                .should()
+                .add(
+                        42L,
+                        new WishlistAddRequest(
+                                List.of(
+                                        new WishlistAddItemRequest(
+                                                null,
+                                                "Hoodie",
+                                                ProductCategory.ETC,
+                                                null,
+                                                1_000,
+                                                null,
+                                                CAPTURED_AT,
+                                                false))));
+    }
+
+    static Stream<String> invalidItems() {
+        String name = "\"name\": \"Hoodie\"";
+        String capturedAt = "\"capturedAt\": \"2026-12-20T05:12:00Z\"";
+        String price = "\"salePrice\": 1000";
+        return Stream.of(
+                "null",
+                "{%s, %s}".formatted(price, capturedAt),
+                "{\"name\": \" \u3000\", %s, %s}".formatted(price, capturedAt),
+                "{\"name\": \"%s\", %s, %s}".formatted("가".repeat(201), price, capturedAt),
+                "{%s, %s}".formatted(name, capturedAt),
+                "{%s, %s}".formatted(name, price),
+                "{%s, \"salePrice\": 0, %s}".formatted(name, capturedAt),
+                "{%s, \"salePrice\": 100000001, %s}".formatted(name, capturedAt),
+                "{%s, %s, \"couponPrice\": 0, %s}".formatted(name, price, capturedAt),
+                "{%s, %s, \"couponPrice\": 1001, %s}".formatted(name, price, capturedAt),
+                "{%s, %s, %s, \"brand\": \"%s\"}"
+                        .formatted(name, price, capturedAt, "가".repeat(101)),
+                "{%s, %s, %s, \"subCategory\": \"%s\"}"
+                        .formatted(name, price, capturedAt, "가".repeat(31)),
+                "{%s, %s, %s, \"category\": \"HAT\"}".formatted(name, price, capturedAt),
+                "{%s, %s, \"capturedAt\": 1e30}".formatted(name, price),
+                "{%s, %s, \"capturedAt\": \"-1000000001-01-01T00:00:00Z\"}".formatted(name, price));
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidItems")
+    @DisplayName("상품 하나라도 틀리면 C001이고 아무것도 담지 않는다")
+    void add_oneInvalidItem_addsNothing(String invalidItem) throws Exception {
+        add(VALID_ITEM, invalidItem)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"));
+
+        then(wishlistService).shouldHaveNoInteractions();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "brand, \\u0000",
+        "brand, \\ud83d",
+        "name, \\u0000",
+        "name, \\ud83d",
+        "name, \\ude00",
+        "subCategory, \\u0000",
+        "subCategory, \\ud83d"
+    })
+    @DisplayName("저장할 수 없는 글자(NUL, 짝 없는 서로게이트)가 있으면 그 필드의 C001이다")
+    void add_unstorableText_isRejected(String field, String character) throws Exception {
+        String name = field.equals("name") ? "" : "\"name\": \"Hoodie\",";
+
+        add("""
+                        {%s "%s": "가%s나", "salePrice": 1000,
+                         "capturedAt": "2026-12-20T05:12:00Z"}"""
+                        .formatted(name, field, character))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"))
+                .andExpect(jsonPath("$.fieldErrors.length()").value(1))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("items[0]." + field));
+
+        then(wishlistService).shouldHaveNoInteractions();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"😀", "\\ud83d\\ude00"})
+    @DisplayName("정상 이모지는 받는다")
+    void add_emoji_isAccepted(String emoji) throws Exception {
+        add("""
+                        {"brand": "%1$s", "name": "%1$s", "subCategory": "%1$s", "salePrice": 1000,
+                         "capturedAt": "2026-12-20T05:12:00Z"}"""
+                        .formatted(emoji))
+                .andExpect(status().isOk());
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "2019-12-31T23:59:59Z",
+                "1970-01-01T00:00:00Z",
+                "-1000000000-01-01T00:00:00Z"
+            })
+    @DisplayName("2020년보다 이른 capturedAt은 그 필드의 C001이다")
+    void add_capturedBefore2020_isRejected(String capturedAt) throws Exception {
+        add("{\"name\": \"Hoodie\", \"salePrice\": 1000, \"capturedAt\": \"%s\"}"
+                        .formatted(capturedAt))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"))
+                .andExpect(jsonPath("$.fieldErrors.length()").value(1))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("items[0].capturedAt"));
+
+        then(wishlistService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @DisplayName("2020-01-01T00:00:00Z에 캡처한 상품은 받는다")
+    void add_capturedAtLowerBound_isAccepted() throws Exception {
+        add("""
+                        {"name": "Hoodie", "salePrice": 1000,
+                         "capturedAt": "2020-01-01T00:00:00Z"}""")
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("쿠폰가가 판매가보다 크면 couponPrice의 fieldErrors로 알려 준다")
+    void add_couponAboveSalePrice_hasFieldError() throws Exception {
+        add("""
+                        {"name": "Hoodie", "salePrice": 1000, "couponPrice": 1001,
+                         "capturedAt": "2026-12-20T05:12:00Z"}""")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.length()").value(1))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("items[0].couponPrice"))
+                .andExpect(jsonPath("$.fieldErrors[0].value").value("1001"))
+                .andExpect(jsonPath("$.fieldErrors[0].reason").value("쿠폰가는 판매가보다 클 수 없습니다"));
+    }
+
+    @Test
+    @DisplayName("가격 1원과 1억 원, 판매가와 같은 쿠폰가는 받는다")
+    void add_boundaryPrices_areAccepted() throws Exception {
+        String item =
+                """
+                {"name": "Hoodie", "salePrice": %1$d, "couponPrice": %1$d,
+                 "capturedAt": "2026-12-20T05:12:00Z"}""";
+
+        add(item.formatted(1), item.formatted(100_000_000)).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 400", "200, 200", "201, 400"})
+    @DisplayName("한 번에 1~200개만 담을 수 있다")
+    void add_itemCount_isLimited(int count, int expectedStatus) throws Exception {
+        add(Collections.nCopies(count, VALID_ITEM).toArray(String[]::new))
+                .andExpect(status().is(expectedStatus));
+    }
+
+    @Test
+    @DisplayName("items가 없으면 C001이다")
+    void add_withoutItems_isInvalid() throws Exception {
+        perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"));
+    }
+
+    @Test
+    @DisplayName("500개를 넘으면 409(W002)다")
+    void add_overLimit_returnsConflict() throws Exception {
+        willThrow(new BusinessException(ErrorCode.WISHLIST_LIMIT_EXCEEDED))
+                .given(wishlistService)
+                .add(any(), any());
+
+        add(VALID_ITEM)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("W002"));
+    }
+
+    @Test
+    @DisplayName("목록은 items에 담아 준다")
+    void getItems_returnsItems() throws Exception {
+        given(wishlistService.getItems(42L)).willReturn(new WishlistResponse(List.of(ITEM)));
+
+        perform(get(PATH))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(1))
+                .andExpect(jsonPath("$.items[0].isMustBuy").value(true));
+    }
+
+    @Test
+    @DisplayName("수정은 보낸 값만 넘기고 바뀐 상품을 준다")
+    void update_partialBody_passesOnlySentFields() throws Exception {
+        given(wishlistService.update(42L, 1L, new WishlistUpdateRequest(null, null, "", true)))
+                .willReturn(ITEM);
+
+        update("{\"optionText\": \"\", \"isMustBuy\": true}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1));
+    }
+
+    static Stream<String> invalidUpdates() {
+        return Stream.of(
+                "{\"name\": \"  \"}",
+                "{\"name\": \"%s\"}".formatted("가".repeat(201)),
+                "{\"salePrice\": 0}",
+                "{\"salePrice\": 100000001}",
+                "{\"optionText\": \"%s\"}".formatted("가".repeat(51)),
+                "{\"name\": \"가\\u0000\"}",
+                "{\"name\": \"가\\ud83d\"}",
+                "{\"optionText\": \"가\\u0000\"}",
+                "{\"optionText\": \"가\\ude00\"}");
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidUpdates")
+    @DisplayName("수정 값이 틀리면 C001이고 바꾸지 않는다")
+    void update_invalidValue_isRejected(String body) throws Exception {
+        update(body).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("C001"));
+
+        then(wishlistService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @DisplayName("고칠 상품이 없으면 404(W001)다")
+    void update_notFound_returnsNotFound() throws Exception {
+        willThrow(new BusinessException(ErrorCode.WISHLIST_ITEM_NOT_FOUND))
+                .given(wishlistService)
+                .update(any(), any(), any());
+
+        update("{\"isMustBuy\": true}")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("W001"));
+    }
+
+    @Test
+    @DisplayName("쉼표로 나눈 번호들을 지우고 본문 없이 204를 준다")
+    void delete_ids_returnsNoContent() throws Exception {
+        perform(delete(PATH).param("ids", "1,2,3"))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        then(wishlistService).should().delete(42L, List.of(1L, 2L, 3L));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "?ids=1,abc"})
+    @DisplayName("ids가 없거나 숫자가 아니면 C001이다")
+    void delete_invalidIds_isRejected(String query) throws Exception {
+        perform(delete(PATH + query))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"));
+
+        then(wishlistService).shouldHaveNoInteractions();
+    }
+
+    static Stream<MockHttpServletRequestBuilder> allApis() {
+        return Stream.of(
+                get(PATH),
+                post(PATH).contentType(MediaType.APPLICATION_JSON).content("{}"),
+                patch(PATH + "/1").contentType(MediaType.APPLICATION_JSON).content("{}"),
+                delete(PATH).param("ids", "1"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("allApis")
+    @DisplayName("토큰이 없으면 모두 401(A001)이다")
+    void allApis_withoutToken_areUnauthorized(MockHttpServletRequestBuilder request)
+            throws Exception {
+        mockMvc.perform(request)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("A001"));
+
+        then(wishlistService).shouldHaveNoInteractions();
+    }
+
+    private ResultActions add(String... items) throws Exception {
+        return perform(
+                post(PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"items\": [%s]}".formatted(String.join(",", items))));
+    }
+
+    private ResultActions update(String body) throws Exception {
+        return perform(patch(PATH + "/1").contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private ResultActions perform(MockHttpServletRequestBuilder request) throws Exception {
+        String accessToken =
+                new AccessTokenIssuer(jwtEncoder, Clock.systemUTC()).issue(42L).value();
+        return mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken));
+    }
+}

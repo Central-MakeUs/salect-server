@@ -5,6 +5,7 @@ import com.salect.auth.service.SocialIdentity;
 import com.salect.terms.service.TermsService;
 import com.salect.user.domain.User;
 import com.salect.user.repository.UserRepository;
+import com.salect.wishlist.service.WishlistService;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,7 @@ public class UserDeletionService {
     private final UserRepository userRepository;
     private final CredentialService credentialService;
     private final TermsService termsService;
+    private final WishlistService wishlistService;
 
     /** 이미 없는 회원이면 아무 일도 하지 않는다. */
     @Transactional
@@ -29,6 +31,7 @@ public class UserDeletionService {
         }
         credentialService.deleteAll(userId, unlinkFailures);
         termsService.deleteAgreements(userId);
+        wishlistService.deleteAll(userId);
         userRepository.delete(user.get());
     }
 }

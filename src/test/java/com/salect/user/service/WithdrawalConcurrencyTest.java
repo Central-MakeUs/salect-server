@@ -21,6 +21,10 @@ import com.salect.global.security.SocialIdTokenVerifier;
 import com.salect.global.security.SocialUnlinker;
 import com.salect.support.Concurrently;
 import com.salect.support.ServiceDbTest;
+import com.salect.wishlist.dto.WishlistAddItemRequest;
+import com.salect.wishlist.dto.WishlistAddRequest;
+import com.salect.wishlist.service.WishlistService;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -56,6 +60,7 @@ class WithdrawalConcurrencyTest {
     @Autowired private SocialLoginService socialLoginService;
     @Autowired private SignupService signupService;
     @Autowired private TokenService tokenService;
+    @Autowired private WishlistService wishlistService;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate transactionTemplate;
     @MockitoBean private SocialIdTokenVerifier idTokenVerifier;
@@ -195,6 +200,26 @@ class WithdrawalConcurrencyTest {
         assertNothingLeft();
     }
 
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 담기는 기다렸다가 A001로 끝나고 아무것도 남기지 않는다")
+    void addToWishlist_duringWithdrawal_isUnauthorized(Progress progress) throws Exception {
+        Object result = runDuringDeletion(progress, this::addToWishlist);
+
+        assertErrorCode(result, ErrorCode.UNAUTHORIZED);
+        assertNothingLeft();
+        assertThat(count("price_records")).isZero();
+    }
+
+    @Test
+    @DisplayName("담기가 커밋되기 전에 탈퇴하면, 막 담긴 상품까지 지워지고 가격 기록은 남는다")
+    void withdraw_duringAddToWishlist_leavesNoItem() throws Exception {
+        withdrawBeforeCommitOf(this::addToWishlist);
+
+        assertNothingLeft();
+        assertThat(count("price_records")).isEqualTo(1);
+    }
+
     @RepeatedTest(10)
     @DisplayName("탈퇴 두 건, 재발급, 로그인이 한꺼번에 와도 오류와 남는 토큰이 없다")
     void withdraw_manyConcurrentRequests_leavesNothing() throws Exception {
@@ -283,6 +308,22 @@ class WithdrawalConcurrencyTest {
                 new SocialLoginRequest(SocialProvider.KAKAO, "id-token", "nonce"));
     }
 
+    private Object addToWishlist() {
+        return wishlistService.add(
+                userId,
+                new WishlistAddRequest(
+                        List.of(
+                                new WishlistAddItemRequest(
+                                        "브랜드",
+                                        "Hoodie",
+                                        null,
+                                        null,
+                                        50_000,
+                                        null,
+                                        Instant.parse("2026-12-20T05:12:00Z"),
+                                        false))));
+    }
+
     /** 가입 전에 로그인을 두 번 해서 하나가 남은 상황을 만든다. */
     private String ticketIssuedBeforeSignup() {
         jdbc.update("update social_accounts set provider_user_id = 'hidden'");
@@ -299,7 +340,7 @@ class WithdrawalConcurrencyTest {
     }
 
     private void assertNothingLeft() {
-        assertThat(List.of("users", "social_accounts", "refresh_tokens"))
+        assertThat(List.of("users", "social_accounts", "refresh_tokens", "wishlist_items"))
                 .allSatisfy(table -> assertThat(count(table)).as(table).isZero());
     }
 

@@ -30,6 +30,10 @@ public enum ErrorCode {
     // ===== 사용자 (U) =====
     TERMS_NOT_AGREED(HttpStatus.BAD_REQUEST, "U001", "필수 약관에 모두 동의해 주세요."),
     ALREADY_REGISTERED(HttpStatus.CONFLICT, "U002", "이미 가입된 계정입니다."),
+
+    // ===== 위시리스트 (W) =====
+    WISHLIST_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "W001", "위시리스트 상품을 찾을 수 없습니다."),
+    WISHLIST_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "W002", "위시리스트에는 500개까지 담을 수 있습니다."),
     ;
 
     private final HttpStatus status;

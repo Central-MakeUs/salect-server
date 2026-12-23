@@ -1,0 +1,188 @@
+package com.salect.wishlist;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import com.salect.TestcontainersConfiguration;
+import com.salect.auth.service.AccessTokenIssuer;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+/** 담기부터 탈퇴까지를 HTTP 요청으로 이어서 확인하고, 문서가 실제 API와 같은지 확인한다. */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@Sql(statements = "truncate users, products restart identity cascade")
+class WishlistFlowTest {
+
+    private static final String PATH = "/api/v1/wishlist-items";
+    private static final String DOCS = "$.paths['/api/v1/wishlist-items']";
+    private static final String DOCS_ITEM = "$.paths['/api/v1/wishlist-items/{itemId}']";
+    private static final String EXAMPLES = ".content['application/problem+json'].examples";
+    private static final String SCHEMAS = "$.components.schemas.";
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private AccessTokenIssuer accessTokenIssuer;
+    @Autowired private JdbcTemplate jdbc;
+
+    @Test
+    @DisplayName("담고, 다시 담고, 고치고, 지우고, 탈퇴하면 공용 가격 기록만 남는다")
+    void wishlist_wholeFlow() throws Exception {
+        String token = signedUpUserToken();
+        String otherToken = signedUpUserToken();
+
+        ResultActions added = add(token, 52_000, "2026-12-20T05:12:00Z");
+        added.andExpect(status().isOk()).andExpect(jsonPath("$.results[0].status").value("ADDED"));
+        int itemId =
+                JsonPath.read(
+                        added.andReturn().getResponse().getContentAsString(),
+                        "$.results[0].item.id");
+        add(token, 49_000, "2026-12-21T05:12:00Z")
+                .andExpect(jsonPath("$.results[0].status").value("ALREADY_IN"))
+                .andExpect(jsonPath("$.results[0].previousSalePrice").value(52_000));
+
+        String update = "{\"name\": \"내 후드\", \"isMustBuy\": true}";
+        perform(otherToken, json(patch(PATH + "/" + itemId), update))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("W001"));
+        perform(token, json(patch(PATH + "/" + itemId), update)).andExpect(status().isOk());
+        perform(otherToken, delete(PATH + "?ids=" + itemId)).andExpect(status().isNoContent());
+        perform(token, get(PATH))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].name").value("내 후드"))
+                .andExpect(jsonPath("$.items[0].salePrice").value(49_000))
+                .andExpect(jsonPath("$.items[0].isMustBuy").value(true))
+                .andExpect(jsonPath("$.items[0].addedAt").value("2026-12-20T05:12:00Z"));
+
+        perform(token, delete(PATH + "?ids=" + itemId)).andExpect(status().isNoContent());
+        perform(token, get(PATH)).andExpect(jsonPath("$.items").isEmpty());
+
+        add(token, 49_000, "2026-12-21T05:12:00Z");
+        perform(token, delete("/api/v1/users/me")).andExpect(status().isNoContent());
+        assertThat(count("wishlist_items")).isZero();
+        assertThat(count("price_records")).isEqualTo(2);
+        add(token, 49_000, "2026-12-21T05:12:00Z")
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("A001"));
+    }
+
+    @Test
+    @DisplayName("Swagger 문서에 네 API와 에러 예시가 있다")
+    void wishlist_apis_areDocumented() throws Exception {
+        docs().andExpect(jsonPath(DOCS + ".get.summary").isNotEmpty())
+                .andExpect(jsonPath(DOCS + ".get.responses['401']" + EXAMPLES + ".A001").exists())
+                .andExpect(jsonPath(DOCS + ".post.summary").isNotEmpty())
+                .andExpect(jsonPath(DOCS + ".post.responses['200']").exists())
+                .andExpect(jsonPath(DOCS + ".post.responses['400']" + EXAMPLES + ".C001").exists())
+                .andExpect(jsonPath(DOCS + ".post.responses['409']" + EXAMPLES + ".W002").exists())
+                .andExpect(jsonPath(DOCS + ".delete.summary").isNotEmpty())
+                .andExpect(jsonPath(DOCS + ".delete.parameters.length()").value(1))
+                .andExpect(jsonPath(DOCS + ".delete.parameters[0].name").value("ids"))
+                .andExpect(jsonPath(DOCS + ".delete.responses['204']").exists())
+                .andExpect(
+                        jsonPath(DOCS + ".delete.responses['400']" + EXAMPLES + ".C001").exists())
+                .andExpect(jsonPath(DOCS_ITEM + ".patch.summary").isNotEmpty())
+                .andExpect(
+                        jsonPath(DOCS_ITEM + ".patch.responses['400']" + EXAMPLES + ".C001")
+                                .exists())
+                .andExpect(
+                        jsonPath(DOCS_ITEM + ".patch.responses['404']" + EXAMPLES + ".W001")
+                                .exists());
+    }
+
+    @Test
+    @DisplayName("Swagger 문서의 필드 이름과 필수 값이 실제 요청·응답과 같다")
+    void wishlist_schemas_matchContract() throws Exception {
+        docs().andExpect(
+                        jsonPath(SCHEMAS + "WishlistItemResponse.properties.keys()")
+                                .value(
+                                        containsInAnyOrder(
+                                                "id",
+                                                "brand",
+                                                "name",
+                                                "category",
+                                                "subCategory",
+                                                "salePrice",
+                                                "couponPrice",
+                                                "optionText",
+                                                "isMustBuy",
+                                                "addedAt")))
+                .andExpect(
+                        jsonPath(SCHEMAS + "WishlistAddItemRequest.properties.keys()")
+                                .value(
+                                        containsInAnyOrder(
+                                                "brand",
+                                                "name",
+                                                "category",
+                                                "subCategory",
+                                                "salePrice",
+                                                "couponPrice",
+                                                "capturedAt",
+                                                "isManualInput")))
+                .andExpect(
+                        jsonPath(SCHEMAS + "WishlistAddItemRequest.required")
+                                .value(containsInAnyOrder("name", "salePrice", "capturedAt")))
+                .andExpect(
+                        jsonPath(SCHEMAS + "WishlistUpdateRequest.properties.keys()")
+                                .value(
+                                        containsInAnyOrder(
+                                                "name", "salePrice", "optionText", "isMustBuy")))
+                .andExpect(jsonPath(SCHEMAS + "WishlistUpdateRequest.required").doesNotExist());
+    }
+
+    private ResultActions docs() throws Exception {
+        return mockMvc.perform(get("/v3/api-docs"));
+    }
+
+    private ResultActions add(String token, int salePrice, String capturedAt) throws Exception {
+        return perform(
+                token,
+                json(
+                        post(PATH),
+                        """
+                        {"items": [{"brand": "브랜드", "name": "Hoodie", "salePrice": %d,
+                          "capturedAt": "%s"}]}"""
+                                .formatted(salePrice, capturedAt)));
+    }
+
+    private static MockHttpServletRequestBuilder json(
+            MockHttpServletRequestBuilder request, String body) {
+        return request.contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    private ResultActions perform(String token, MockHttpServletRequestBuilder request)
+            throws Exception {
+        return mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
+    }
+
+    private String signedUpUserToken() {
+        Long userId =
+                jdbc.queryForObject(
+                        "insert into users (created_at, updated_at) values (now(), now())"
+                                + " returning id",
+                        Long.class);
+        return accessTokenIssuer.issue(userId).value();
+    }
+
+    private Integer count(String table) {
+        return jdbc.queryForObject("select count(*) from " + table, Integer.class);
+    }
+}

@@ -1,0 +1,227 @@
+package com.salect.wishlist.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.salect.support.Concurrently;
+import com.salect.support.ServiceDbTest;
+import com.salect.wishlist.dto.WishlistAddItemRequest;
+import com.salect.wishlist.dto.WishlistAddRequest;
+import com.salect.wishlist.dto.WishlistAddResponse;
+import com.salect.wishlist.dto.WishlistAddResult;
+import com.salect.wishlist.dto.WishlistAddStatus;
+import com.salect.wishlist.dto.WishlistItemResponse;
+import com.salect.wishlist.dto.WishlistUpdateRequest;
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** 같은 상품을 동시에 담거나 고쳐도 오류, 중복, 잃어버린 수정이 없는지 확인한다. */
+@ServiceDbTest
+@Import(WishlistServiceTest.Services.class)
+class WishlistConcurrencyTest {
+
+    private static final Instant CAPTURED_AT = Instant.parse("2026-12-20T05:12:00Z");
+
+    private static final List<WishlistAddItemRequest> ITEMS =
+            IntStream.range(0, 30).mapToObj(WishlistConcurrencyTest::item).toList();
+    private static final WishlistAddRequest FORWARD = new WishlistAddRequest(ITEMS);
+    private static final WishlistAddRequest BACKWARD = new WishlistAddRequest(ITEMS.reversed());
+
+    @Autowired private WishlistService wishlistService;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private TransactionTemplate transactionTemplate;
+
+    private Long userId;
+    private Long otherUserId;
+
+    @BeforeEach
+    void setUp() {
+        userId = createUser();
+        otherUserId = createUser();
+    }
+
+    @RepeatedTest(10)
+    @DisplayName("같은 회원이 같은 상품을 동시에 담으면 하나만 ADDED이고 나머지는 ALREADY_IN이다")
+    void add_sameUserConcurrently_createsOneItem() throws Exception {
+        WishlistAddRequest request = new WishlistAddRequest(List.of(item(1)));
+
+        List<Object> results =
+                Concurrently.run(
+                        () -> wishlistService.add(userId, request),
+                        () -> wishlistService.add(userId, request),
+                        () -> wishlistService.add(userId, request));
+
+        assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
+        assertThat(results)
+                .flatExtracting(result -> ((WishlistAddResponse) result).results())
+                .extracting(result -> ((WishlistAddResult) result).status())
+                .containsExactlyInAnyOrder(
+                        WishlistAddStatus.ADDED,
+                        WishlistAddStatus.ALREADY_IN,
+                        WishlistAddStatus.ALREADY_IN);
+        assertThat(count("products")).isEqualTo(1);
+        assertThat(count("price_records")).isEqualTo(1);
+        assertThat(count("wishlist_items")).isEqualTo(1);
+    }
+
+    @RepeatedTest(10)
+    @DisplayName("여러 회원이 같은 상품들을 서로 반대 순서로 동시에 담아도 교착 없이 상품은 하나씩만 생긴다")
+    void add_otherUsersInReverseOrder_doesNotDeadlock() throws Exception {
+        List<Object> results =
+                Concurrently.run(
+                        () -> wishlistService.add(userId, FORWARD),
+                        () -> wishlistService.add(otherUserId, BACKWARD));
+
+        assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
+        assertThat(count("products")).isEqualTo(30);
+        assertThat(count("price_records")).isEqualTo(30);
+        assertThat(count("wishlist_items")).isEqualTo(60);
+    }
+
+    @Test
+    @DisplayName("새 상품들을 반대 순서로 담는 두 회원이 모두 중간에서 멈췄다 이어져도 교착이 없다")
+    void add_newProductsInReverseOrder_locksInSameOrder() throws Exception {
+        List<Object> results =
+                addInReverseOrderWhileHolding(
+                        "insert into products (brand, name, created_at, updated_at)"
+                                + " values ('브랜드', '상품 15', now(), now())");
+
+        assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
+        assertThat(count("products")).isEqualTo(ITEMS.size());
+    }
+
+    @Test
+    @DisplayName("이미 있는 상품들의 새 가격을 반대 순서로 남기는 두 회원이 모두 중간에서 멈췄다 이어져도 교착이 없다")
+    void add_newPricesInReverseOrder_locksInSameOrder() throws Exception {
+        wishlistService.add(createUser(), new WishlistAddRequest(ITEMS));
+        jdbc.update("delete from price_records");
+
+        List<Object> results =
+                addInReverseOrderWhileHolding(
+                        "insert into price_records"
+                                + " (id, product_id, sale_price, source, captured_on)"
+                                + " select gen_random_uuid(), id, 1000, 'USER_CAPTURE',"
+                                + " date '2026-12-20' from products where name = '상품 15'");
+
+        assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
+        assertThat(count("price_records")).isEqualTo(ITEMS.size());
+    }
+
+    @RepeatedTest(10)
+    @DisplayName("다시 담기와 수정이 겹쳐도 새 가격과 고친 이름이 모두 남는다")
+    void addAndUpdate_concurrently_keepBothChanges() throws Exception {
+        Long itemId =
+                wishlistService
+                        .add(userId, new WishlistAddRequest(List.of(item(1))))
+                        .results()
+                        .getFirst()
+                        .item()
+                        .id();
+        WishlistAddItemRequest newer =
+                new WishlistAddItemRequest(
+                        "브랜드", "상품 1", null, null, 900, null, CAPTURED_AT.plusSeconds(1), false);
+
+        List<Object> results =
+                Concurrently.run(
+                        () -> wishlistService.add(userId, new WishlistAddRequest(List.of(newer))),
+                        () ->
+                                wishlistService.update(
+                                        userId,
+                                        itemId,
+                                        new WishlistUpdateRequest("내 이름", null, null, null)));
+
+        assertThat(results).doesNotHaveAnyElementsOfTypes(Exception.class);
+        WishlistItemResponse saved = wishlistService.getItems(userId).items().getFirst();
+        assertThat(saved.salePrice()).isEqualTo(900);
+        assertThat(saved.name()).isEqualTo("내 이름");
+    }
+
+    @RepeatedTest(10)
+    @DisplayName("다시 담기와 삭제가 겹쳐도 오류가 없다")
+    void addAndDelete_concurrently_succeed() throws Exception {
+        WishlistAddRequest first = new WishlistAddRequest(List.of(item(1)));
+        Long itemId = wishlistService.add(userId, first).results().getFirst().item().id();
+        WishlistAddRequest newer =
+                new WishlistAddRequest(
+                        List.of(
+                                new WishlistAddItemRequest(
+                                        "브랜드",
+                                        "상품 1",
+                                        null,
+                                        null,
+                                        900,
+                                        null,
+                                        CAPTURED_AT.plusSeconds(1),
+                                        false)));
+
+        List<Object> results =
+                Concurrently.run(
+                        () -> wishlistService.add(userId, newer),
+                        () -> {
+                            wishlistService.delete(userId, List.of(itemId));
+                            return "done";
+                        });
+
+        assertThat(results).doesNotHaveAnyElementsOfTypes(Exception.class);
+    }
+
+    /**
+     * 가운데 행(상품 15)을 넣는 트랜잭션을 열어 둔 채 두 회원이 반대 순서로 담게 하고, 둘 다 막힌 뒤에 커밋한다. 넣는 순서가 요청 순서를 따르면 양 끝에서 시작한
+     * 두 요청이 서로가 이미 넣은 행을 기다려 반드시 교착된다.
+     */
+    private List<Object> addInReverseOrderWhileHolding(String insertMiddleRow) throws Exception {
+        CompletableFuture<List<Object>> adding =
+                transactionTemplate.execute(
+                        status -> {
+                            jdbc.update(insertMiddleRow);
+                            CompletableFuture<List<Object>> started =
+                                    CompletableFuture.supplyAsync(this::addForwardAndBackward);
+                            awaitTwoBlockedRequests();
+                            return started;
+                        });
+        return adding.get(20, TimeUnit.SECONDS);
+    }
+
+    private List<Object> addForwardAndBackward() {
+        try {
+            return Concurrently.run(
+                    () -> wishlistService.add(userId, FORWARD),
+                    () -> wishlistService.add(otherUserId, BACKWARD));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void awaitTwoBlockedRequests() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (count("pg_locks where not granted") < 2) {
+            assertThat(System.nanoTime()).as("두 요청이 모두 막혀야 한다").isLessThan(deadline);
+            Thread.onSpinWait();
+        }
+    }
+
+    private static WishlistAddItemRequest item(int number) {
+        return new WishlistAddItemRequest(
+                "브랜드", "상품 " + number, null, null, 1_000, null, CAPTURED_AT, false);
+    }
+
+    private Long createUser() {
+        return jdbc.queryForObject(
+                "insert into users (created_at, updated_at) values (now(), now()) returning id",
+                Long.class);
+    }
+
+    private Integer count(String table) {
+        return jdbc.queryForObject("select count(*) from " + table, Integer.class);
+    }
+}
