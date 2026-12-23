@@ -26,6 +26,8 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | Secret Manager | `salect-jwt-secret` | `salect-dev-jwt-secret` | Cloud Run 환경변수 `JWT_SECRET`으로 주입. 환경마다 값이 다르다 |
 | Secret Manager | `salect-kakao-admin-key` (미생성) | `salect-dev-kakao-admin-key` (미생성) | Cloud Run 환경변수 `KAKAO_ADMIN_KEY`로 주입할 예정. 카카오 앱을 만든 뒤 등록한다 |
 | Secret Manager | `salect-apple-private-key` (미생성) | `salect-dev-apple-private-key` (미생성) | Cloud Run 환경변수 `APPLE_PRIVATE_KEY`로 주입할 예정. Apple Developer에서 키를 만든 뒤 등록한다 |
+| Secret Manager | `salect-job-token` (미생성) | `salect-dev-job-token` (미생성) | Cloud Run 환경변수 `JOB_TOKEN`으로 주입할 예정. [예약 정리 작업](#예약-정리-작업)에 쓴다 |
+| Cloud Scheduler | `salect-cleanup` (미생성) | `salect-dev-cleanup` (미생성) | 매일 10:00(KST)에 정리 작업을 부른다 |
 | 실행 계정 | `salect-run` | `salect-run-dev` | Cloud SQL 접속 + 자기 환경 Secret만 읽기 |
 | 배포 계정 | `salect-deployer` | `salect-deployer-dev` | 개발 계정은 `salect-server-dev`에만 배포 가능 |
 | Artifact Registry | `salect` (공용) | | 이미지 `salect-server:<커밋 7자리>` |
@@ -39,10 +41,11 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 |---|---|---|
 | `JWT_SECRET` | Secret Manager (32바이트 이상 임의 값) | 서버가 뜨지 않아 배포가 실패한다 |
 | `KAKAO_NATIVE_APP_KEY` | Cloud Run 일반 환경변수 (앱에 들어가는 값이라 비밀값이 아니다) | 서버는 뜨지만 카카오 로그인을 모두 거부한다(A005) |
-| `KAKAO_ADMIN_KEY` | Secret Manager | 서버는 뜨고 탈퇴도 되지만, 카카오 연결을 끊지 않고 재시도 대상(`social_unlink_tasks`)으로 남긴다 |
+| `KAKAO_ADMIN_KEY` | Secret Manager | 서버는 뜨고 탈퇴도 되지만, 카카오 연결을 끊지 않고 재시도 대상(`social_unlink_tasks`)으로 남긴다. 30일이 지나면 끊지 못했어도 지운다 |
 | `APPLE_BUNDLE_ID` | Cloud Run 일반 환경변수 | 서버는 뜨지만 애플 로그인을 모두 거부한다(A005) |
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID` | Cloud Run 일반 환경변수 | 서버는 뜨고 탈퇴도 되지만, 애플 연결을 끊지 않는다(재시도 대상으로도 남기지 않는다) |
 | `APPLE_PRIVATE_KEY` | Secret Manager (`.p8` 파일 내용 그대로) | 위와 같다. 값이 있는데 형식이 틀리면 서버가 뜨지 않아 배포가 실패한다 |
+| `JOB_TOKEN` | Secret Manager | 서버는 뜨지만 예약 정리 작업을 모두 거부한다(A001) |
 
 `deploy.yml`은 이미지만 바꾸고 환경변수·Secret은 기존 서비스 설정을 이어받으므로 한 번만 연결하면 된다.
 `JWT_SECRET`은 개발·운영 모두 연결했다 (2026-12-22). 운영에는 아래 명령을 썼다.
@@ -115,6 +118,60 @@ gcloud run services update-traffic salect-server --region asia-northeast3 --proj
   --to-revisions <이전-revision>=100
 ```
 DB 스키마를 바꾼 배포(Flyway)를 롤백할 때는 이전 버전 코드가 새 스키마에서도 도는지 먼저 확인한다. Flyway는 자동으로 되돌리지 않는다.
+
+## 예약 정리 작업
+
+Cloud Scheduler가 매일 10:00(KST)에 `POST /internal/jobs/cleanup`을 부른다. 실패한 카카오 연결 끊기를 다시 시도하고, 만료된 가입 대기표와 Refresh Token을 지운다.
+카카오 연결을 끊지 못한 채 30일이 지난 재시도 대상도 지운다. **DB가 꺼져 있으면 그날은 실패하고** 다음 날 다시 돈다.
+
+**개발·운영 모두 아직 만들지 않았다.** 이 코드를 배포한 뒤 환경마다 한 번씩 아래 순서로 만든다(개발 서버 기준). 운영에서 바꿀 이름은 다음과 같다.
+
+| | 개발 | 운영 |
+|---|---|---|
+| Secret | `salect-dev-job-token` | `salect-job-token` |
+| 실행 계정 | `salect-run-dev` | `salect-run` |
+| Cloud Run 서비스 | `salect-server-dev` | `salect-server` |
+| Scheduler 작업 | `salect-dev-cleanup` | `salect-cleanup` |
+| 주소 | `https://salect-server-dev-226054046865…` | `https://salect-server-226054046865…` |
+| 재배포 브랜치 | `develop` | `main` |
+
+1. 토큰을 만들어 서버에 연결한다. 토큰은 화면에 나오지 않는다.
+   ```bash
+   P=salect-518504; R=asia-northeast3
+   openssl rand -hex 32 | tr -d '\n' | gcloud secrets create salect-dev-job-token --data-file=- --project ${P}
+   gcloud secrets add-iam-policy-binding salect-dev-job-token --project ${P} \
+     --member=serviceAccount:salect-run-dev@${P}.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+   gcloud run services update salect-server-dev --region ${R} --project ${P} \
+     --update-secrets JOB_TOKEN=salect-dev-job-token:latest
+   ```
+2. 다시 배포한다. 트래픽이 기존 버전에 고정돼 있어, 배포가 끝나야 토큰이 적용된다.
+   ```bash
+   gh workflow run deploy.yml -R Central-MakeUs/salect-server --ref develop
+   ```
+3. 배포가 끝나면 Cloud Scheduler API를 켜고(프로젝트에 한 번) 작업을 만든다. `--format`을 빼면 만든 작업의 헤더에 있는 토큰이 화면에 나온다.
+   ```bash
+   P=salect-518504; R=asia-northeast3
+   gcloud services enable cloudscheduler.googleapis.com --project ${P}
+   gcloud scheduler jobs create http salect-dev-cleanup --location ${R} --project ${P} \
+     --schedule="0 10 * * *" --time-zone="Asia/Seoul" --attempt-deadline=90s \
+     --uri="https://salect-server-dev-226054046865.asia-northeast3.run.app/internal/jobs/cleanup" \
+     --http-method=post \
+     --headers="X-Job-Token=$(gcloud secrets versions access latest --secret=salect-dev-job-token --project ${P})" \
+     --format="value(name,state)"
+   ```
+4. 한 번 직접 실행하고 결과를 확인한다. 실행은 바로 끝나지 않으므로 1분쯤 뒤에 확인한다.
+   ```bash
+   gcloud scheduler jobs run salect-dev-cleanup --location ${R} --project ${P} --format="value(name)"
+   # Scheduler가 받은 응답. 204면 성공, 401이면 토큰이 다르거나 재배포 전, 500이면 아래 서버 로그를 본다
+   gcloud logging read 'resource.type="cloud_scheduler_job" AND resource.labels.job_id="salect-dev-cleanup"' \
+     --project ${P} --limit 5 --format='value(timestamp,severity,httpRequest.status)'
+   # 작업별 건수와 카카오 실패 원인. "정리 작업 실패"가 나오면 그 시각의 전체 로그를 본다
+   gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="salect-server-dev" AND (textPayload:"정리" OR textPayload:"연결 끊기")' \
+     --project ${P} --limit 20 --format='value(timestamp,textPayload)'
+   ```
+
+- 비용: Scheduler 작업은 결제 계정당 3개까지 무료이고 이후 하나에 월 $0.10이다(2026-12-23 기준). 개발·운영 2개라 무료다.
+- Scheduler 작업 설정을 볼 수 있는 프로젝트 권한자는 토큰도 볼 수 있다. 유출돼도 할 수 있는 일은 정리 작업 실행뿐이다.
 
 ## DB 켜기 · 끄기
 

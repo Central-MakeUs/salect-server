@@ -2,6 +2,7 @@ package com.salect.auth.repository;
 
 import com.salect.auth.domain.RefreshToken;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -30,4 +31,30 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Modifying
     @Query("delete from RefreshToken t where t.userId = :userId")
     void deleteByUser(Long userId);
+
+    /**
+     * cutoff까지 만료된 토큰을 최대 limit개 지운다. 다른 요청이 잠근 행은 기다리지 않고 건너뛴다.
+     *
+     * <p>cutoff 뒤에 만료되는 토큰이 남은 family의 첫 행은 재발급이 잠그는 행이라 만료됐어도 남긴다.
+     */
+    // array()로 감싸야 하위 쿼리가 한 번만 실행돼 limit보다 많이 잠그거나 지우지 않는다
+    @Modifying
+    @Query(
+            nativeQuery = true,
+            value =
+                    """
+                    delete from refresh_tokens
+                    where id = any (array(
+                        select t.id from refresh_tokens t
+                        where t.expires_at <= :cutoff
+                          and (exists (select 1 from refresh_tokens earlier
+                                       where earlier.family_id = t.family_id and earlier.id < t.id)
+                               or not exists (select 1 from refresh_tokens later
+                                              where later.family_id = t.family_id
+                                                and later.expires_at > :cutoff))
+                        order by t.id
+                        limit :limit
+                        for update of t skip locked))
+                    """)
+    int deleteExpired(Instant cutoff, int limit);
 }

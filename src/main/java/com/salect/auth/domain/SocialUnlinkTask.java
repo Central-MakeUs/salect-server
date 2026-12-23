@@ -13,7 +13,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 탈퇴했지만 제공자 쪽 연결을 끊지 못해 다시 시도해야 하는 소셜 계정. 재시도에 성공하거나 같은 계정으로 다시 가입하면 지운다. */
+/** 탈퇴했지만 제공자 쪽 연결을 끊지 못해 다시 시도해야 하는 소셜 계정. 재시도에 성공하거나, 같은 계정으로 다시 가입하거나, 보관 기간이 지나면 지운다. */
 @Entity
 @Table(name = "social_unlink_tasks")
 @Getter

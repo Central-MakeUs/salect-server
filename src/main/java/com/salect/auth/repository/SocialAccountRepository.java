@@ -18,4 +18,6 @@ public interface SocialAccountRepository extends JpaRepository<SocialAccount, Lo
     @Modifying
     @Query("delete from SocialAccount a where a.userId = :userId")
     void deleteByUser(Long userId);
+
+    boolean existsByProviderAndProviderUserId(SocialProvider provider, String providerUserId);
 }
