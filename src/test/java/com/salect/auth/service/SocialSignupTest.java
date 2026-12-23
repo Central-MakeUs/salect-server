@@ -55,8 +55,7 @@ class SocialSignupTest {
     private static final List<TermsAgreementRequest> ALL_AGREED =
             List.of(
                     new TermsAgreementRequest(TermsType.SERVICE, "1"),
-                    new TermsAgreementRequest(TermsType.PRIVACY, "1"),
-                    new TermsAgreementRequest(TermsType.PRICE_DATA, "1"));
+                    new TermsAgreementRequest(TermsType.PRIVACY, "1"));
 
     @Autowired private SocialLoginService socialLoginService;
     @Autowired private SignupService signupService;
@@ -121,7 +120,7 @@ class SocialSignupTest {
                                 Long.class,
                                 KAKAO_USER_ID))
                 .isEqualTo(userId);
-        assertThat(count("terms_agreements")).isEqualTo(3);
+        assertThat(count("terms_agreements")).isEqualTo(2);
         assertThat(count("signup_tickets")).isZero();
     }
 
@@ -145,7 +144,7 @@ class SocialSignupTest {
         String signupToken = login().signupToken();
 
         assertFails(
-                new SignupRequest(signupToken, ALL_AGREED.subList(0, 2)),
+                new SignupRequest(signupToken, ALL_AGREED.subList(0, 1)),
                 ErrorCode.TERMS_NOT_AGREED);
 
         assertThat(count("users")).isZero();
@@ -221,7 +220,7 @@ class SocialSignupTest {
                 .isEqualTo(expected);
         assertThat(count("users")).isEqualTo(1);
         assertThat(count("social_accounts")).isEqualTo(1);
-        assertThat(count("terms_agreements")).isEqualTo(3);
+        assertThat(count("terms_agreements")).isEqualTo(2);
         assertThat(count("refresh_tokens")).isEqualTo(1);
     }
 

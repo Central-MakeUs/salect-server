@@ -5,7 +5,5 @@ public enum TermsType {
     /** 이용약관 */
     SERVICE,
     /** 개인정보 */
-    PRIVACY,
-    /** 가격 익명 활용 */
-    PRICE_DATA
+    PRIVACY
 }

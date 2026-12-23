@@ -165,8 +165,7 @@ class WithdrawalFlowTest {
                 """
                 {"signupToken": "%s", "agreements": [
                   {"type": "SERVICE", "version": "1"},
-                  {"type": "PRIVACY", "version": "1"},
-                  {"type": "PRICE_DATA", "version": "1"}]}
+                  {"type": "PRIVACY", "version": "1"}]}
                 """
                         .formatted(read(login(), "$.signupToken")));
     }
