@@ -1,0 +1,203 @@
+package com.salect.product.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+
+import java.time.Duration;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** 상품명에서 색을 빼는 규칙과, 뺀 색을 적힌 그대로 돌려주는지 확인한다. */
+class ColorRuleTest {
+
+    @ParameterizedTest
+    @CsvSource({
+        "니트 크림 화이트, 니트 블랙, true",
+        "니트 로즈 핑크, 니트 블랙, true",
+        "크림 화이트 니트, 블랙 니트, true",
+        "니트 네이비 블루, 니트 블랙, true",
+        "골드 버튼 자켓, 버튼 자켓, false",
+        "블랙 골드 버튼 자켓, 화이트 골드 버튼 자켓, true",
+        "블랙 골드 버튼 자켓, 블랙 버튼 자켓, false",
+        "Black Label Hoodie, Hoodie, false",
+        "데일리 니트 빨강, 데일리 니트 - 5 COLOR, true",
+        "후디 라이트 그레이, 후디 (크림), true",
+        "라이트 다운 재킷, 다운 재킷, false",
+        "티셔츠 - 골드 로저: 원피스, 티셔츠 - 실버 서퍼: 마블, false",
+        "티셔츠 - 블랙 팬서: 마블, 티셔츠 - 레드 스컬: 마블, false",
+        "에어 - 블랙:팬텀, 에어 - 블랙:서밋 화이트, true",
+        "에어 - 팬텀:네이비 블루, 에어 - 블랙/화이트:팬텀, true",
+        "에어 1.5, 에어 15, false",
+        "에어 1.5 블랙, 에어 １．５ 화이트, true",
+        "에어 No.5, 에어 No 5, true",
+        "에어 1.5 COLOR, 에어 1.6 COLOR, false",
+        "팬츠 DC1234 컬러, 팬츠 DC5678 컬러, false",
+        "니트 5 COLOR, 니트 (3컬러), true",
+        "니트 5 COLOR, 니트 12 COLORS, true"
+    })
+    @DisplayName("색만 다른 이름은 비교용 이름이 같고, 색이 아닌 말이 다르면 다르다")
+    void split_twoNames_haveSameKeyOnlyWhenColorDiffers(String a, String b, boolean isSame) {
+        assertThat(key(a).equals(key(b))).as(key(a) + " / " + key(b)).isEqualTo(isSame);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            nullValues = "null",
+            value = {
+                // 색이 없는 이름
+                "Zip-Up Hoodie, zipuphoodie, null",
+                "블랙핑크 티셔츠, 블랙핑크티셔츠, null",
+                "Blackout Tee, blackouttee, null",
+                "홀스레더블랙, 홀스레더블랙, null",
+                // 적힌 표기 그대로의 색
+                "니트 크림 화이트, 니트, 크림 화이트",
+                "Wool Knit Dark GREY, woolknit, Dark GREY",
+                "블랙 니트, 니트, 블랙",
+                "니트 off-white, 니트, off-white",
+                "Hoodie Sky Blue, hoodie, Sky Blue",
+                "Hoodie ＢＬＡＣＫ, hoodie, ＢＬＡＣＫ",
+                "니트 블랙/화이트, 니트, 블랙/화이트",
+                "블랙 니트 (화이트), 니트, 블랙 화이트",
+                "블랙 니트 블랙, 니트, 블랙",
+                // 품번
+                "에어 블랙 / KE3526, 에어, 블랙",
+                "에어 블랙 / FV8911-010, 에어, 블랙",
+                "에어 블랙 / 1174470-CHE, 에어, 블랙",
+                "니트 / 울 혼방, 니트울혼방, null",
+                // 묶음 표기
+                "니트 5 COLOR, 니트, 5 COLOR",
+                "니트 3컬러, 니트, 3컬러",
+                "니트 2 COLORS, 니트, 2 COLORS",
+                "니트 (3컬러), 니트, 3컬러",
+                "니트 12 COLORS, 니트, 12 COLORS",
+                "에어 1.5 COLOR, 에어1.5color, null",
+                "팬츠 DC1234 컬러, 팬츠dc1234컬러, null",
+                "니트 100 COLORS, 니트100colors, null",
+                "니트 컬러 추가, 니트, null",
+                "니트 2PACK, 니트2pack, null",
+                // 쌍점으로 이은 색
+                "에어 - 블랙:서밋 화이트, 에어, 블랙:서밋 화이트",
+                "에어 - 블랙:팬텀, 에어, 블랙",
+                "티셔츠 - 시즌2:토끼, 티셔츠시즌2토끼, null",
+                "티셔츠 - 골드 로저: 원피스, 티셔츠골드로저원피스, null",
+                "티셔츠 - 블랙 라벨: 원피스, 티셔츠블랙라벨원피스, null",
+                // 숫자 사이의 점
+                "에어 1.5 블랙, 에어1.5, 블랙",
+                "에어 v.2.0., 에어v2.0, null",
+                // 숫자에 붙은 영문 색
+                "팬츠 DCWPT017BLACK, 팬츠dcwpt017, BLACK",
+                // 자리에 따라 색인 말
+                "니트 크림, 니트, 크림",
+                "니트 (크림) 기모, 니트기모, 크림",
+                "니트 (크림/네이비) 기모, 니트기모, 크림/네이비",
+                "니트 (골드 버튼), 니트골드버튼, null",
+                "골드 버튼 자켓, 골드버튼자켓, null",
+                "크림 니트, 크림니트, null",
+                // 라벨
+                "블랙 라벨 후디, 블랙라벨후디, null",
+                "화이트 블랙라벨 후디, 블랙라벨후디, 화이트",
+                "화이트 블랙 라벨 후디, 블랙라벨후디, 화이트",
+                "[기모추가] 니트 블랙, 기모추가니트, 블랙"
+            })
+    @DisplayName("비교용 이름과 색 이름을 나눈다")
+    void split_name_returnsKeyAndColorName(String name, String key, String colorName) {
+        assertThat(ColorRule.split(name)).isEqualTo(new ColorlessName(key, colorName));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "블랙, 화이트",
+        "A 블랙, A 화이트",
+        "A 블랙, B 블랙",
+        "백 블랙, 백 화이트",
+        "★ 블랙, ♥ 블랙",
+        "★, ♥",
+        "크림, 골드",
+        "5 COLOR, 3 COLOR"
+    })
+    @DisplayName("색을 빼고 남는 이름이 없거나 한 글자면 서로 다른 상품을 합치지 않는다")
+    void split_tooShortRemainder_keepsNamesApart(String a, String b) {
+        assertThat(key(a)).isNotBlank().isNotEqualTo(key(b));
+    }
+
+    @Test
+    @DisplayName("한 글자만 남아 이름을 그대로 쓸 때도 색 이름은 알려 준다")
+    void split_tooShortRemainder_stillReturnsColorName() {
+        assertThat(ColorRule.split("백 Black")).isEqualTo(new ColorlessName("백 black", "Black"));
+    }
+
+    static Stream<String> hostileNames() {
+        return Stream.of(
+                        "다크 ",
+                        "dark ",
+                        "멜란지 ",
+                        "멜란지-",
+                        "애쉬 ",
+                        "스톤 - ",
+                        "크림,",
+                        "크림/",
+                        "블랙 ",
+                        "스카이 ",
+                        "스카이          ",
+                        "(",
+                        "(크림",
+                        "(크림 ",
+                        "(크림)",
+                        ")",
+                        " ",
+                        "- ",
+                        " - ",
+                        " - 블랙:",
+                        "블랙:",
+                        "1.",
+                        "1",
+                        "1 ",
+                        "1black",
+                        " / 1",
+                        " /",
+                        "컬러 ",
+                        "블랙 라벨 ",
+                        "ﷺ",
+                        "⑴")
+                .flatMap(
+                        part ->
+                                Stream.of("", "니", "블랙", "크림", "라벨")
+                                        .map(tail -> fill(part, 200 - tail.length()) + tail));
+    }
+
+    private static String fill(String part, int length) {
+        return part.repeat(length / part.length() + 1).substring(0, length);
+    }
+
+    @Test
+    @DisplayName("같은 말을 200자까지 반복한 이름도 금방 끝난다")
+    void split_hostileNames_finishQuickly() {
+        hostileNames()
+                .forEach(
+                        name ->
+                                assertTimeoutPreemptively(
+                                        Duration.ofMillis(500), () -> ColorRule.split(name), name));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"다크 ", "크림,", "(크림 ", "1 "})
+    @DisplayName("반복한 이름 200개를 한 번에 담아도 2초 안에 끝난다")
+    void split_200HostileNames_finishQuickly(String part) {
+        String name = fill(part, 199) + "니";
+        assertTimeoutPreemptively(
+                Duration.ofSeconds(2),
+                () -> {
+                    for (int i = 0; i < 200; i++) {
+                        ColorRule.split(name);
+                    }
+                });
+    }
+
+    private static String key(String name) {
+        return ColorRule.split(name).key();
+    }
+}

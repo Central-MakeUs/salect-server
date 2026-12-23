@@ -1,6 +1,7 @@
 package com.salect.wishlist.dto;
 
 import com.salect.product.domain.Product;
+import com.salect.product.service.PriceComparison;
 import com.salect.wishlist.domain.ProductCategory;
 import com.salect.wishlist.domain.WishlistItem;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -17,8 +18,25 @@ public record WishlistItemResponse(
         @Schema(nullable = true) Integer couponPrice,
         @Schema(nullable = true) String optionText,
         boolean isMustBuy,
-        Instant addedAt) {
+        Instant addedAt,
+        PriceComparisonResponse priceComparison) {
 
+    public WishlistItemResponse withPriceComparison(PriceComparison comparison) {
+        return new WishlistItemResponse(
+                id,
+                brand,
+                name,
+                category,
+                subCategory,
+                salePrice,
+                couponPrice,
+                optionText,
+                isMustBuy,
+                addedAt,
+                PriceComparisonResponse.from(comparison));
+    }
+
+    /** 가격 비교는 여러 상품을 한 번에 조회하므로 비워 두고, withPriceComparison으로 채운다. */
     public static WishlistItemResponse from(WishlistItem item) {
         Product product = item.getProduct();
         return new WishlistItemResponse(
@@ -31,6 +49,7 @@ public record WishlistItemResponse(
                 item.getCouponPrice(),
                 item.getOptionText(),
                 item.isMustBuy(),
-                item.getAddedAt());
+                item.getAddedAt(),
+                null);
     }
 }

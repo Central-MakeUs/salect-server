@@ -18,18 +18,24 @@ import com.salect.global.error.ErrorCode;
 import com.salect.global.security.RestAccessDeniedHandler;
 import com.salect.global.security.RestAuthEntryPoint;
 import com.salect.global.security.SecurityConfig;
+import com.salect.product.domain.PriceReliability;
 import com.salect.wishlist.domain.ProductCategory;
+import com.salect.wishlist.dto.PriceComparisonResponse;
 import com.salect.wishlist.dto.WishlistAddItemRequest;
 import com.salect.wishlist.dto.WishlistAddRequest;
 import com.salect.wishlist.dto.WishlistAddResponse;
 import com.salect.wishlist.dto.WishlistAddResult;
 import com.salect.wishlist.dto.WishlistAddStatus;
 import com.salect.wishlist.dto.WishlistItemResponse;
+import com.salect.wishlist.dto.WishlistPriceRecordResponse;
+import com.salect.wishlist.dto.WishlistPriceRecordsResponse;
 import com.salect.wishlist.dto.WishlistResponse;
 import com.salect.wishlist.dto.WishlistUpdateRequest;
+import com.salect.wishlist.service.WishlistPriceRecordService;
 import com.salect.wishlist.service.WishlistService;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.Stream;
@@ -71,11 +77,14 @@ class WishlistControllerTest {
                     null,
                     null,
                     true,
-                    CAPTURED_AT);
+                    CAPTURED_AT,
+                    new PriceComparisonResponse(
+                            PriceReliability.OBSERVED, 51_000, LocalDate.parse("2026-12-02"), 4));
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtEncoder jwtEncoder;
     @MockitoBean private WishlistService wishlistService;
+    @MockitoBean private WishlistPriceRecordService priceRecordService;
 
     @Test
     @DisplayName("담기 요청의 모든 값을 넘기고 상태, 이전 판매가, 상품을 준다")
@@ -114,7 +123,11 @@ class WishlistControllerTest {
                                             "category": "TOP", "subCategory": "니트",
                                             "salePrice": 49000, "couponPrice": null,
                                             "optionText": null, "isMustBuy": true,
-                                            "addedAt": "2026-12-20T05:12:00Z"}}]}""",
+                                            "addedAt": "2026-12-20T05:12:00Z",
+                                            "priceComparison": {"reliability": "OBSERVED",
+                                              "lowestPrice": 51000,
+                                              "lowestRecordedOn": "2026-12-02",
+                                              "discountRate": 4}}}]}""",
                                         JsonCompareMode.STRICT));
     }
 
@@ -369,9 +382,66 @@ class WishlistControllerTest {
         then(wishlistService).shouldHaveNoInteractions();
     }
 
+    @Test
+    @DisplayName("가격 기록은 약속한 필드만 주고 날짜는 yyyy-MM-dd다")
+    void getPriceRecords_returnsContract() throws Exception {
+        given(priceRecordService.getPriceRecords(42L, 1L))
+                .willReturn(
+                        new WishlistPriceRecordsResponse(
+                                PriceReliability.SUFFICIENT,
+                                4,
+                                39_000,
+                                LocalDate.parse("2026-11-02"),
+                                "네이비",
+                                66_000,
+                                LocalDate.parse("2026-10-14"),
+                                "블랙",
+                                -54,
+                                true,
+                                List.of(
+                                        new WishlistPriceRecordResponse(
+                                                LocalDate.parse("2026-12-16"),
+                                                60_000,
+                                                "블랙",
+                                                11_000,
+                                                true,
+                                                false,
+                                                false))));
+
+        perform(get(PATH + "/1/price-records"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        content()
+                                .json(
+                                        """
+                                        {"reliability": "SUFFICIENT", "recordCount": 4,
+                                         "lowestPrice": 39000, "lowestRecordedOn": "2026-11-02",
+                                         "lowestColorName": "네이비",
+                                         "highestPrice": 66000, "highestRecordedOn": "2026-10-14",
+                                         "highestColorName": "블랙",
+                                         "discountRate": -54, "isOtherColorIncluded": true,
+                                         "records": [{"recordedOn": "2026-12-16",
+                                           "salePrice": 60000, "colorName": "블랙",
+                                           "changeAmount": 11000, "isAddedDay": true,
+                                           "isLowest": false, "isHighest": false}]}""",
+                                        JsonCompareMode.STRICT));
+    }
+
+    @Test
+    @DisplayName("가격 기록을 볼 상품이 없으면 404(W001)다")
+    void getPriceRecords_notFound_returnsNotFound() throws Exception {
+        given(priceRecordService.getPriceRecords(42L, 1L))
+                .willThrow(new BusinessException(ErrorCode.WISHLIST_ITEM_NOT_FOUND));
+
+        perform(get(PATH + "/1/price-records"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("W001"));
+    }
+
     static Stream<MockHttpServletRequestBuilder> allApis() {
         return Stream.of(
                 get(PATH),
+                get(PATH + "/1/price-records"),
                 post(PATH).contentType(MediaType.APPLICATION_JSON).content("{}"),
                 patch(PATH + "/1").contentType(MediaType.APPLICATION_JSON).content("{}"),
                 delete(PATH).param("ids", "1"));

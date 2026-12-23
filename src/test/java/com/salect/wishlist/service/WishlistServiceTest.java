@@ -6,10 +6,12 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
+import com.salect.product.domain.PriceReliability;
 import com.salect.product.service.ProductService;
 import com.salect.support.MutableClock;
 import com.salect.support.ServiceDbTest;
 import com.salect.wishlist.domain.ProductCategory;
+import com.salect.wishlist.dto.PriceComparisonResponse;
 import com.salect.wishlist.dto.WishlistAddItemRequest;
 import com.salect.wishlist.dto.WishlistAddRequest;
 import com.salect.wishlist.dto.WishlistAddResult;
@@ -20,6 +22,7 @@ import jakarta.persistence.EntityManagerFactory;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -41,6 +44,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class WishlistServiceTest {
 
     private static final Instant CAPTURED_AT = Instant.parse("2026-12-20T05:12:00Z");
+    private static final PriceComparisonResponse INSUFFICIENT =
+            new PriceComparisonResponse(PriceReliability.INSUFFICIENT, null, null, null);
 
     @Autowired private WishlistService wishlistService;
     @Autowired private MutableClock clock;
@@ -52,6 +57,7 @@ class WishlistServiceTest {
 
     @BeforeEach
     void setUp() {
+        clock.set(Instant.parse("2026-12-23T03:00:00Z"));
         userId = createUser();
         otherUserId = createUser();
     }
@@ -82,7 +88,8 @@ class WishlistServiceTest {
                         68_670,
                         null,
                         false,
-                        CAPTURED_AT);
+                        CAPTURED_AT,
+                        INSUFFICIENT);
         assertThat(result)
                 .isEqualTo(new WishlistAddResult(WishlistAddStatus.ADDED, null, expected));
         assertThat(items(userId)).containsExactly(expected);
@@ -170,7 +177,12 @@ class WishlistServiceTest {
                                 47_000,
                                 "네이비",
                                 true,
-                                CAPTURED_AT));
+                                CAPTURED_AT,
+                                new PriceComparisonResponse(
+                                        PriceReliability.OBSERVED,
+                                        52_000,
+                                        LocalDate.parse("2026-12-20"),
+                                        6)));
         assertThat(items(userId)).containsExactly(result.item());
     }
 
@@ -358,6 +370,60 @@ class WishlistServiceTest {
     }
 
     @Test
+    @DisplayName("담은 상품은 색만 다르면 가격 묶음 키가 같고, 브랜드가 다르면 다르고, 브랜드가 없으면 비어 있다")
+    void add_newProducts_fillsPriceGroupKey() {
+        add(
+                userId,
+                item("브랜드", "니트 블랙", 50_000, CAPTURED_AT),
+                item("브랜드", "니트 네이비", 50_000, CAPTURED_AT),
+                item("다른 브랜드", "니트 화이트", 50_000, CAPTURED_AT),
+                item(null, "니트 그린", 50_000, CAPTURED_AT));
+
+        assertThat(priceGroupKey("니트 블랙")).isNotNull().isEqualTo(priceGroupKey("니트 네이비"));
+        assertThat(priceGroupKey("니트 화이트")).isNotNull().isNotEqualTo(priceGroupKey("니트 블랙"));
+        assertThat(priceGroupKey("니트 그린")).isNull();
+    }
+
+    @Test
+    @DisplayName("키가 빈 상품은 다시 담을 때 채워, 바로 기록을 합친다")
+    void add_productWithoutKey_fillsKey() {
+        add(
+                otherUserId,
+                item("브랜드", "니트 블랙", 60_000, CAPTURED_AT),
+                item("브랜드", "니트 화이트", 40_000, CAPTURED_AT));
+        jdbc.update("update products set price_group_key = null where name = '니트 블랙'");
+
+        WishlistAddResult result = add(item("브랜드", "니트 블랙", 60_000, CAPTURED_AT));
+
+        assertThat(priceGroupKey("니트 블랙")).isNotNull().isEqualTo(priceGroupKey("니트 화이트"));
+        assertThat(result.item().priceComparison().lowestPrice()).isEqualTo(40_000);
+    }
+
+    @Test
+    @DisplayName("키가 이미 있으면 지금 규칙과 달라도 그대로 두고, 브랜드가 없는 상품은 빈 채로 둔다")
+    void add_productsNotToFill_keepsRows() {
+        WishlistAddItemRequest[] items = {
+            item("브랜드", "니트 블랙", 60_000, CAPTURED_AT),
+            item("브랜드", "니트 네이비", 50_000, CAPTURED_AT),
+            item(null, "니트 그린", 50_000, CAPTURED_AT),
+            item("브랜드", "니트 화이트", 40_000, CAPTURED_AT)
+        };
+        add(otherUserId, items);
+        jdbc.update("update products set price_group_key = '다른 규칙의 키' where name = '니트 네이비'");
+        // 채울 상품이 함께 있어 update가 나가도 나머지 행은 건드리지 않아야 한다
+        jdbc.update("update products set price_group_key = null where name = '니트 블랙'");
+        String otherRows =
+                "select name, price_group_key, xmin::text from products"
+                        + " where name <> '니트 블랙' order by name";
+        List<Map<String, Object>> before = jdbc.queryForList(otherRows);
+
+        add(userId, items);
+
+        assertThat(jdbc.queryForList(otherRows)).isEqualTo(before);
+        assertThat(priceGroupKey("니트 네이비")).isEqualTo("다른 규칙의 키");
+    }
+
+    @Test
     @DisplayName("상품명으로 찾는 조회가 인덱스를 타도록 유니크 제약은 상품명이 앞이다")
     void products_uniqueIndex_startsWithName() {
         assertThat(
@@ -371,24 +437,33 @@ class WishlistServiceTest {
     }
 
     @Test
-    @DisplayName("200개를 담아도 상품과 가격 기록은 묶어서 저장해, 항목 저장 말고는 SQL이 5번뿐이다")
+    @DisplayName("200개를 담아도 상품·가격 기록 저장과 가격 비교는 묶어서 해, 항목 저장 말고는 SQL이 6번뿐이다")
     void add_200Items_savesProductsAndPricesInBulk() {
         WishlistAddItemRequest[] items =
                 IntStream.range(0, 200)
                         .mapToObj(n -> item("브랜드", "상품 " + n, 1_000, CAPTURED_AT))
                         .toArray(WishlistAddItemRequest[]::new);
-        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
-        statistics.setStatisticsEnabled(true);
-        statistics.clear();
-        try {
-            add(userId, items);
 
-            assertThat(statistics.getPrepareStatementCount()).isLessThanOrEqualTo(200 + 5);
-        } finally {
-            statistics.setStatisticsEnabled(false);
-        }
+        assertThat(countStatements(() -> add(userId, items))).isEqualTo(200 + 6);
+
         assertThat(count("products")).isEqualTo(200);
         assertThat(count("price_records")).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("이미 있는 상품 200개는 키가 있으면 SQL이 늘지 않고, 모두 비었으면 한 번만 는다")
+    void add_200ExistingItems_fillsKeysInBulk() {
+        WishlistAddItemRequest[] items =
+                IntStream.range(0, 200)
+                        .mapToObj(n -> item("브랜드", "상품 " + n, 1_000, CAPTURED_AT))
+                        .toArray(WishlistAddItemRequest[]::new);
+        add(createUser(), items);
+
+        assertThat(countStatements(() -> add(userId, items))).isEqualTo(200 + 6);
+
+        jdbc.update("update products set price_group_key = null");
+        assertThat(countStatements(() -> add(otherUserId, items))).isEqualTo(200 + 7);
+        assertThat(count("products where price_group_key is null")).isZero();
     }
 
     @Test
@@ -482,7 +557,8 @@ class WishlistServiceTest {
                                 45_000,
                                 null,
                                 false,
-                                CAPTURED_AT));
+                                CAPTURED_AT,
+                                INSUFFICIENT));
     }
 
     @Test
@@ -591,6 +667,11 @@ class WishlistServiceTest {
         return wishlistService.getItems(owner).items();
     }
 
+    private String priceGroupKey(String productName) {
+        return jdbc.queryForObject(
+                "select price_group_key from products where name = ?", String.class, productName);
+    }
+
     private static WishlistAddItemRequest item(
             String brand, String name, int salePrice, Instant capturedAt) {
         return item(brand, name, salePrice, null, capturedAt);
@@ -619,6 +700,18 @@ class WishlistServiceTest {
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(expected));
+    }
+
+    private long countStatements(Runnable request) {
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        try {
+            request.run();
+            return statistics.getPrepareStatementCount();
+        } finally {
+            statistics.setStatisticsEnabled(false);
+        }
     }
 
     private Integer count(String table) {

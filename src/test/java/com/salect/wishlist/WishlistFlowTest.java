@@ -2,16 +2,22 @@ package com.salect.wishlist;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsStringIgnoringCase;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
 import com.salect.TestcontainersConfiguration;
 import com.salect.auth.service.AccessTokenIssuer;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +41,8 @@ class WishlistFlowTest {
 
     private static final String PATH = "/api/v1/wishlist-items";
     private static final String DOCS = "$.paths['/api/v1/wishlist-items']";
+    private static final String DOCS_PRICE_RECORDS =
+            "$.paths['/api/v1/wishlist-items/{itemId}/price-records']";
     private static final String DOCS_ITEM = "$.paths['/api/v1/wishlist-items/{itemId}']";
     private static final String EXAMPLES = ".content['application/problem+json'].examples";
     private static final String SCHEMAS = "$.components.schemas.";
@@ -85,7 +93,39 @@ class WishlistFlowTest {
     }
 
     @Test
-    @DisplayName("Swagger 문서에 네 API와 에러 예시가 있다")
+    @DisplayName("다른 회원이 어제 담은 다른 색의 가격과 비교하고, 그 회원의 상품명은 내려주지 않는다")
+    void priceRecords_wholeFlow() throws Exception {
+        String token = signedUpUserToken();
+        String otherToken = signedUpUserToken();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        add(otherToken, "Hoodie Navy", 62_500, now.minus(Duration.ofDays(1)).toString());
+
+        ResultActions added = add(token, "hoodie Black", 60_000, now.toString());
+
+        added.andExpect(jsonPath("$.results[0].item.priceComparison.reliability").value("OBSERVED"))
+                .andExpect(jsonPath("$.results[0].item.priceComparison.discountRate").value(4));
+        int itemId =
+                JsonPath.read(
+                        added.andReturn().getResponse().getContentAsString(),
+                        "$.results[0].item.id");
+        String priceRecords = PATH + "/" + itemId + "/price-records";
+        perform(token, get(priceRecords))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lowestPrice").value(62_500))
+                .andExpect(jsonPath("$.discountRate").value(4))
+                .andExpect(jsonPath("$.records.length()").value(2))
+                .andExpect(jsonPath("$.records[1].colorName").value("Navy"))
+                .andExpect(content().string(not(containsStringIgnoringCase("hoodie"))));
+        perform(otherToken, get(priceRecords))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("W001"));
+        perform(token, get(PATH + "/abc/price-records"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"));
+    }
+
+    @Test
+    @DisplayName("Swagger 문서에 다섯 API와 에러 예시가 있다")
     void wishlist_apis_areDocumented() throws Exception {
         docs().andExpect(jsonPath(DOCS + ".get.summary").isNotEmpty())
                 .andExpect(jsonPath(DOCS + ".get.responses['401']" + EXAMPLES + ".A001").exists())
@@ -99,6 +139,13 @@ class WishlistFlowTest {
                 .andExpect(jsonPath(DOCS + ".delete.responses['204']").exists())
                 .andExpect(
                         jsonPath(DOCS + ".delete.responses['400']" + EXAMPLES + ".C001").exists())
+                .andExpect(jsonPath(DOCS_PRICE_RECORDS + ".get.summary").isNotEmpty())
+                .andExpect(
+                        jsonPath(DOCS_PRICE_RECORDS + ".get.responses['400']" + EXAMPLES + ".C001")
+                                .exists())
+                .andExpect(
+                        jsonPath(DOCS_PRICE_RECORDS + ".get.responses['404']" + EXAMPLES + ".W001")
+                                .exists())
                 .andExpect(jsonPath(DOCS_ITEM + ".patch.summary").isNotEmpty())
                 .andExpect(
                         jsonPath(DOCS_ITEM + ".patch.responses['400']" + EXAMPLES + ".C001")
@@ -124,7 +171,31 @@ class WishlistFlowTest {
                                                 "couponPrice",
                                                 "optionText",
                                                 "isMustBuy",
-                                                "addedAt")))
+                                                "addedAt",
+                                                "priceComparison")))
+                .andExpect(
+                        jsonPath(SCHEMAS + "PriceComparisonResponse.properties.keys()")
+                                .value(
+                                        containsInAnyOrder(
+                                                "reliability",
+                                                "lowestPrice",
+                                                "lowestRecordedOn",
+                                                "discountRate")))
+                .andExpect(
+                        jsonPath(SCHEMAS + "WishlistPriceRecordsResponse.properties.keys()")
+                                .value(
+                                        containsInAnyOrder(
+                                                "reliability",
+                                                "recordCount",
+                                                "lowestPrice",
+                                                "lowestRecordedOn",
+                                                "lowestColorName",
+                                                "highestPrice",
+                                                "highestRecordedOn",
+                                                "highestColorName",
+                                                "discountRate",
+                                                "isOtherColorIncluded",
+                                                "records")))
                 .andExpect(
                         jsonPath(SCHEMAS + "WishlistAddItemRequest.properties.keys()")
                                 .value(
@@ -153,14 +224,19 @@ class WishlistFlowTest {
     }
 
     private ResultActions add(String token, int salePrice, String capturedAt) throws Exception {
+        return add(token, "Hoodie", salePrice, capturedAt);
+    }
+
+    private ResultActions add(String token, String name, int salePrice, String capturedAt)
+            throws Exception {
         return perform(
                 token,
                 json(
                         post(PATH),
                         """
-                        {"items": [{"brand": "브랜드", "name": "Hoodie", "salePrice": %d,
+                        {"items": [{"brand": "브랜드", "name": "%s", "salePrice": %d,
                           "capturedAt": "%s"}]}"""
-                                .formatted(salePrice, capturedAt)));
+                                .formatted(name, salePrice, capturedAt)));
     }
 
     private static MockHttpServletRequestBuilder json(

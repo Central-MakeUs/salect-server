@@ -1,5 +1,6 @@
 package com.salect.product.service;
 
+import com.salect.product.domain.PriceGroupKey;
 import com.salect.product.domain.Product;
 import com.salect.product.repository.ProductRepository;
 import java.time.Clock;
@@ -36,6 +37,7 @@ public class ProductService {
         productRepository.insertAllIfAbsent(
                 ordered.stream().map(ProductCandidate::brand).toArray(String[]::new),
                 names,
+                ordered.stream().map(ProductService::priceGroupKeyOf).toArray(String[]::new),
                 clock.instant());
 
         Map<ProductCandidate, Product> products =
@@ -46,6 +48,29 @@ public class ProductService {
                                                 new ProductCandidate(
                                                         product.getBrand(), product.getName()),
                                         Function.identity()));
+        fillPriceGroupKeys(ordered, products);
         return candidates.stream().map(products::get).toList();
+    }
+
+    // 배포로 버전이 바뀌는 동안 이전 버전 서버가 넣은 상품은 키가 비어 있다. 이미 있는 키는 지금 규칙과 달라도 두어,
+    // 다음에 규칙을 바꿔 배포할 때 이 버전이 새 규칙의 키를 되돌리지 않게 한다
+    private void fillPriceGroupKeys(
+            List<ProductCandidate> ordered, Map<ProductCandidate, Product> products) {
+        List<ProductCandidate> empty =
+                ordered.stream()
+                        .filter(candidate -> products.get(candidate).getPriceGroupKey() == null)
+                        .filter(candidate -> priceGroupKeyOf(candidate) != null)
+                        .toList();
+        if (!empty.isEmpty()) {
+            productRepository.fillPriceGroupKeys(
+                    empty.stream()
+                            .map(candidate -> products.get(candidate).getId())
+                            .toArray(Long[]::new),
+                    empty.stream().map(ProductService::priceGroupKeyOf).toArray(String[]::new));
+        }
+    }
+
+    private static String priceGroupKeyOf(ProductCandidate candidate) {
+        return PriceGroupKey.of(candidate.brand(), candidate.name());
     }
 }
