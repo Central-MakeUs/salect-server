@@ -24,10 +24,10 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | Cloud SQL DB / 사용자 | `salect` | `salect_dev` | 인스턴스 `salect-db` (PostgreSQL 17, db-f1-micro, 매일 03:00 백업, 삭제 보호) |
 | Secret Manager | `salect-db-password` | `salect-dev-db-password` | Cloud Run 환경변수 `DB_PASSWORD`로 주입 |
 | Secret Manager | `salect-jwt-secret` | `salect-dev-jwt-secret` | Cloud Run 환경변수 `JWT_SECRET`으로 주입. 환경마다 값이 다르다 |
-| Secret Manager | `salect-kakao-admin-key` (미생성) | `salect-dev-kakao-admin-key` (미생성) | Cloud Run 환경변수 `KAKAO_ADMIN_KEY`로 주입할 예정. 카카오 앱을 만든 뒤 등록한다 |
+| Secret Manager | `salect-kakao-admin-key` (미생성) | `salect-dev-kakao-admin-key` | Cloud Run 환경변수 `KAKAO_ADMIN_KEY`로 주입 |
 | Secret Manager | `salect-apple-private-key` (미생성) | `salect-dev-apple-private-key` (미생성) | Cloud Run 환경변수 `APPLE_PRIVATE_KEY`로 주입할 예정. Apple Developer에서 키를 만든 뒤 등록한다 |
-| Secret Manager | `salect-job-token` (미생성) | `salect-dev-job-token` (미생성) | Cloud Run 환경변수 `JOB_TOKEN`으로 주입할 예정. [예약 정리 작업](#예약-정리-작업)에 쓴다 |
-| Cloud Scheduler | `salect-cleanup` (미생성) | `salect-dev-cleanup` (미생성) | 매일 10:00(KST)에 정리 작업을 부른다 |
+| Secret Manager | `salect-job-token` (미생성) | `salect-dev-job-token` | Cloud Run 환경변수 `JOB_TOKEN`으로 주입. [예약 정리 작업](#예약-정리-작업)에 쓴다 |
+| Cloud Scheduler | `salect-cleanup` (미생성) | `salect-dev-cleanup` | 매일 10:00(KST)에 정리 작업을 부른다 |
 | 실행 계정 | `salect-run` | `salect-run-dev` | Cloud SQL 접속 + 자기 환경 Secret만 읽기 |
 | 배포 계정 | `salect-deployer` | `salect-deployer-dev` | 개발 계정은 `salect-server-dev`에만 배포 가능 |
 | Artifact Registry | `salect` (공용) | | 이미지 `salect-server:<커밋 7자리>` |
@@ -59,14 +59,14 @@ gcloud run services update salect-server --region $R --project $P \
   --update-secrets JWT_SECRET=salect-jwt-secret:latest --no-traffic
 ```
 
-카카오 앱 키를 받으면 서비스마다 넣는다. 개발 서버는 서비스 이름만 `salect-server-dev`로 바꾼다.
+카카오 앱 키는 서비스마다 넣는다. iOS와 Android가 같은 키를 쓴다. 개발 서버에는 등록했다 (2026-12-23). 개발 서버는 서비스 이름만 `salect-server-dev`로 바꾼다.
 
 ```bash
 gcloud run services update salect-server --region asia-northeast3 --project salect-518504 \
   --update-env-vars KAKAO_NATIVE_APP_KEY=<네이티브 앱 키>
 ```
 
-카카오 어드민 키는 비밀값이라 Secret Manager에 넣는다. **Secret은 개발·운영 모두 아직 만들지 않았다.** 카카오 앱을 만들면 아래 명령으로 등록한다(개발 서버 기준).
+카카오 어드민 키는 비밀값이라 Secret Manager에 넣는다. 개발 서버에는 아래 명령으로 등록했고 (2026-12-23), **운영 Secret은 아직 만들지 않았다.**
 운영은 Secret `salect-kakao-admin-key`, 실행 계정 `salect-run`, 서비스 `salect-server`로 바꾼다.
 `read` 줄에서 키를 붙여 넣고 Enter를 누른다. 명령 기록에 키가 남지 않는다.
 
@@ -100,6 +100,25 @@ gcloud run services update salect-server-dev --region ${R} --project ${P} \
 gh workflow run deploy.yml -R Central-MakeUs/salect-server --ref develop   # 운영은 --ref main
 ```
 
+이미지는 그대로 두고 설정만 적용하려면 재배포 대신 트래픽을 직접 넘겨도 된다(개발 서버 기준). 먼저 새 버전에 전용 URL을 붙여 확인한다.
+
+```bash
+P=salect-518504; R=asia-northeast3; SVC=salect-server-dev
+REV=$(gcloud run services describe ${SVC} --region ${R} --project ${P} --format="value(status.latestCreatedRevisionName)")
+gcloud run services update-traffic ${SVC} --region ${R} --project ${P} --set-tags check=${REV}
+URL=$(gcloud run services describe ${SVC} --region ${R} --project ${P} --format=json \
+  | jq -r '.status.traffic[] | select(.tag == "check") | .url')
+curl -s "${URL}/actuator/health"   # status가 UP이어야 한다
+curl -s "${URL}/api/v1/smoke"      # code가 A001이어야 한다
+```
+
+둘 다 맞으면 트래픽을 넘기고 태그를 지운다. 하나라도 다르면 첫 줄은 건너뛰고 태그만 지운다. 트래픽은 기존 버전에 그대로 있다.
+
+```bash
+gcloud run services update-traffic ${SVC} --region ${R} --project ${P} --to-revisions ${REV}=100
+gcloud run services update-traffic ${SVC} --region ${R} --project ${P} --remove-tags check
+```
+
 ## 배포
 
 **자동**: `develop`에 push하면 개발 서버, `develop` → `main` 머지하면 운영 서버에 `deploy.yml`이 배포한다. 문서(`docs/`, `*.md`)만 바뀌면 배포하지 않는다.
@@ -124,7 +143,7 @@ DB 스키마를 바꾼 배포(Flyway)를 롤백할 때는 이전 버전 코드�
 Cloud Scheduler가 매일 10:00(KST)에 `POST /internal/jobs/cleanup`을 부른다. 실패한 카카오 연결 끊기를 다시 시도하고, 만료된 가입 대기표와 Refresh Token을 지운다.
 카카오 연결을 끊지 못한 채 30일이 지난 재시도 대상도 지운다. **DB가 꺼져 있으면 그날은 실패하고** 다음 날 다시 돈다.
 
-**개발·운영 모두 아직 만들지 않았다.** 이 코드를 배포한 뒤 환경마다 한 번씩 아래 순서로 만든다(개발 서버 기준). 운영에서 바꿀 이름은 다음과 같다.
+개발에는 만들었고 (2026-12-23), **운영에는 아직 만들지 않았다.** 이 코드를 배포한 뒤 환경마다 한 번씩 아래 순서로 만든다(개발 서버 기준). 운영에서 바꿀 이름은 다음과 같다.
 
 | | 개발 | 운영 |
 |---|---|---|
