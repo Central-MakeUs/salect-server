@@ -66,6 +66,8 @@ salect:
       private-key: ${APPLE_PRIVATE_KEY:}      # .p8 파일 내용 그대로. 형식이 틀리면 서버가 뜨지 않는다
       token-uri: https://appleid.apple.com/auth/token
       revoke-uri: https://appleid.apple.com/auth/revoke
+  job:
+    token: ${JOB_TOKEN:}    # 내부 작업 API(/internal/**) 토큰. 비어 있으면 모든 요청을 거부한다
   terms:                    # 현재 약관. 내용이 바뀌면 version을 올린다
     items:
       - type: SERVICE
