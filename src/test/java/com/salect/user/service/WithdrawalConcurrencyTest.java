@@ -16,6 +16,7 @@ import com.salect.auth.service.TokenService;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
 import com.salect.global.security.JwtConfig;
+import com.salect.global.security.SocialAuthorizationRevoker;
 import com.salect.global.security.SocialIdTokenVerifier;
 import com.salect.global.security.SocialUnlinker;
 import com.salect.support.Concurrently;
@@ -59,6 +60,7 @@ class WithdrawalConcurrencyTest {
     @Autowired private TransactionTemplate transactionTemplate;
     @MockitoBean private SocialIdTokenVerifier idTokenVerifier;
     @MockitoBean private SocialUnlinker unlinker;
+    @MockitoBean private SocialAuthorizationRevoker revoker;
 
     private Long userId;
 
@@ -132,7 +134,7 @@ class WithdrawalConcurrencyTest {
                 runDuringDeletion(
                         progress,
                         () -> {
-                            withdrawalService.withdraw(userId);
+                            withdrawalService.withdraw(userId, null);
                             return "done";
                         });
 
@@ -272,7 +274,7 @@ class WithdrawalConcurrencyTest {
     }
 
     private Object withdraw() {
-        withdrawalService.withdraw(userId);
+        withdrawalService.withdraw(userId, null);
         return "done";
     }
 

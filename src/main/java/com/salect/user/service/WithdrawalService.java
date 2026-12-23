@@ -18,8 +18,10 @@ public class WithdrawalService {
     private final CredentialService credentialService;
     private final UserDeletionService userDeletionService;
 
-    public void withdraw(Long userId) {
-        List<SocialIdentity> unlinkFailures = credentialService.unlinkSocialAccounts(userId);
+    /** appleAuthorizationCode는 애플 회원의 연결을 끊는 데만 쓰고, 없을 수 있다(null). */
+    public void withdraw(Long userId, String appleAuthorizationCode) {
+        List<SocialIdentity> unlinkFailures =
+                credentialService.unlinkSocialAccounts(userId, appleAuthorizationCode);
         userDeletionService.delete(userId, unlinkFailures);
     }
 }

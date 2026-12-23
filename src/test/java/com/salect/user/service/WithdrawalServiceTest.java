@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.never;
 
 import com.salect.auth.domain.SocialProvider;
@@ -20,6 +21,7 @@ import com.salect.auth.service.TokenService;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
 import com.salect.global.security.JwtConfig;
+import com.salect.global.security.SocialAuthorizationRevoker;
 import com.salect.global.security.SocialIdTokenVerifier;
 import com.salect.global.security.SocialUnlinker;
 import com.salect.support.ServiceDbTest;
@@ -28,6 +30,7 @@ import com.salect.terms.dto.TermsAgreementRequest;
 import com.salect.terms.service.TermsService;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,14 +41,16 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** 탈퇴로 무엇이 지워지고 남는지를 실제 PostgreSQL에서 확인한다. 카카오 호출만 대신한다. */
+/** 탈퇴로 무엇이 지워지고 남는지를 실제 PostgreSQL에서 확인한다. 카카오·애플 호출만 대신한다. */
 @ServiceDbTest
 @Import({WithdrawalServiceTest.Services.class, JwtConfig.class})
 class WithdrawalServiceTest {
 
     private static final String KAKAO_USER_ID = "1001";
     private static final String OTHER_KAKAO_USER_ID = "2002";
+    private static final String APPLE_USER_ID = "001234.abcdef.0123";
     private static final List<String> USER_TABLES =
             List.of("users", "social_accounts", "terms_agreements", "refresh_tokens");
 
@@ -57,6 +62,7 @@ class WithdrawalServiceTest {
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private SocialIdTokenVerifier idTokenVerifier;
     @MockitoBean private SocialUnlinker unlinker;
+    @MockitoBean private SocialAuthorizationRevoker revoker;
 
     @BeforeEach
     void setUp() {
@@ -75,7 +81,7 @@ class WithdrawalServiceTest {
         assertThat(unusedTicket).isNotNull();
         assertThat(count("signup_tickets")).isEqualTo(1);
 
-        withdrawalService.withdraw(userId);
+        withdrawalService.withdraw(userId, null);
 
         assertThat(USER_TABLES).allSatisfy(table -> assertThat(count(table)).as(table).isZero());
         assertThat(count("signup_tickets")).isZero();
@@ -90,7 +96,7 @@ class WithdrawalServiceTest {
         signUp(OTHER_KAKAO_USER_ID);
         Long userId = signUp(KAKAO_USER_ID);
 
-        withdrawalService.withdraw(userId);
+        withdrawalService.withdraw(userId, null);
 
         assertThat(count("users")).isEqualTo(1);
         assertThat(jdbc.queryForList("select provider_user_id from social_accounts", String.class))
@@ -106,7 +112,7 @@ class WithdrawalServiceTest {
         Long userId = signUp(KAKAO_USER_ID);
         given(unlinker.unlink(KAKAO_USER_ID)).willReturn(false);
 
-        withdrawalService.withdraw(userId);
+        withdrawalService.withdraw(userId, null);
 
         assertThat(count("users")).isZero();
         assertThat(jdbc.queryForList("select provider, provider_user_id from social_unlink_tasks"))
@@ -116,7 +122,7 @@ class WithdrawalServiceTest {
     @Test
     @DisplayName("이미 탈퇴한 회원이면 카카오를 부르지 않고 조용히 끝난다")
     void withdraw_alreadyWithdrawn_doesNothing() {
-        withdrawalService.withdraw(999L);
+        withdrawalService.withdraw(999L, null);
 
         then(unlinker).should(never()).unlink(any());
         assertThat(count("social_unlink_tasks")).isZero();
@@ -133,7 +139,7 @@ class WithdrawalServiceTest {
         try {
             jdbc.update("insert into delete_blocker values (?)", userId);
 
-            assertThatThrownBy(() -> withdrawalService.withdraw(userId))
+            assertThatThrownBy(() -> withdrawalService.withdraw(userId, null))
                     .isInstanceOf(DataIntegrityViolationException.class);
 
             assertThat(count("users")).isEqualTo(1);
@@ -146,7 +152,7 @@ class WithdrawalServiceTest {
             jdbc.execute("drop table delete_blocker");
         }
 
-        withdrawalService.withdraw(userId);
+        withdrawalService.withdraw(userId, null);
 
         assertThat(count("users")).isZero();
         assertThat(count("social_unlink_tasks")).isEqualTo(1);
@@ -158,7 +164,7 @@ class WithdrawalServiceTest {
         Long userId = signUp(KAKAO_USER_ID);
         String refreshToken = login(KAKAO_USER_ID).tokens().refreshToken();
 
-        withdrawalService.withdraw(userId);
+        withdrawalService.withdraw(userId, null);
 
         assertThatThrownBy(() -> tokenService.refresh(refreshToken))
                 .isInstanceOfSatisfying(
@@ -175,8 +181,8 @@ class WithdrawalServiceTest {
         Long firstUserId = signUp(KAKAO_USER_ID);
         Long otherUserId = signUp(OTHER_KAKAO_USER_ID);
         given(unlinker.unlink(anyString())).willReturn(false);
-        withdrawalService.withdraw(firstUserId);
-        withdrawalService.withdraw(otherUserId);
+        withdrawalService.withdraw(firstUserId, null);
+        withdrawalService.withdraw(otherUserId, null);
         assertThat(count("social_unlink_tasks")).isEqualTo(2);
 
         Long secondUserId = signUp(KAKAO_USER_ID);
@@ -188,16 +194,57 @@ class WithdrawalServiceTest {
                 .containsExactly(OTHER_KAKAO_USER_ID);
     }
 
+    @Test
+    @DisplayName("애플 회원이 탈퇴하면 트랜잭션 밖에서 인가 코드로 연결을 끊고, 데이터를 모두 지우며 재시도 대상은 없다")
+    void withdraw_appleUser_revokesAndDeletesEverything() {
+        Long userId = signUp(SocialProvider.APPLE, APPLE_USER_ID);
+        AtomicBoolean inTransaction = new AtomicBoolean(true);
+        willAnswer(
+                        invocation -> {
+                            inTransaction.set(
+                                    TransactionSynchronizationManager.isActualTransactionActive());
+                            return null;
+                        })
+                .given(revoker)
+                .revoke(APPLE_USER_ID, "code");
+
+        withdrawalService.withdraw(userId, "code");
+
+        then(revoker).should().revoke(APPLE_USER_ID, "code");
+        then(unlinker).should(never()).unlink(any());
+        assertThat(inTransaction).isFalse();
+        assertThat(USER_TABLES).allSatisfy(table -> assertThat(count(table)).as(table).isZero());
+        assertThat(count("social_unlink_tasks")).isZero();
+    }
+
+    @Test
+    @DisplayName("카카오 회원이 인가 코드를 보내도 무시하고 카카오 연결만 끊는다")
+    void withdraw_kakaoUserWithCode_ignoresCode() {
+        Long userId = signUp(KAKAO_USER_ID);
+
+        withdrawalService.withdraw(userId, "code");
+
+        then(unlinker).should().unlink(KAKAO_USER_ID);
+        then(revoker).should(never()).revoke(any(), any());
+    }
+
     private SocialLoginResponse login(String kakaoUserId) {
-        return socialLoginService.login(
-                new SocialLoginRequest(SocialProvider.KAKAO, kakaoUserId, "nonce"));
+        return login(SocialProvider.KAKAO, kakaoUserId);
+    }
+
+    private SocialLoginResponse login(SocialProvider provider, String providerUserId) {
+        return socialLoginService.login(new SocialLoginRequest(provider, providerUserId, "nonce"));
     }
 
     private Long signUp(String kakaoUserId) {
+        return signUp(SocialProvider.KAKAO, kakaoUserId);
+    }
+
+    private Long signUp(SocialProvider provider, String providerUserId) {
         TokenResponse tokens =
                 signupService.signup(
                         new SignupRequest(
-                                login(kakaoUserId).signupToken(),
+                                login(provider, providerUserId).signupToken(),
                                 List.of(
                                         new TermsAgreementRequest(TermsType.SERVICE, "1"),
                                         new TermsAgreementRequest(TermsType.PRIVACY, "1"))));
