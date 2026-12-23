@@ -133,13 +133,15 @@ public class WishlistService {
     private List<Capture> toCaptures(List<WishlistAddItemRequest> requests) {
         Instant now = clock.instant();
         List<Product> products =
-                productService.findOrCreate(
-                        requests.stream()
-                                .map(
-                                        request ->
-                                                new ProductCandidate(
-                                                        request.brand(), request.name()))
-                                .toList());
+                productService
+                        .findOrCreate(
+                                requests.stream()
+                                        .map(
+                                                request ->
+                                                        new ProductCandidate(
+                                                                request.brand(), request.name()))
+                                        .toList())
+                        .products();
         return IntStream.range(0, requests.size())
                 .mapToObj(i -> Capture.of(products.get(i), requests.get(i), now))
                 .toList();

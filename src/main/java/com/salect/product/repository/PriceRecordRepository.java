@@ -37,6 +37,58 @@ public interface PriceRecordRepository extends JpaRepository<PriceRecord, UUID> 
             LocalDate[] capturedOns,
             String source);
 
+    /** 운영진 가격을 쓰는 다른 트랜잭션이 끝날 때까지 기다린다. 잠금은 이 트랜잭션이 끝나면 풀린다. */
+    @Query(
+            nativeQuery = true,
+            value =
+                    """
+                    select 1
+                    from pg_advisory_xact_lock(hashtextextended('price_records.ADMIN', 0))
+                    """)
+    int lockAdminPrices();
+
+    /**
+     * 배열의 같은 자리 값들이 가격 하나다. 상품·날짜마다 하나인 운영진 가격을 넣고, 이미 있으면 값이 다를 때만 바꾼다. {@link
+     * #lockAdminPrices()}를 먼저 불러야 한다.
+     */
+    @Query(
+            nativeQuery = true,
+            value =
+                    """
+                    with price as materialized (
+                        select gen_random_uuid() as id, t.*
+                        from unnest(
+                                cast(:productIds as bigint[]),
+                                cast(:salePrices as integer[]),
+                                cast(:couponPrices as integer[]),
+                                cast(:capturedOns as date[]))
+                            as t (product_id, sale_price, coupon_price, captured_on)
+                    ),
+                    written as (
+                        insert into price_records as r
+                            (id, product_id, sale_price, coupon_price, source, captured_on)
+                        select id, product_id, sale_price, coupon_price, 'ADMIN', captured_on
+                        from price
+                        on conflict (product_id, captured_on) where source = 'ADMIN'
+                        do update set
+                            sale_price = excluded.sale_price,
+                            coupon_price = excluded.coupon_price
+                        where (r.sale_price, r.coupon_price)
+                            is distinct from (excluded.sale_price, excluded.coupon_price)
+                        returning r.id
+                    )
+                    select
+                        count(price.id) as added_count,
+                        count(*) - count(price.id) as replaced_count
+                    from written
+                    left join price on price.id = written.id
+                    """)
+    AdminPriceUpsertCount upsertAdminPrices(
+            Long[] productIds,
+            Integer[] salePrices,
+            Integer[] couponPrices,
+            LocalDate[] capturedOns);
+
     /** 배열의 같은 자리 값들이 상품과 지금 가격 하나다. 배열 순서대로 하나씩 돌려준다. 묶인 상품의 기록 중 날짜와 판매가가 같은 것은 한 건으로 센다. */
     @Query(
             nativeQuery = true,

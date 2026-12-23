@@ -1,4 +1,4 @@
-package com.salect.wishlist.dto;
+package com.salect.global.common.validation;
 
 import jakarta.validation.Constraint;
 import jakarta.validation.Payload;
@@ -15,7 +15,7 @@ import java.lang.annotation.Target;
 @Constraint(validatedBy = {})
 @Pattern(regexp = "[^\\x00\\p{Cs}]*")
 @ReportAsSingleViolation
-@interface StorableText {
+public @interface StorableText {
 
     String message() default "사용할 수 없는 문자가 있습니다";
 

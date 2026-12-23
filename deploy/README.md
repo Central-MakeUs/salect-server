@@ -27,6 +27,7 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | Secret Manager | `salect-kakao-admin-key` (미생성) | `salect-dev-kakao-admin-key` | Cloud Run 환경변수 `KAKAO_ADMIN_KEY`로 주입 |
 | Secret Manager | `salect-apple-private-key` (미생성) | `salect-dev-apple-private-key` (미생성) | Cloud Run 환경변수 `APPLE_PRIVATE_KEY`로 주입할 예정. Apple Developer에서 키를 만든 뒤 등록한다 |
 | Secret Manager | `salect-job-token` (미생성) | `salect-dev-job-token` | Cloud Run 환경변수 `JOB_TOKEN`으로 주입. [예약 정리 작업](#예약-정리-작업)에 쓴다 |
+| Secret Manager | `salect-admin-token` (미생성) | `salect-dev-admin-token` (미생성) | Cloud Run 환경변수 `ADMIN_TOKEN`으로 주입할 예정. [운영진 가격 등록](#운영진-가격-등록)에 쓴다 |
 | Cloud Scheduler | `salect-cleanup` (미생성) | `salect-dev-cleanup` | 매일 10:00(KST)에 정리 작업을 부른다 |
 | 실행 계정 | `salect-run` | `salect-run-dev` | Cloud SQL 접속 + 자기 환경 Secret만 읽기 |
 | 배포 계정 | `salect-deployer` | `salect-deployer-dev` | 개발 계정은 `salect-server-dev`에만 배포 가능 |
@@ -46,6 +47,7 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID` | Cloud Run 일반 환경변수 | 서버는 뜨고 탈퇴도 되지만, 애플 연결을 끊지 않는다(재시도 대상으로도 남기지 않는다) |
 | `APPLE_PRIVATE_KEY` | Secret Manager (`.p8` 파일 내용 그대로) | 위와 같다. 값이 있는데 형식이 틀리면 서버가 뜨지 않아 배포가 실패한다 |
 | `JOB_TOKEN` | Secret Manager | 서버는 뜨지만 예약 정리 작업을 모두 거부한다(A001) |
+| `ADMIN_TOKEN` | Secret Manager | 서버는 뜨지만 운영진 가격 등록을 모두 거부한다(A001) |
 
 `deploy.yml`은 이미지만 바꾸고 환경변수·Secret은 기존 서비스 설정을 이어받으므로 한 번만 연결하면 된다.
 `JWT_SECRET`은 개발·운영 모두 연결했다 (2026-12-22). 운영에는 아래 명령을 썼다.
@@ -191,6 +193,59 @@ Cloud Scheduler가 매일 10:00(KST)에 `POST /internal/jobs/cleanup`을 부른�
 
 - 비용: Scheduler 작업은 결제 계정당 3개까지 무료이고 이후 하나에 월 $0.10이다(2026-12-23 기준). 개발·운영 2개라 무료다.
 - Scheduler 작업 설정을 볼 수 있는 프로젝트 권한자는 토큰도 볼 수 있다. 유출돼도 할 수 있는 일은 정리 작업 실행뿐이다.
+
+## 운영진 가격 등록
+
+운영진이 관측한 상품 가격을 CSV로 등록한다. `deploy/import-prices.py`가 파일을 검사해 `PUT /internal/admin/price-records`로 보낸다. Python 3.9 이상이면 되고 따로 설치할 것은 없다.
+
+### 토큰 만들기 (환경마다 한 번)
+
+**개발·운영 모두 아직 만들지 않았다.** `JOB_TOKEN`은 Scheduler 설정을 보는 사람에게도 보이므로 함께 쓰지 않고 따로 만든다. 이 코드를 배포한 뒤 아래 순서로 만든다(개발 서버 기준). 운영은 Secret `salect-admin-token`, 실행 계정 `salect-run`, 서비스 `salect-server`, 브랜치 `main`으로 바꾼다. 토큰은 화면에 나오지 않는다.
+
+```bash
+P=salect-518504; R=asia-northeast3
+openssl rand -hex 32 | tr -d '\n' | gcloud secrets create salect-dev-admin-token --data-file=- --project ${P}
+gcloud secrets add-iam-policy-binding salect-dev-admin-token --project ${P} \
+  --member=serviceAccount:salect-run-dev@${P}.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+gcloud run services update salect-server-dev --region ${R} --project ${P} \
+  --update-secrets ADMIN_TOKEN=salect-dev-admin-token:latest
+```
+
+다시 배포해야 토큰이 적용된다. 트래픽이 기존 버전에 고정돼 있다.
+
+```bash
+gh workflow run deploy.yml -R Central-MakeUs/salect-server --ref develop
+```
+
+### 등록하기
+
+1. 검사만 한다. 서버에 아무것도 보내지 않고 토큰도 필요 없다. 틀린 곳이 있으면 줄 번호와 이유가 모두 나온다. 통과하면 상품 수와 쿠폰 적용가 건수가 나오니 파일과 맞는지 본다.
+   ```bash
+   python3 deploy/import-prices.py <CSV 파일>
+   ```
+2. 통과하면 `--url`과 `--apply`를 붙여 보낸다. 토큰은 이 명령에만 환경변수로 넣는다. 화면과 명령 기록에 남지 않는다.
+   ```bash
+   P=salect-518504
+   ADMIN_TOKEN="$(gcloud secrets versions access latest --secret=salect-dev-admin-token --project ${P})" \
+     python3 deploy/import-prices.py <CSV 파일> --apply \
+     --url https://salect-server-dev-226054046865.asia-northeast3.run.app
+   ```
+
+- 종료 코드는 성공 0, 실패 1, 명령을 잘못 썼으면 2다. 하나라도 틀리면 아무것도 등록하지 않는다.
+- 다시 보내도 늘지 않는다. **가격을 잘못 넣었으면 고친 파일을 다시 보낸다.** 같은 상품·날짜의 운영진 가격만 새 값으로 바뀌고, 회원이 담은 기록은 그대로다. 응답을 받지 못했을 때도 같은 파일을 다시 보내면 된다.
+- 브랜드나 상품명을 고쳐서 보내면 다른 상품으로 등록되고 옛 상품과 기록은 남는다. 지우는 기능은 없으니 보내기 전에 이름을 확인한다.
+- 한 번에 500개까지다. 넘으면 나눠 보내지 않고 실패하므로 파일을 나눈다.
+- CSV 파일은 저장소에 넣지 않는다(`.gitignore`에 `*.csv`가 있다).
+
+CSV는 UTF-8이고 첫 줄이 열 이름이다. 아래 열만 쓰고 나머지는 무시한다. 순서는 상관없다.
+
+| 열 | 값 |
+|---|---|
+| `브랜드` | 필수, 100자까지 |
+| `상품명` | 필수, 200자까지 |
+| `관측 일시` | 필수. 한국 시간 `2026-01-31 20:00` 형식이고 날짜만 쓴다. 2020-01-01부터 오늘까지 |
+| `판매가` | 필수. 쉼표와 단위 없는 숫자, 1원부터 1억 원까지 |
+| `쿠폰 적용가` | 열이 없거나 비어 있어도 된다. 판매가보다 클 수 없다. 이미 등록한 상품·날짜를 이 값 없이 다시 보내면 등록된 쿠폰 적용가가 지워진다 |
 
 ## DB 켜기 · 끄기
 

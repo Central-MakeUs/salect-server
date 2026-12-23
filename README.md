@@ -52,8 +52,9 @@ git 훅(`.githooks/`)은 클론 후 첫 빌드 때 자동으로 켜진다. 수�
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID` | 애플 팀 ID와 Sign in with Apple 키 ID. 회원이 탈퇴할 때 애플 연결을 끊는다 | 탈퇴는 되지만 애플 연결을 끊지 않음 |
 | `APPLE_PRIVATE_KEY` | 위 키의 `.p8` 파일 내용 그대로(비밀값, 줄바꿈 포함) | 위와 같음. 값이 있는데 형식이 틀리면 서버가 뜨지 않음 |
 | `JOB_TOKEN` | 예약 정리 작업(`POST /internal/jobs/cleanup`)을 부를 때 `X-Job-Token` 헤더로 보내는 토큰(비밀값). dev·prod를 따로 쓴다 | 서버는 뜨지만 이 작업의 요청을 모두 거부(A001) |
+| `ADMIN_TOKEN` | 운영진 가격 등록(`PUT /internal/admin/price-records`)을 부를 때 `X-Admin-Token` 헤더로 보내는 토큰(비밀값). `JOB_TOKEN`과 다른 값을 쓰고 dev·prod를 따로 쓴다 | 서버는 뜨지만 이 API의 요청을 모두 거부(A001) |
 
-서버의 `JWT_SECRET`, `KAKAO_ADMIN_KEY`, `APPLE_PRIVATE_KEY`, `JOB_TOKEN`은 Secret Manager에서 주입한다(`JWT_SECRET`을 뺀 나머지 Secret은 아직 만들지 않았다). Secret 이름과 연결 방법은 [deploy/README.md](deploy/README.md#인증-환경변수)에 있다.
+서버의 `JWT_SECRET`, `KAKAO_ADMIN_KEY`, `APPLE_PRIVATE_KEY`, `JOB_TOKEN`, `ADMIN_TOKEN`은 Secret Manager에서 주입한다(`JWT_SECRET`을 뺀 나머지 Secret은 아직 만들지 않았다). Secret 이름과 연결 방법은 [deploy/README.md](deploy/README.md#인증-환경변수)에 있다.
 
 프로필 선택: `SPRING_PROFILES_ACTIVE=prod`
 

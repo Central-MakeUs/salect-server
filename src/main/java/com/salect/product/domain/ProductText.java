@@ -21,4 +21,10 @@ public final class ProductText {
         String composed = Normalizer.normalize(text, Normalizer.Form.NFC);
         return WHITESPACES.matcher(composed).replaceAll(" ").strip();
     }
+
+    /** 정리한 브랜드. 남는 글자가 없으면 브랜드를 모르는 것(null)으로 본다. */
+    public static String normalizeBrand(String brand) {
+        String normalized = normalize(brand);
+        return normalized == null || normalized.isEmpty() ? null : normalized;
+    }
 }

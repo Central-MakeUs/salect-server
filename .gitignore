@@ -53,6 +53,9 @@ out/
 *.jks
 firebase-adminsdk*.json
 
+### 운영진 가격 자료 (deploy/import-prices.py 입력) ###
+*.csv
+
 ### Logs ###
 *.log
 logs/
