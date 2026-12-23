@@ -44,13 +44,13 @@ class TermsServiceTest {
     }
 
     @Test
-    @DisplayName("현재 약관은 필수 세 종류다")
-    void getCurrentTerms_returnsThreeRequiredTerms() {
+    @DisplayName("현재 약관은 필수 두 종류다")
+    void getCurrentTerms_returnsTwoRequiredTerms() {
         List<TermsResponse> terms = termsService.getCurrentTerms();
 
         assertThat(terms)
                 .extracting(TermsResponse::type)
-                .containsExactly(TermsType.SERVICE, TermsType.PRIVACY, TermsType.PRICE_DATA);
+                .containsExactly(TermsType.SERVICE, TermsType.PRIVACY);
         assertThat(terms).allMatch(TermsResponse::required);
         assertThat(terms.getFirst().version()).isEqualTo("1");
         assertThat(terms.getFirst().title()).isEqualTo("이용약관");
@@ -69,7 +69,7 @@ class TermsServiceTest {
                                 String.class,
                                 userId,
                                 Timestamp.from(clock.instant())))
-                .containsExactlyInAnyOrder("SERVICE:1", "PRIVACY:1", "PRICE_DATA:1");
+                .containsExactlyInAnyOrder("SERVICE:1", "PRIVACY:1");
     }
 
     @ParameterizedTest
@@ -105,7 +105,7 @@ class TermsServiceTest {
 
         termsService.agree(userId, agreements);
 
-        assertThat(countAgreements()).isEqualTo(3);
+        assertThat(countAgreements()).isEqualTo(2);
     }
 
     @Test
@@ -132,8 +132,7 @@ class TermsServiceTest {
         return new ArrayList<>(
                 List.of(
                         new TermsAgreementRequest(TermsType.SERVICE, "1"),
-                        new TermsAgreementRequest(TermsType.PRIVACY, "1"),
-                        new TermsAgreementRequest(TermsType.PRICE_DATA, "1")));
+                        new TermsAgreementRequest(TermsType.PRIVACY, "1")));
     }
 
     @EnableConfigurationProperties(TermsProperties.class)

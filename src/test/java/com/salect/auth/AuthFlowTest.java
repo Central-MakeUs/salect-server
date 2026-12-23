@@ -126,12 +126,35 @@ class AuthFlowTest {
     }
 
     @Test
-    @DisplayName("설정된 현재 약관 세 종류를 공개 API로 준다")
+    @DisplayName("설정된 현재 약관 두 종류를 공개 API로 준다")
     void terms_areServedFromConfiguration() throws Exception {
         mockMvc.perform(get("/api/v1/terms"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(3))
-                .andExpect(jsonPath("$[2].type").value("PRICE_DATA"));
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].type").value("SERVICE"))
+                .andExpect(jsonPath("$[1].type").value("PRIVACY"));
+    }
+
+    @Test
+    @DisplayName("없어진 약관(PRICE_DATA)을 보내면 C001이고 회원이 생기지 않는다")
+    void signup_withRemovedTerms_fails() throws Exception {
+        String signupToken = read(login(KAKAO.idToken("1005", NONCE)), "$.signupToken");
+
+        ResultActions response =
+                mockMvc.perform(
+                        post("/api/v1/auth/signup")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {"signupToken": "%s", "agreements": [
+                                          {"type": "SERVICE", "version": "1"},
+                                          {"type": "PRIVACY", "version": "1"},
+                                          {"type": "PRICE_DATA", "version": "1"}]}
+                                        """
+                                                .formatted(signupToken)));
+
+        expectError(response, 400, "C001");
+        assertThat(jdbc.queryForObject("select count(*) from users", Integer.class)).isZero();
     }
 
     private ResultActions login(String idToken) throws Exception {
@@ -148,8 +171,7 @@ class AuthFlowTest {
                                 """
                                 {"signupToken": "%s", "agreements": [
                                   {"type": "SERVICE", "version": "1"},
-                                  {"type": "PRIVACY", "version": "1"},
-                                  {"type": "PRICE_DATA", "version": "1"}]}
+                                  {"type": "PRIVACY", "version": "1"}]}
                                 """
                                         .formatted(signupToken)));
     }

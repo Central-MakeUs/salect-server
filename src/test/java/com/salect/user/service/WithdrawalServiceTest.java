@@ -95,7 +95,7 @@ class WithdrawalServiceTest {
         assertThat(count("users")).isEqualTo(1);
         assertThat(jdbc.queryForList("select provider_user_id from social_accounts", String.class))
                 .containsExactly(OTHER_KAKAO_USER_ID);
-        assertThat(count("terms_agreements")).isEqualTo(3);
+        assertThat(count("terms_agreements")).isEqualTo(2);
         assertThat(count("refresh_tokens")).isEqualTo(1);
         assertThat(count("signup_tickets")).isEqualTo(1);
     }
@@ -138,7 +138,7 @@ class WithdrawalServiceTest {
 
             assertThat(count("users")).isEqualTo(1);
             assertThat(count("social_accounts")).isEqualTo(1);
-            assertThat(count("terms_agreements")).isEqualTo(3);
+            assertThat(count("terms_agreements")).isEqualTo(2);
             assertThat(count("refresh_tokens")).isEqualTo(1);
             assertThat(count("signup_tickets")).isEqualTo(1);
             assertThat(count("social_unlink_tasks")).isZero();
@@ -200,8 +200,7 @@ class WithdrawalServiceTest {
                                 login(kakaoUserId).signupToken(),
                                 List.of(
                                         new TermsAgreementRequest(TermsType.SERVICE, "1"),
-                                        new TermsAgreementRequest(TermsType.PRIVACY, "1"),
-                                        new TermsAgreementRequest(TermsType.PRICE_DATA, "1"))));
+                                        new TermsAgreementRequest(TermsType.PRIVACY, "1"))));
         return Long.valueOf(jwtDecoder.decode(tokens.accessToken()).getSubject());
     }
 

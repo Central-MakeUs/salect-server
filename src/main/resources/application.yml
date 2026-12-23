@@ -68,8 +68,3 @@ salect:
         title: 개인정보
         url: https://example.com/terms/privacy          # 임시 주소
         required: true
-      - type: PRICE_DATA
-        version: "1"
-        title: 가격 익명 활용
-        url: https://example.com/terms/price-data       # 임시 주소
-        required: true
