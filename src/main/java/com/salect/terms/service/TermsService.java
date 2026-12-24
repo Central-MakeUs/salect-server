@@ -3,13 +3,17 @@ package com.salect.terms.service;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
 import com.salect.terms.domain.TermsAgreement;
+import com.salect.terms.domain.TermsType;
 import com.salect.terms.dto.TermsAgreementRequest;
+import com.salect.terms.dto.TermsAgreementResponse;
+import com.salect.terms.dto.TermsAgreementsResponse;
 import com.salect.terms.dto.TermsResponse;
 import com.salect.terms.repository.TermsAgreementRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -62,6 +66,26 @@ public class TermsService implements TermsConsent {
     @Transactional
     public void agreeToRequired(Long userId) {
         agree(userId, List.copyOf(currentVersions(true)));
+    }
+
+    /** 회원이 동의한 내역 전부. 현재 약관 설정 순서로, 같은 종류는 최근 동의부터 준다. */
+    @Transactional(readOnly = true)
+    public TermsAgreementsResponse getAgreements(Long userId) {
+        Map<TermsType, List<TermsAgreement>> agreementsByType =
+                termsAgreementRepository.findByUserIdOrderByAgreedAtDescIdDesc(userId).stream()
+                        .collect(Collectors.groupingBy(TermsAgreement::getType));
+        return new TermsAgreementsResponse(
+                termsProperties.items().stream()
+                        .flatMap(
+                                item ->
+                                        agreementsByType
+                                                .getOrDefault(item.type(), List.of())
+                                                .stream()
+                                                .map(
+                                                        agreement ->
+                                                                TermsAgreementResponse.of(
+                                                                        agreement, item.title())))
+                        .toList());
     }
 
     /** 탈퇴하는 회원의 동의 내역을 모두 지운다. */

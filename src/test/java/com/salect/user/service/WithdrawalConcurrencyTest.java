@@ -61,6 +61,7 @@ class WithdrawalConcurrencyTest {
     @Autowired private SignupService signupService;
     @Autowired private TokenService tokenService;
     @Autowired private WishlistService wishlistService;
+    @Autowired private UserService userService;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate transactionTemplate;
     @MockitoBean private SocialIdTokenVerifier idTokenVerifier;
@@ -244,6 +245,36 @@ class WithdrawalConcurrencyTest {
 
         assertNothingLeft();
         assertThat(count("price_records where source = 'USER_CONFIRMED'")).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 예산 저장은 기다렸다가 A001로 끝난다")
+    void changeBudget_duringWithdrawal_isUnauthorized(Progress progress) throws Exception {
+        Object result =
+                runDuringDeletion(progress, () -> userService.changeBudget(userId, 300_000));
+
+        assertErrorCode(result, ErrorCode.UNAUTHORIZED);
+        assertNothingLeft();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 등급 저장은 기다렸다가 A001로 끝난다")
+    void changeMusinsaGrade_duringWithdrawal_isUnauthorized(Progress progress) throws Exception {
+        Object result =
+                runDuringDeletion(progress, () -> userService.changeMusinsaGrade(userId, 3));
+
+        assertErrorCode(result, ErrorCode.UNAUTHORIZED);
+        assertNothingLeft();
+    }
+
+    @Test
+    @DisplayName("예산 저장이 커밋되기 전에 탈퇴해도 오류 없이 모두 지워진다")
+    void withdraw_duringChangeBudget_leavesNothing() throws Exception {
+        withdrawBeforeCommitOf(() -> userService.changeBudget(userId, 300_000));
+
+        assertNothingLeft();
     }
 
     @RepeatedTest(10)

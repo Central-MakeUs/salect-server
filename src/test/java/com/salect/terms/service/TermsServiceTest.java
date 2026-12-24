@@ -9,8 +9,10 @@ import com.salect.support.MutableClock;
 import com.salect.support.ServiceDbTest;
 import com.salect.terms.domain.TermsType;
 import com.salect.terms.dto.TermsAgreementRequest;
+import com.salect.terms.dto.TermsAgreementResponse;
 import com.salect.terms.dto.TermsResponse;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,11 +38,7 @@ class TermsServiceTest {
 
     @BeforeEach
     void setUp() {
-        userId =
-                jdbc.queryForObject(
-                        "insert into users (created_at, updated_at) values (now(), now())"
-                                + " returning id",
-                        Long.class);
+        userId = insertUser();
     }
 
     @Test
@@ -109,6 +107,25 @@ class TermsServiceTest {
     }
 
     @Test
+    @DisplayName("본인의 동의 내역 전부를 약관 설정 순서로, 같은 종류는 최근 동의부터 현재 제목과 함께 준다")
+    void getAgreements_ordersByTermsThenRecent() {
+        Instant first = Instant.parse("2026-11-01T00:00:00Z");
+        Instant second = Instant.parse("2026-12-01T00:00:00Z");
+        insertAgreement(userId, "PRIVACY", "1", first);
+        insertAgreement(userId, "SERVICE", "0", first);
+        insertAgreement(userId, "PRIVACY", "2", second);
+        insertAgreement(userId, "SERVICE", "1", second);
+        insertAgreement(insertUser(), "SERVICE", "9", second);
+
+        assertThat(termsService.getAgreements(userId).agreements())
+                .containsExactly(
+                        new TermsAgreementResponse(TermsType.SERVICE, "이용약관", "1", second),
+                        new TermsAgreementResponse(TermsType.SERVICE, "이용약관", "0", first),
+                        new TermsAgreementResponse(TermsType.PRIVACY, "개인정보", "2", second),
+                        new TermsAgreementResponse(TermsType.PRIVACY, "개인정보", "1", first));
+    }
+
+    @Test
     @DisplayName("약관 설정이 비어 있으면 동의 없이 가입되지 않도록 시작에 실패한다")
     void context_withoutTerms_failsToStart() {
         new ApplicationContextRunner()
@@ -122,6 +139,22 @@ class TermsServiceTest {
                         BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.TERMS_NOT_AGREED));
         assertThat(countAgreements()).isZero();
+    }
+
+    private Long insertUser() {
+        return jdbc.queryForObject(
+                "insert into users (created_at, updated_at) values (now(), now()) returning id",
+                Long.class);
+    }
+
+    private void insertAgreement(Long id, String type, String version, Instant agreedAt) {
+        jdbc.update(
+                "insert into terms_agreements (user_id, type, version, agreed_at)"
+                        + " values (?, ?, ?, ?)",
+                id,
+                type,
+                version,
+                Timestamp.from(agreedAt));
     }
 
     private Integer countAgreements() {
