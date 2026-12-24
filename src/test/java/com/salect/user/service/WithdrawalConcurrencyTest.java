@@ -10,6 +10,7 @@ import com.salect.auth.dto.LoginStatus;
 import com.salect.auth.dto.SignupRequest;
 import com.salect.auth.dto.SocialLoginRequest;
 import com.salect.auth.dto.SocialLoginResponse;
+import com.salect.auth.service.LogoutService;
 import com.salect.auth.service.SignupService;
 import com.salect.auth.service.SocialLoginService;
 import com.salect.auth.service.TokenService;
@@ -19,6 +20,7 @@ import com.salect.global.security.JwtConfig;
 import com.salect.global.security.SocialAuthorizationRevoker;
 import com.salect.global.security.SocialIdTokenVerifier;
 import com.salect.global.security.SocialUnlinker;
+import com.salect.notification.service.UserDeviceService;
 import com.salect.support.Concurrently;
 import com.salect.support.ServiceDbTest;
 import com.salect.wishlist.dto.WishlistAddItemRequest;
@@ -48,6 +50,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class WithdrawalConcurrencyTest {
 
     private static final String KAKAO_USER_ID = "1001";
+    private static final String FID = "phone";
 
     /** 다른 요청이 들어온 때의 탈퇴 진행 상태. */
     enum Progress {
@@ -62,6 +65,8 @@ class WithdrawalConcurrencyTest {
     @Autowired private TokenService tokenService;
     @Autowired private WishlistService wishlistService;
     @Autowired private UserService userService;
+    @Autowired private LogoutService logoutService;
+    @Autowired private UserDeviceService userDeviceService;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate transactionTemplate;
     @MockitoBean private SocialIdTokenVerifier idTokenVerifier;
@@ -277,6 +282,75 @@ class WithdrawalConcurrencyTest {
         assertNothingLeft();
     }
 
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 기기 등록은 기다렸다가 A001로 끝나고 기기를 남기지 않는다")
+    void registerDevice_duringWithdrawal_isUnauthorized(Progress progress) throws Exception {
+        Object result = runDuringDeletion(progress, () -> registerDevice(userId));
+
+        assertErrorCode(result, ErrorCode.UNAUTHORIZED);
+        assertNothingLeft();
+    }
+
+    @Test
+    @DisplayName("기기 등록이 커밋되기 전에 탈퇴하면, 막 등록된 기기까지 지워진다")
+    void withdraw_duringRegisterDevice_leavesNoDevice() throws Exception {
+        withdrawBeforeCommitOf(() -> registerDevice(userId));
+
+        assertNothingLeft();
+    }
+
+    @Test
+    @DisplayName("내 기기가 다른 회원에게 옮겨지는 중에 탈퇴하면, 옮겨진 기기는 남는다")
+    void withdraw_whileDeviceMovesToOtherUser_keepsMovedDevice() throws Exception {
+        registerDevice(userId);
+        Long otherUserId =
+                jdbc.queryForObject(
+                        "insert into users (created_at, updated_at) values (now(), now())"
+                                + " returning id",
+                        Long.class);
+
+        withdrawBeforeCommitOf(() -> registerDevice(otherUserId));
+
+        assertThat(jdbc.queryForList("select id from users", Long.class))
+                .containsExactly(otherUserId);
+        assertThat(jdbc.queryForList("select user_id from user_devices", Long.class))
+                .containsExactly(otherUserId);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 기기를 함께 지우는 로그아웃은 오류 없이 끝난다")
+    void logoutWithDevice_duringWithdrawal_succeeds(Progress progress) throws Exception {
+        String token = tokenService.issue(userId).refreshToken();
+        registerDevice(userId);
+
+        Object result =
+                runDuringDeletion(
+                        progress,
+                        () -> {
+                            logoutService.logout(userId, token, FID);
+                            return "done";
+                        });
+
+        assertThat(result).isEqualTo("done");
+        assertNothingLeft();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 알림 설정 저장은 기다렸다가 A001로 끝난다")
+    void changeNotificationSettings_duringWithdrawal_isUnauthorized(Progress progress)
+            throws Exception {
+        Object result =
+                runDuringDeletion(
+                        progress,
+                        () -> userService.changeNotificationSettings(userId, false, false));
+
+        assertErrorCode(result, ErrorCode.UNAUTHORIZED);
+        assertNothingLeft();
+    }
+
     @RepeatedTest(10)
     @DisplayName("탈퇴 두 건, 재발급, 로그인이 한꺼번에 와도 오류와 남는 토큰이 없다")
     void withdraw_manyConcurrentRequests_leavesNothing() throws Exception {
@@ -365,6 +439,11 @@ class WithdrawalConcurrencyTest {
                 new SocialLoginRequest(SocialProvider.KAKAO, "id-token", "nonce"));
     }
 
+    private Object registerDevice(Long ownerId) {
+        userDeviceService.register(ownerId, FID);
+        return "done";
+    }
+
     private Object addToWishlist() {
         return wishlistService.add(
                 userId,
@@ -406,7 +485,13 @@ class WithdrawalConcurrencyTest {
     }
 
     private void assertNothingLeft() {
-        assertThat(List.of("users", "social_accounts", "refresh_tokens", "wishlist_items"))
+        assertThat(
+                        List.of(
+                                "users",
+                                "social_accounts",
+                                "refresh_tokens",
+                                "wishlist_items",
+                                "user_devices"))
                 .allSatisfy(table -> assertThat(count(table)).as(table).isZero());
     }
 

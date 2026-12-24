@@ -35,6 +35,12 @@ public class User extends BaseTimeEntity {
     /** 예산(원). 정하지 않았으면 null이다. */
     private Integer budget;
 
+    @Column(nullable = false)
+    private boolean isRecombinationNotificationEnabled = true;
+
+    @Column(nullable = false)
+    private boolean isCouponDeadlineNotificationEnabled = true;
+
     public static User demo() {
         User user = new User();
         user.isDemo = true;
@@ -44,6 +50,11 @@ public class User extends BaseTimeEntity {
     /** null이면 선택하지 않은 상태로 되돌린다. */
     public void changeMusinsaGrade(Integer musinsaGrade) {
         this.musinsaGrade = musinsaGrade;
+    }
+
+    public void changeNotificationSettings(boolean recombination, boolean couponDeadline) {
+        this.isRecombinationNotificationEnabled = recombination;
+        this.isCouponDeadlineNotificationEnabled = couponDeadline;
     }
 
     public void changeBudget(int budget) {

@@ -14,7 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 회원 본인의 정보를 보여 주고 설정(예산, 무신사 등급)을 고친다. 고칠 때는 회원 행을 잠가 서로 덮어쓰지 않게 한다. */
+/** 회원 본인의 정보를 보여 주고 설정(예산, 무신사 등급, 알림)을 고친다. 고칠 때는 회원 행을 잠가 서로 덮어쓰지 않게 한다. */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -49,6 +49,15 @@ public class UserService {
     public UserResponse changeMusinsaGrade(Long userId, Integer musinsaGrade) {
         User user = orUnauthorized(userRepository.findByIdForUpdate(userId));
         user.changeMusinsaGrade(musinsaGrade);
+        return UserResponse.of(user, findProvider(userId));
+    }
+
+    /** 회원의 모든 기기에 적용된다. */
+    @Transactional
+    public UserResponse changeNotificationSettings(
+            Long userId, boolean recombination, boolean couponDeadline) {
+        User user = orUnauthorized(userRepository.findByIdForUpdate(userId));
+        user.changeNotificationSettings(recombination, couponDeadline);
         return UserResponse.of(user, findProvider(userId));
     }
 

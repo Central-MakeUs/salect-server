@@ -11,12 +11,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.salect.auth.domain.SocialProvider;
 import com.salect.auth.dto.DemoLoginRequest;
+import com.salect.auth.dto.LogoutRequest;
 import com.salect.auth.dto.SignupRequest;
 import com.salect.auth.dto.SocialLoginRequest;
 import com.salect.auth.dto.SocialLoginResponse;
 import com.salect.auth.dto.TokenResponse;
 import com.salect.auth.service.AccessTokenIssuer;
 import com.salect.auth.service.DemoLoginService;
+import com.salect.auth.service.LogoutService;
 import com.salect.auth.service.SignupService;
 import com.salect.auth.service.SocialLoginService;
 import com.salect.auth.service.TokenService;
@@ -73,6 +75,7 @@ class AuthControllerTest {
     @MockitoBean private SocialLoginService socialLoginService;
     @MockitoBean private SignupService signupService;
     @MockitoBean private TokenService tokenService;
+    @MockitoBean private LogoutService logoutService;
     @MockitoBean private DemoLoginService demoLoginService;
 
     @Test
@@ -214,18 +217,58 @@ class AuthControllerTest {
         assertBadRequest(json("/api/v1/auth/refresh", "{\"refreshToken\": \"\"}"));
     }
 
-    @Test
-    @DisplayName("로그아웃은 인증된 회원 번호로 처리하고 204를 준다")
-    void logout_authenticated_returnsNoContent() throws Exception {
-        String accessToken =
-                new AccessTokenIssuer(jwtEncoder, Clock.systemUTC()).issue(42L).value();
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{\"refreshToken\": \"mine\"}",
+                "{\"refreshToken\": \"mine\", \"fid\": null}"
+            })
+    @DisplayName("로그아웃은 인증된 회원 번호로 처리하고 204를 준다. fid는 없어도 된다")
+    void logout_withoutFid_returnsNoContent(String body) throws Exception {
+        mockMvc.perform(logout(body)).andExpect(status().isNoContent());
 
-        mockMvc.perform(
-                        json("/api/v1/auth/logout", "{\"refreshToken\": \"mine\"}")
-                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+        then(logoutService).should().logout(42L, "mine", null);
+    }
+
+    @Test
+    @DisplayName("로그아웃에 fid를 보내면 함께 넘긴다")
+    void logout_withFid_passesFid() throws Exception {
+        mockMvc.perform(logout("{\"refreshToken\": \"mine\", \"fid\": \"c-A_9\"}"))
                 .andExpect(status().isNoContent());
 
-        then(tokenService).should().logout(42L, "mine");
+        then(logoutService).should().logout(42L, "mine", "c-A_9");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{\"fid\": \"phone\"}",
+                "{\"refreshToken\": \"mine\", \"fid\": \"\"}",
+                "{\"refreshToken\": \"mine\", \"fid\": \"a:b\"}",
+                "{\"refreshToken\": \"mine\", \"fid\": 123}",
+                "{\"refreshToken\": \"mine\", \"fid\": true}"
+            })
+    @DisplayName("로그아웃 요청에 토큰이 없거나 fid 형식이 틀리면 400(C001)이고 로그아웃하지 않는다")
+    void logout_invalid_returnsBadRequest(String body) throws Exception {
+        assertBadRequest(logout(body));
+
+        then(logoutService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @DisplayName("재발급은 fid를 검사하지 않는다")
+    void refresh_withFid_ignoresIt() throws Exception {
+        given(tokenService.refresh("old")).willReturn(TOKENS);
+
+        mockMvc.perform(json("/api/v1/auth/refresh", "{\"refreshToken\": \"old\", \"fid\": 1}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("로그아웃 요청을 글자로 바꿔도 토큰과 fid가 나오지 않는다")
+    void logoutRequest_toString_isMasked() {
+        assertThat(new LogoutRequest("secret-token", "secret-fid").toString())
+                .doesNotContain("secret");
     }
 
     @Test
@@ -307,6 +350,13 @@ class AuthControllerTest {
         assertThat(response).doesNotContain(password);
         assertThat(output.getAll()).doesNotContain(password);
         assertThat(new DemoLoginRequest("reviewer", password).toString()).doesNotContain(password);
+    }
+
+    private MockHttpServletRequestBuilder logout(String body) {
+        String accessToken =
+                new AccessTokenIssuer(jwtEncoder, Clock.systemUTC()).issue(42L).value();
+        return json("/api/v1/auth/logout", body)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken);
     }
 
     private static MockHttpServletRequestBuilder demoLogin(String loginId, String password) {

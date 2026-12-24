@@ -188,7 +188,11 @@ class UserSettingsFlowTest {
                 .andExpect(
                         content()
                                 .json(
-                                        "{\"provider\": %s, \"musinsaGrade\": %s, \"budget\": %s}"
+                                        """
+                                        {"provider": %s, "musinsaGrade": %s, "budget": %s,
+                                         "notificationSettings":
+                                           {"recombination": true, "couponDeadline": true}}
+                                        """
                                                 .formatted(provider, musinsaGrade, budget),
                                         JsonCompareMode.STRICT));
     }

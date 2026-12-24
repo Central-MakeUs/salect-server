@@ -20,6 +20,7 @@ import com.salect.global.security.SecurityConfig;
 import com.salect.terms.domain.TermsType;
 import com.salect.terms.dto.TermsAgreementResponse;
 import com.salect.terms.dto.TermsAgreementsResponse;
+import com.salect.user.dto.NotificationSettingsResponse;
 import com.salect.user.dto.UserResponse;
 import com.salect.user.dto.WithdrawalResponse;
 import com.salect.user.service.UserService;
@@ -57,6 +58,10 @@ class UserControllerTest {
 
     private static final String BUDGET = "/api/v1/users/me/budget";
     private static final String MUSINSA_GRADE = "/api/v1/users/me/musinsa-grade";
+
+    private static final String NOTIFICATION_SETTINGS = "/api/v1/users/me/notification-settings";
+    private static final NotificationSettingsResponse BOTH_ON =
+            new NotificationSettingsResponse(true, true);
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtEncoder jwtEncoder;
@@ -130,7 +135,7 @@ class UserControllerTest {
     @Test
     @DisplayName("내 정보는 인증된 회원 번호로 조회하고, 정하지 않은 값도 null로 준다")
     void getMe_authenticated_returnsAllFields() throws Exception {
-        given(userService.getMe(42L)).willReturn(new UserResponse(null, null, null));
+        given(userService.getMe(42L)).willReturn(new UserResponse(null, null, null, BOTH_ON));
 
         mockMvc.perform(authenticated(get("/api/v1/users/me")))
                 .andExpect(status().isOk())
@@ -138,7 +143,8 @@ class UserControllerTest {
                         content()
                                 .json(
                                         """
-                                        {"provider": null, "musinsaGrade": null, "budget": null}
+                                        {"provider": null, "musinsaGrade": null, "budget": null,
+                                         "notificationSettings": {"recombination": true, "couponDeadline": true}}
                                         """,
                                         JsonCompareMode.STRICT));
     }
@@ -148,7 +154,7 @@ class UserControllerTest {
     @DisplayName("범위 안의 예산은 저장하고 내 정보를 준다")
     void changeBudget_valid_returnsUser(int budget) throws Exception {
         given(userService.changeBudget(42L, budget))
-                .willReturn(new UserResponse(SocialProvider.KAKAO, 3, budget));
+                .willReturn(new UserResponse(SocialProvider.KAKAO, 3, budget, BOTH_ON));
 
         mockMvc.perform(putJson(BUDGET, "{\"budget\": %d}".formatted(budget)))
                 .andExpect(status().isOk())
@@ -156,7 +162,8 @@ class UserControllerTest {
                         content()
                                 .json(
                                         """
-                                        {"provider": "KAKAO", "musinsaGrade": 3, "budget": %d}
+                                        {"provider": "KAKAO", "musinsaGrade": 3, "budget": %d,
+                                         "notificationSettings": {"recombination": true, "couponDeadline": true}}
                                         """
                                                 .formatted(budget),
                                         JsonCompareMode.STRICT));
@@ -196,7 +203,7 @@ class UserControllerTest {
     @DisplayName("범위 안의 등급은 저장하고 내 정보를 준다")
     void changeMusinsaGrade_valid_returnsUser(int grade) throws Exception {
         given(userService.changeMusinsaGrade(42L, grade))
-                .willReturn(new UserResponse(SocialProvider.APPLE, grade, null));
+                .willReturn(new UserResponse(SocialProvider.APPLE, grade, null, BOTH_ON));
 
         mockMvc.perform(putJson(MUSINSA_GRADE, "{\"musinsaGrade\": %d}".formatted(grade)))
                 .andExpect(status().isOk())
@@ -204,7 +211,8 @@ class UserControllerTest {
                         content()
                                 .json(
                                         """
-                                        {"provider": "APPLE", "musinsaGrade": %d, "budget": null}
+                                        {"provider": "APPLE", "musinsaGrade": %d, "budget": null,
+                                         "notificationSettings": {"recombination": true, "couponDeadline": true}}
                                         """
                                                 .formatted(grade),
                                         JsonCompareMode.STRICT));
@@ -242,6 +250,60 @@ class UserControllerTest {
     }
 
     @Test
+    @DisplayName("두 알림 설정을 이름대로 저장하고 내 정보를 준다")
+    void changeNotificationSettings_valid_returnsUser() throws Exception {
+        given(userService.changeNotificationSettings(42L, false, true))
+                .willReturn(
+                        new UserResponse(
+                                SocialProvider.KAKAO,
+                                3,
+                                300_000,
+                                new NotificationSettingsResponse(false, true)));
+
+        mockMvc.perform(
+                        putJson(
+                                NOTIFICATION_SETTINGS,
+                                "{\"recombination\": false, \"couponDeadline\": true}"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        content()
+                                .json(
+                                        """
+                                        {"provider": "KAKAO", "musinsaGrade": 3, "budget": 300000,
+                                         "notificationSettings":
+                                           {"recombination": false, "couponDeadline": true}}
+                                        """,
+                                        JsonCompareMode.STRICT));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"true\"", "\"\"", "0", "1", "1.0", "null", "[true]", "{}"})
+    @DisplayName("알림 설정 중 하나라도 true나 false가 아니면 400(C001)이고 저장하지 않는다")
+    void changeNotificationSettings_notBoolean_returnsBadRequest(String value) throws Exception {
+        for (String body :
+                List.of(
+                        "{\"recombination\": %s, \"couponDeadline\": true}".formatted(value),
+                        "{\"recombination\": true, \"couponDeadline\": %s}".formatted(value))) {
+            assertNotificationSettingsRejected(body);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{\"recombination\": true}",
+                "{\"couponDeadline\": true}",
+                "{}",
+                "null",
+                "{\"recombination\": ",
+                ""
+            })
+    @DisplayName("알림 설정이 빠지거나 본문이 없으면 400(C001)이고 저장하지 않는다")
+    void changeNotificationSettings_missing_returnsBadRequest(String body) throws Exception {
+        assertNotificationSettingsRejected(body);
+    }
+
+    @Test
     @DisplayName("동의 내역의 시각은 초 단위 UTC로 준다")
     void getTermsAgreements_authenticated_returnsAgreements() throws Exception {
         given(userService.getTermsAgreements(42L))
@@ -271,6 +333,12 @@ class UserControllerTest {
                 Named.of("내 정보", () -> get("/api/v1/users/me")),
                 Named.of("예산", () -> json(put(BUDGET), "{\"budget\": 300000}")),
                 Named.of("등급", () -> json(put(MUSINSA_GRADE), "{\"musinsaGrade\": 3}")),
+                Named.of(
+                        "알림 설정",
+                        () ->
+                                json(
+                                        put(NOTIFICATION_SETTINGS),
+                                        "{\"recombination\": true, \"couponDeadline\": true}")),
                 Named.of("동의 내역", () -> get("/api/v1/users/me/terms-agreements")));
     }
 
@@ -288,6 +356,14 @@ class UserControllerTest {
                                 Clock.offset(Clock.systemUTC(), Duration.ofHours(-1))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("A003"));
+
+        then(userService).shouldHaveNoInteractions();
+    }
+
+    private void assertNotificationSettingsRejected(String body) throws Exception {
+        mockMvc.perform(putJson(NOTIFICATION_SETTINGS, body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"));
 
         then(userService).shouldHaveNoInteractions();
     }
