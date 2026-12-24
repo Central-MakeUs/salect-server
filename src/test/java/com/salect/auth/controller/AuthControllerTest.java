@@ -1,5 +1,6 @@
 package com.salect.auth.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -9,11 +10,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.salect.auth.domain.SocialProvider;
+import com.salect.auth.dto.DemoLoginRequest;
 import com.salect.auth.dto.SignupRequest;
 import com.salect.auth.dto.SocialLoginRequest;
 import com.salect.auth.dto.SocialLoginResponse;
 import com.salect.auth.dto.TokenResponse;
 import com.salect.auth.service.AccessTokenIssuer;
+import com.salect.auth.service.DemoLoginService;
 import com.salect.auth.service.SignupService;
 import com.salect.auth.service.SocialLoginService;
 import com.salect.auth.service.TokenService;
@@ -26,13 +29,18 @@ import com.salect.terms.domain.TermsType;
 import com.salect.terms.dto.TermsAgreementRequest;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
@@ -45,6 +53,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 @WebMvcTest(AuthController.class)
 @Import({SecurityConfig.class, RestAuthEntryPoint.class, RestAccessDeniedHandler.class})
+@ExtendWith(OutputCaptureExtension.class)
 class AuthControllerTest {
 
     private static final TokenResponse TOKENS =
@@ -64,6 +73,7 @@ class AuthControllerTest {
     @MockitoBean private SocialLoginService socialLoginService;
     @MockitoBean private SignupService signupService;
     @MockitoBean private TokenService tokenService;
+    @MockitoBean private DemoLoginService demoLoginService;
 
     @Test
     @DisplayName("기존 회원이 로그인하면 토큰을 주고 signupToken은 null이다")
@@ -224,6 +234,85 @@ class AuthControllerTest {
         mockMvc.perform(json("/api/v1/auth/logout", "{\"refreshToken\": \"mine\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("A001"));
+    }
+
+    @Test
+    @DisplayName("데모 계정으로 로그인하면 토큰을 준다. 만료된 Access Token이 붙어 있어도 된다")
+    void demoLogin_expiredAccessToken_returnsTokens() throws Exception {
+        given(demoLoginService.login(new DemoLoginRequest("reviewer", "password")))
+                .willReturn(TOKENS);
+        Clock past = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
+        String expired = new AccessTokenIssuer(jwtEncoder, past).issue(42L).value();
+
+        mockMvc.perform(
+                        demoLogin("reviewer", "password")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
+                .andExpect(status().isOk())
+                .andExpect(content().json(TOKENS_JSON, JsonCompareMode.STRICT));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "INVALID_DEMO_CREDENTIALS, 401, A008",
+        "DEMO_LOGIN_LOCKED, 429, A009",
+        "ENTITY_NOT_FOUND, 404, C003"
+    })
+    @DisplayName("데모 로그인 실패는 원인별 상태와 코드로 내려간다")
+    void demoLogin_rejected_returnsErrorCode(
+            ErrorCode errorCode, int expectedStatus, String expectedCode) throws Exception {
+        given(demoLoginService.login(any())).willThrow(new BusinessException(errorCode));
+
+        mockMvc.perform(demoLogin("reviewer", "password"))
+                .andExpect(status().is(expectedStatus))
+                .andExpect(jsonPath("$.status").value(expectedStatus))
+                .andExpect(jsonPath("$.code").value(expectedCode));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{\"password\": \"p\"}",
+                "{\"loginId\": \"id\"}",
+                "{\"loginId\": \" \", \"password\": \"p\"}",
+                "{\"loginId\": \"id\", \"password\": \"\"}"
+            })
+    @DisplayName("데모 로그인 요청에 빠진 값이 있으면 400(C001)이다")
+    void demoLogin_missingValue_returnsBadRequest(String body) throws Exception {
+        assertBadRequest(json("/api/v1/auth/demo/login", body));
+    }
+
+    @Test
+    @DisplayName("데모 로그인의 아이디와 비밀번호는 100자까지 받는다")
+    void demoLogin_longestValues_areAccepted() throws Exception {
+        given(demoLoginService.login(any())).willReturn(TOKENS);
+
+        mockMvc.perform(demoLogin("i".repeat(100), "p".repeat(100))).andExpect(status().isOk());
+        assertBadRequest(demoLogin("i".repeat(101), "p"));
+    }
+
+    @Test
+    @DisplayName("비밀번호가 너무 길면 400(C001)이고, 응답과 로그에 비밀번호가 나오지 않는다")
+    void demoLogin_tooLongPassword_isNotExposed(CapturedOutput output) throws Exception {
+        String password = "Zq7".repeat(34);
+
+        String response =
+                mockMvc.perform(demoLogin("reviewer", password))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.code").value("C001"))
+                        .andExpect(jsonPath("$.fieldErrors[0].field").value("password"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+
+        assertThat(response).doesNotContain(password);
+        assertThat(output.getAll()).doesNotContain(password);
+        assertThat(new DemoLoginRequest("reviewer", password).toString()).doesNotContain(password);
+    }
+
+    private static MockHttpServletRequestBuilder demoLogin(String loginId, String password) {
+        return json(
+                "/api/v1/auth/demo/login",
+                "{\"loginId\": \"%s\", \"password\": \"%s\"}".formatted(loginId, password));
     }
 
     private void assertBadRequest(MockHttpServletRequestBuilder request) throws Exception {

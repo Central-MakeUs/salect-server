@@ -26,6 +26,8 @@ public enum ErrorCode {
     INVALID_SIGNUP_TOKEN(HttpStatus.UNAUTHORIZED, "A006", "가입 시간이 지났습니다. 다시 로그인해 주세요."),
     SOCIAL_KEY_UNAVAILABLE(
             HttpStatus.SERVICE_UNAVAILABLE, "A007", "소셜 로그인 서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."),
+    INVALID_DEMO_CREDENTIALS(HttpStatus.UNAUTHORIZED, "A008", "아이디 또는 비밀번호가 올바르지 않습니다."),
+    DEMO_LOGIN_LOCKED(HttpStatus.TOO_MANY_REQUESTS, "A009", "여러 번 틀려 로그인이 잠겼습니다. 잠시 후 다시 시도해 주세요."),
 
     // ===== 사용자 (U) =====
     TERMS_NOT_AGREED(HttpStatus.BAD_REQUEST, "U001", "필수 약관에 모두 동의해 주세요."),

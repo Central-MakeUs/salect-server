@@ -1,5 +1,6 @@
 package com.salect.auth.controller;
 
+import com.salect.auth.dto.DemoLoginRequest;
 import com.salect.auth.dto.RefreshTokenRequest;
 import com.salect.auth.dto.SignupRequest;
 import com.salect.auth.dto.SocialLoginRequest;
@@ -32,6 +33,25 @@ public interface AuthApiDocs {
         ErrorCode.SOCIAL_KEY_UNAVAILABLE
     })
     SocialLoginResponse login(SocialLoginRequest request);
+
+    @Operation(
+            summary = "데모 로그인",
+            description =
+                    """
+                    앱 심사용 데모 계정 하나에 아이디와 비밀번호로 로그인한다. 가입과 비밀번호 찾기는 없다.
+                    받은 토큰의 재발급·로그아웃·탈퇴는 다른 회원과 같다. 탈퇴한 뒤 다시 로그인하면 데모 계정을 새로 만든다.
+
+                    - A008: 아이디나 비밀번호가 틀렸다. 어느 쪽인지는 알려 주지 않는다.
+                    - A009: 비밀번호를 연속으로 10번 틀려 10분 동안 잠겼다. 맞는 비밀번호도 거부한다.
+                    - C003: 이 서버에서 데모 로그인이 꺼져 있다.""")
+    @SecurityRequirements
+    @ApiErrorCodes({
+        ErrorCode.INVALID_INPUT_VALUE,
+        ErrorCode.INVALID_DEMO_CREDENTIALS,
+        ErrorCode.ENTITY_NOT_FOUND,
+        ErrorCode.DEMO_LOGIN_LOCKED
+    })
+    TokenResponse demoLogin(DemoLoginRequest request);
 
     @Operation(
             summary = "가입",
