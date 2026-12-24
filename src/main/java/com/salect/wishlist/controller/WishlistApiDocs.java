@@ -5,6 +5,7 @@ import com.salect.global.swagger.ApiErrorCodes;
 import com.salect.wishlist.dto.WishlistAddRequest;
 import com.salect.wishlist.dto.WishlistAddResponse;
 import com.salect.wishlist.dto.WishlistItemResponse;
+import com.salect.wishlist.dto.WishlistPriceConfirmRequest;
 import com.salect.wishlist.dto.WishlistPriceRecordsResponse;
 import com.salect.wishlist.dto.WishlistResponse;
 import com.salect.wishlist.dto.WishlistUpdateRequest;
@@ -29,7 +30,31 @@ public interface WishlistApiDocs {
 
                     category를 보내지 않으면 ETC다. capturedAt은 2020-01-01T00:00:00Z부터 받는다.
                     상품명이나 가격을 사용자가 직접 입력했으면 isManualInput을 true로 보낸다.
-                    item.priceComparison의 뜻은 위시리스트 조회와 같다.""")
+                    item.priceComparison의 뜻은 위시리스트 조회와 같다.
+
+                    priceCheck가 null이 아니면 캡처한 가격(item.salePrice)이 맞는지 사용자에게 물어본다.
+                    보통 가격(priceCheck.usualPrice, 최근 180일 가격 기록의 중간값)의 절반 이하이거나 2배 이상일 때다.
+                    [맞아요]로 들어온 가격은, 캡처한 날짜가 다른 비슷한 가격(높은 쪽의 10% 이내)이 하나 더 [맞아요]로
+                    들어온 뒤부터 보통 가격에 반영된다.
+                    이때도 상품은 캡처한 가격으로 이미 담겨 있다.
+
+                    - [맞아요]: POST /api/v1/wishlist-items/{itemId}/price-confirmation 에 화면에서 본
+                      item.salePrice를 보낸다.
+                      캡처한 가격이 모두가 함께 쓰는 가격 기록에 들어간다.
+                    - [수정하기]: PATCH /api/v1/wishlist-items/{itemId} 로 고친 salePrice를 보낸다.
+                      내 위시리스트만 바뀌고, 캡처한 가격도 고친 가격도 가격 기록에 들어가지 않는다.
+                    - 아무것도 하지 않음: 캡처한 가격으로 담긴 채 남고, 가격 기록에는 들어가지 않는다.
+
+                    같은 가격을 나나 다른 회원이 전에 확인했어도, 보통 가격과 여전히 크게 다르면 새로 캡처할 때마다 다시 물어본다.
+                    응답을 받지 못해 같은 요청을 다시 보내면, 아직 확인하거나 고치지 않은 상품은 priceCheck를 다시 준다.
+                    capturedAt이 서버 시각보다 미래면 서버 시각에 캡처한 것으로 본다. 그래서 기기 시계가 빠르면 같은 요청을 다시 보내도
+                    새 캡처로 처리되어, 이미 확인하거나 고친 가격도 다시 물을 수 있다.
+
+                    priceCheck는 다음 경우 null이다.
+                    - 보통 가격과 크게 다르지 않거나, 견줄 최근 180일 가격 기록이 없다.
+                    - isManualInput이 true다.
+                    - 이 캡처가 상품의 지금 가격이 아니다. 더 나중 가격이 이미 있거나, 한 요청에 같은 상품이 또 있어 가격이 바뀐 때다.
+                    - 이미 확인하거나 고친 캡처를 다시 보냈다. (capturedAt이 미래였던 캡처는 위처럼 다시 물을 수 있다)""")
     @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE, ErrorCode.WISHLIST_LIMIT_EXCEEDED})
     WishlistAddResponse add(Long userId, WishlistAddRequest request);
 
@@ -68,6 +93,8 @@ public interface WishlistApiDocs {
                     - records: 최근 날짜부터, 같은 날은 낮은 가격부터 준다.
                       - changeAmount: 바로 전 기록(다음 순서)보다 오른 금액. 내렸으면 음수고, 가장 오래된 기록은 null이다.
                       - isAddedDay: 상품을 담은 날의 기록. 그날 기록이 여럿이면 지금 판매가와 같은 기록만 true다.
+                        처음 담은 가격이 가격 기록에 들어가지 않았으면(직접 입력했거나 priceCheck를 받고 확인하지 않음)
+                        날짜와 판매가가 처음 담은 가격과 같은 기록만 true고, 가격을 고치거나 다시 캡처한 뒤에는 모두 false다.
                       - isLowest, isHighest: 최저가와 최고가로 고른 기록 하나씩만 true다.
 
                     없는 상품과 남의 상품은 똑같이 W001이다.""")
@@ -79,10 +106,31 @@ public interface WishlistApiDocs {
             description =
                     """
                     보낸 값만 바꾸고 바뀐 상품을 준다. 고친 이름과 가격은 본인에게만 보인다.
-                    salePrice를 고치면 couponPrice는 비운다. optionText는 빈 문자열을 보내면 지운다.
+                    salePrice를 고치면 couponPrice는 비운다. 담을 때 priceCheck를 받은 상품은 salePrice를 다른 값으로 고치면
+                    더 확인하지 않아도 된다. 지금과 같은 salePrice를 보내면 고친 것으로 보지 않는다.
+                    optionText는 빈 문자열을 보내면 지운다.
                     없는 상품과 남의 상품은 똑같이 W001이다.""")
     @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE, ErrorCode.WISHLIST_ITEM_NOT_FOUND})
     WishlistItemResponse update(Long userId, Long itemId, WishlistUpdateRequest request);
+
+    @Operation(
+            summary = "캡처한 가격이 맞다고 확인",
+            description =
+                    """
+                    담기 응답에 priceCheck가 있는 상품에서 [맞아요]를 누르면 부른다. itemId는 그 결과의 item.id이고,
+                    salePrice에는 화면에서 본 그 결과의 item.salePrice를 그대로 보낸다. (필수, 1~100000000)
+                    캡처한 판매가와 쿠폰가를 캡처한 날짜의 가격 기록에 넣고 상품을 준다. 이때부터 다른 회원의 가격 비교에도 쓰인다.
+                    가격 기록에 누가 확인했는지는 남기지 않는다.
+
+                    확인을 기다리는 상품이 아니면(이미 확인했거나 가격을 고친 상품 포함) 아무것도 바꾸지 않고 200으로 상품을 준다.
+                    그래서 두 번 누르거나 다시 보내도 된다.
+                    보낸 salePrice가 지금 확인을 기다리는 판매가와 다르면(그 사이 다른 기기에서 다시 캡처한 때 등) 기록하지 않고,
+                    확인도 계속 기다리며, 지금 상품을 200으로 준다. 응답의 salePrice가 보낸 값과 다르면 그 상품으로 화면을
+                    바꾸고, 응답의 salePrice로 자동으로 다시 부르지 않는다. 사용자가 보지 않은 가격이 기록에 들어갈 수 있다.
+                    없는 상품과 남의 상품은 똑같이 W001이다.""")
+    @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE, ErrorCode.WISHLIST_ITEM_NOT_FOUND})
+    WishlistItemResponse confirmPrice(
+            Long userId, Long itemId, WishlistPriceConfirmRequest request);
 
     @Operation(
             summary = "위시리스트 상품 삭제",

@@ -144,6 +144,85 @@ public interface PriceRecordRepository extends JpaRepository<PriceRecord, UUID> 
     List<PriceSummary> summarizeAll(
             Long[] productIds, Integer[] salePrices, LocalDate[] pricedOns, LocalDate firstDay);
 
+    /**
+     * 보통 가격(최근 기록의 중간값)을 배열 순서대로 하나씩 돌려준다. 기록이 없으면 null이다. 짝수 건이면 가운데 두 값의 평균을 1원 단위로 반올림한다. 묶고 세는
+     * 규칙은 {@link #summarizeAll}과 같지만, 회원이 확인한 가격(USER_CONFIRMED)은 다른 날 확인한 10% 이내의 가격이 또 있을 때만 넣는다.
+     * 한 번 잘못 확인한 가격이 보통 가격을 움직이지 않으면서, 실제로 바뀐 가격은 따라가게 한다.
+     *
+     * <p>확인한 기록끼리 모두 견주면 건수의 제곱으로 느려진다. 그래서 가격순으로 세워 날짜가 다른 바로 아래(lower_price)와 바로 위(higher_price)
+     * 가격만 본다. 가장 가까운 가격이 10%를 넘으면 나머지도 모두 넘는다.
+     */
+    @Query(
+            nativeQuery = true,
+            value =
+                    """
+                    with target as (
+                        select t.position, t.product_id, p.price_group_key
+                        from unnest(cast(:productIds as bigint[]))
+                            with ordinality
+                            as t (product_id, position)
+                        join products p on p.id = t.product_id
+                    ),
+                    member as (
+                        select position, product_id from target
+                        union
+                        select t.position, p.id
+                        from target t
+                        join products p on p.price_group_key = t.price_group_key
+                    ),
+                    record as (
+                        select distinct m.position, r.captured_on, r.sale_price,
+                            r.source = 'USER_CONFIRMED' as is_confirmed
+                        from member m
+                        join price_records r on r.product_id = m.product_id
+                        where r.captured_on >= :firstDay
+                    ),
+                    adjacent as (
+                        select position, captured_on, sale_price,
+                            lag(captured_on) over by_price as lower_day,
+                            lag(sale_price) over by_price as lower_price,
+                            lead(captured_on) over by_price as higher_day,
+                            lead(sale_price) over by_price as higher_price
+                        from record
+                        where is_confirmed
+                        window by_price as (
+                            partition by position order by sale_price, captured_on)
+                    ),
+                    nearest as (
+                        select position, captured_on, sale_price,
+                            max(lower_price) filter (where lower_day <> captured_on) over (
+                                partition by position order by sale_price, captured_on
+                            ) as lower_price,
+                            min(higher_price) filter (where higher_day <> captured_on) over (
+                                partition by position order by sale_price desc, captured_on desc
+                            ) as higher_price
+                        from adjacent
+                    ),
+                    counted as (
+                        select position, captured_on, sale_price from record where not is_confirmed
+                        union
+                        select position, captured_on, sale_price
+                        from nearest
+                        where lower_price * bigint '10' >= sale_price * bigint '9'
+                            or sale_price * bigint '10' >= higher_price * bigint '9'
+                    ),
+                    ranked as (
+                        select position, sale_price,
+                            row_number() over (partition by position order by sale_price) as rank,
+                            count(*) over (partition by position) as record_count
+                        from counted
+                    )
+                    select
+                        cast(round(avg(r.sale_price) filter (
+                            where r.rank in ((r.record_count + 1) / 2, (r.record_count + 2) / 2)
+                        )) as integer) as usual_price
+                    from target t
+                    left join ranked r on r.position = t.position
+                    group by t.position
+                    order by t.position
+                    """)
+    List<Integer> findUsualPrices(Long[] productIds, LocalDate firstDay);
+
     /** 최근 날짜부터, 같은 날은 낮은 가격부터. 날짜와 판매가가 같은 기록은 이 상품의 것을 우선해 하나만 돌려준다. */
     @Query(
             nativeQuery = true,

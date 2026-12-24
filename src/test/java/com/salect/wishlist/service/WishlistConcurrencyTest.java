@@ -2,6 +2,8 @@ package com.salect.wishlist.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.salect.global.error.BusinessException;
+import com.salect.global.error.ErrorCode;
 import com.salect.support.Concurrently;
 import com.salect.support.ServiceDbTest;
 import com.salect.wishlist.dto.WishlistAddItemRequest;
@@ -207,6 +209,97 @@ class WishlistConcurrencyTest {
                         });
 
         assertThat(results).doesNotHaveAnyElementsOfTypes(Exception.class);
+    }
+
+    @RepeatedTest(10)
+    @DisplayName("같은 가격을 동시에 여러 번 확인해도 오류 없이 한 건만 남는다")
+    void confirmPrice_severalTimesConcurrently_recordsOnce() throws Exception {
+        Long itemId = addWaitingItem(userId);
+
+        List<Object> results =
+                Concurrently.run(
+                        () -> wishlistService.confirmPrice(userId, itemId, 400),
+                        () -> wishlistService.confirmPrice(userId, itemId, 400),
+                        () -> wishlistService.confirmPrice(userId, itemId, 400));
+
+        assertThat(results).hasOnlyElementsOfType(WishlistItemResponse.class);
+        assertThat(count("price_records where source = 'USER_CONFIRMED'")).isEqualTo(1);
+    }
+
+    @RepeatedTest(10)
+    @DisplayName("두 회원이 같은 가격을 동시에 확인해도 오류 없이 한 건만 남는다")
+    void confirmPrice_byTwoUsers_recordsOnce() throws Exception {
+        Long mine = addWaitingItem(userId);
+        Long others = addWaitingItem(otherUserId);
+
+        List<Object> results =
+                Concurrently.run(
+                        () -> wishlistService.confirmPrice(userId, mine, 400),
+                        () -> wishlistService.confirmPrice(otherUserId, others, 400));
+
+        assertThat(results).hasOnlyElementsOfType(WishlistItemResponse.class);
+        assertThat(count("price_records where source = 'USER_CONFIRMED'")).isEqualTo(1);
+    }
+
+    @RepeatedTest(10)
+    @DisplayName("확인과 수정이 겹쳐도 오류가 없고 고친 가격은 기록되지 않는다")
+    void confirmPriceAndUpdate_concurrently_neverRecordsEditedPrice() throws Exception {
+        Long itemId = addWaitingItem(userId);
+
+        List<Object> results =
+                Concurrently.run(
+                        () -> wishlistService.confirmPrice(userId, itemId, 400),
+                        () ->
+                                wishlistService.update(
+                                        userId,
+                                        itemId,
+                                        new WishlistUpdateRequest(null, 450, null, null)));
+
+        assertThat(results).hasOnlyElementsOfType(WishlistItemResponse.class);
+        assertThat(wishlistService.getItems(userId).items().getFirst().salePrice()).isEqualTo(450);
+        assertThat(count("price_records where sale_price = 450")).isZero();
+    }
+
+    @RepeatedTest(10)
+    @DisplayName("확인과 삭제가 겹치면 확인은 성공하거나 W001로 끝난다")
+    void confirmPriceAndDelete_concurrently_succeedOrNotFound() throws Exception {
+        Long itemId = addWaitingItem(userId);
+
+        List<Object> results =
+                Concurrently.run(
+                        () -> wishlistService.confirmPrice(userId, itemId, 400),
+                        () -> {
+                            wishlistService.delete(userId, List.of(itemId));
+                            return "done";
+                        });
+
+        if (results.getFirst() instanceof Exception) {
+            assertThat(results.getFirst())
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            e ->
+                                    assertThat(e.getErrorCode())
+                                            .isEqualTo(ErrorCode.WISHLIST_ITEM_NOT_FOUND));
+        } else {
+            assertThat(results.getFirst()).isInstanceOf(WishlistItemResponse.class);
+        }
+        assertThat(results.get(1)).isEqualTo("done");
+        assertThat(count("wishlist_items where user_id = " + userId)).isZero();
+    }
+
+    // 1,000원 기록이 있는 상품을 400원에 담아 확인을 기다리게 한다
+    private Long addWaitingItem(Long owner) {
+        wishlistService.add(createUser(), new WishlistAddRequest(List.of(item(1))));
+        WishlistAddItemRequest outlier =
+                new WishlistAddItemRequest(
+                        "브랜드", "상품 1", null, null, 400, null, CAPTURED_AT, false);
+        WishlistAddResult result =
+                wishlistService
+                        .add(owner, new WishlistAddRequest(List.of(outlier)))
+                        .results()
+                        .getFirst();
+        assertThat(result.priceCheck()).isNotNull();
+        return result.item().id();
     }
 
     /**

@@ -96,6 +96,12 @@ public class WishlistPriceRecordService {
         LocalDate addedOn = KoreanDate.of(item.getAddedAt());
         List<RecordedPrice> sameDay =
                 records.stream().filter(record -> record.recordedOn().equals(addedOn)).toList();
+        // 처음 담은 가격이 기록에 없으면 그날의 기록은 다른 회원의 것이다. 내가 담은 가격과 같은 기록에만 붙인다
+        if (!item.isAddedPriceRecorded()) {
+            return item.isPriceUnchangedSinceAdded()
+                    ? find(sameDay, addedOn, item.getSalePrice())
+                    : null;
+        }
         return sameDay.size() == 1
                 ? sameDay.getFirst()
                 : find(sameDay, addedOn, item.getSalePrice());

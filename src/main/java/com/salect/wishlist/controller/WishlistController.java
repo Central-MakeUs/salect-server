@@ -3,6 +3,7 @@ package com.salect.wishlist.controller;
 import com.salect.wishlist.dto.WishlistAddRequest;
 import com.salect.wishlist.dto.WishlistAddResponse;
 import com.salect.wishlist.dto.WishlistItemResponse;
+import com.salect.wishlist.dto.WishlistPriceConfirmRequest;
 import com.salect.wishlist.dto.WishlistPriceRecordsResponse;
 import com.salect.wishlist.dto.WishlistResponse;
 import com.salect.wishlist.dto.WishlistUpdateRequest;
@@ -57,6 +58,15 @@ public class WishlistController implements WishlistApiDocs {
             @PathVariable Long itemId,
             @RequestBody @Valid WishlistUpdateRequest request) {
         return wishlistService.update(userId, itemId, request);
+    }
+
+    @Override
+    @PostMapping("/api/v1/wishlist-items/{itemId}/price-confirmation")
+    public WishlistItemResponse confirmPrice(
+            @AuthenticationPrincipal Long userId,
+            @PathVariable Long itemId,
+            @RequestBody @Valid WishlistPriceConfirmRequest request) {
+        return wishlistService.confirmPrice(userId, itemId, request.salePrice());
     }
 
     @Override

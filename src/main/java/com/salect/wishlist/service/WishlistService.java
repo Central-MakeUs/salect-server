@@ -5,14 +5,18 @@ import com.salect.global.error.ErrorCode;
 import com.salect.product.domain.Product;
 import com.salect.product.service.CapturedPrice;
 import com.salect.product.service.CurrentPrice;
+import com.salect.product.service.PriceCheck;
+import com.salect.product.service.PriceCheckService;
 import com.salect.product.service.PriceComparison;
 import com.salect.product.service.PriceHistoryService;
 import com.salect.product.service.PriceRecordService;
 import com.salect.product.service.ProductCandidate;
+import com.salect.product.service.ProductPrice;
 import com.salect.product.service.ProductService;
 import com.salect.user.repository.UserRepository;
 import com.salect.wishlist.domain.ProductCategory;
 import com.salect.wishlist.domain.WishlistItem;
+import com.salect.wishlist.dto.PriceCheckResponse;
 import com.salect.wishlist.dto.WishlistAddItemRequest;
 import com.salect.wishlist.dto.WishlistAddRequest;
 import com.salect.wishlist.dto.WishlistAddResponse;
@@ -24,6 +28,7 @@ import com.salect.wishlist.dto.WishlistUpdateRequest;
 import com.salect.wishlist.repository.WishlistItemRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -35,9 +40,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 회원의 위시리스트를 담고, 보여 주고, 고치고, 지운다.
+ * 회원의 위시리스트를 담고, 보여 주고, 고치고, 지우며, 이상한 가격은 회원이 확인한 뒤에 공용 기록에 넣는다.
  *
- * <p>쓰기는 모두 회원 행부터 잠가 같은 회원의 담기·수정·삭제·탈퇴를 차례로 처리한다.
+ * <p>쓰기는 모두 회원 행부터 잠가 같은 회원의 담기·수정·가격 확인·삭제·탈퇴를 차례로 처리한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -50,6 +55,7 @@ public class WishlistService {
     private final UserRepository userRepository;
     private final WishlistItemRepository wishlistItemRepository;
     private final ProductService productService;
+    private final PriceCheckService priceCheckService;
     private final PriceRecordService priceRecordService;
     private final PriceHistoryService priceHistoryService;
     private final Clock clock;
@@ -62,13 +68,13 @@ public class WishlistService {
                 .findByIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
         List<Capture> captures = toCaptures(request.items());
-        recordPrices(captures);
-
         Map<Long, WishlistItem> itemsByProduct =
                 wishlistItemRepository.findAllByUser(userId).stream()
                         .collect(
                                 Collectors.toMap(
                                         item -> item.getProduct().getId(), Function.identity()));
+        recordPrices(captures, itemsByProduct);
+
         List<AddedItem> added = new ArrayList<>();
         for (Capture capture : captures) {
             WishlistItem existing = itemsByProduct.get(capture.product().getId());
@@ -81,7 +87,7 @@ public class WishlistService {
             }
             WishlistItem newItem = wishlistItemRepository.save(capture.toItem(userId));
             itemsByProduct.put(capture.product().getId(), newItem);
-            added.add(AddedItem.of(WishlistAddStatus.ADDED, null, newItem));
+            added.add(AddedItem.of(WishlistAddStatus.ADDED, null, newItem, capture));
         }
         return new WishlistAddResponse(toResults(added));
     }
@@ -93,12 +99,7 @@ public class WishlistService {
     /** 보낸 값만 바꾼다. 없는 상품과 남의 상품은 구분하지 않는다. */
     @Transactional
     public WishlistItemResponse update(Long userId, Long itemId, WishlistUpdateRequest request) {
-        WishlistItem item =
-                userRepository
-                        .findByIdForUpdate(userId)
-                        .flatMap(user -> wishlistItemRepository.findOwned(itemId, userId))
-                        .orElseThrow(
-                                () -> new BusinessException(ErrorCode.WISHLIST_ITEM_NOT_FOUND));
+        WishlistItem item = findOwnedForUpdate(userId, itemId);
         if (request.name() != null) {
             item.rename(request.name());
         }
@@ -110,6 +111,25 @@ public class WishlistService {
         }
         if (request.isMustBuy() != null) {
             item.changeMustBuy(request.isMustBuy());
+        }
+        return toResponses(List.of(item)).getFirst();
+    }
+
+    /**
+     * 확인을 기다리던 가격을 공용 기록에 넣는다. 기다리는 가격이 없으면 아무것도 바꾸지 않아 여러 번 불러도 된다. salePrice는 회원이 화면에서 본 가격이다. 그
+     * 사이 다른 가격으로 바뀌었으면 회원이 보지 않은 가격이므로 기록하지 않고 계속 기다린다.
+     */
+    @Transactional
+    public WishlistItemResponse confirmPrice(Long userId, Long itemId, int salePrice) {
+        WishlistItem item = findOwnedForUpdate(userId, itemId);
+        if (item.isPriceCheckNeeded() && item.getSalePrice() == salePrice) {
+            priceRecordService.recordConfirmed(
+                    new CapturedPrice(
+                            item.getProduct().getId(),
+                            item.getSalePrice(),
+                            item.getCouponPrice(),
+                            item.getPricedAt()));
+            item.confirmPrice();
         }
         return toResponses(List.of(item)).getFirst();
     }
@@ -130,6 +150,13 @@ public class WishlistService {
         wishlistItemRepository.deleteByUser(userId);
     }
 
+    private WishlistItem findOwnedForUpdate(Long userId, Long itemId) {
+        return userRepository
+                .findByIdForUpdate(userId)
+                .flatMap(user -> wishlistItemRepository.findOwned(itemId, userId))
+                .orElseThrow(() -> new BusinessException(ErrorCode.WISHLIST_ITEM_NOT_FOUND));
+    }
+
     private List<Capture> toCaptures(List<WishlistAddItemRequest> requests) {
         Instant now = clock.instant();
         List<Product> products =
@@ -142,16 +169,30 @@ public class WishlistService {
                                                                 request.brand(), request.name()))
                                         .toList())
                         .products();
+        List<PriceCheck> checks =
+                priceCheckService.checkAll(
+                        IntStream.range(0, requests.size())
+                                .mapToObj(
+                                        i ->
+                                                new ProductPrice(
+                                                        products.get(i).getId(),
+                                                        requests.get(i).salePrice()))
+                                .toList());
         return IntStream.range(0, requests.size())
-                .mapToObj(i -> Capture.of(products.get(i), requests.get(i), now))
+                .mapToObj(i -> Capture.of(products.get(i), requests.get(i), checks.get(i), now))
                 .toList();
     }
 
-    // 회원이 직접 입력한 값은 확인된 가격이 아니라서 모두가 쓰는 기록에 남기지 않는다
-    private void recordPrices(List<Capture> captures) {
+    // 회원이 직접 입력한 값은 확인된 가격이 아니라서 모두가 쓰는 기록에 남기지 않는다. 다시 보낸 캡처는 이미 기록했거나 확인을 기다리는
+    // 가격이라 건너뛴다. 그 사이 보통 가격이 바뀌었다고 여기서 넣으면 회원의 확인을 건너뛰거나 확인한 기록과 겹친다
+    private void recordPrices(List<Capture> captures, Map<Long, WishlistItem> itemsByProduct) {
         priceRecordService.record(
                 captures.stream()
-                        .filter(capture -> !capture.isManualInput())
+                        .filter(Capture::isRecordable)
+                        .filter(
+                                capture ->
+                                        !capture.isPriceOf(
+                                                itemsByProduct.get(capture.product().getId())))
                         .map(
                                 capture ->
                                         new CapturedPrice(
@@ -169,9 +210,10 @@ public class WishlistService {
                 capture.subCategory(),
                 capture.salePrice(),
                 capture.couponPrice(),
-                capture.capturedAt());
+                capture.capturedAt(),
+                capture.isPriceCheckNeeded());
         Integer previousSalePrice = item.getSalePrice() == before ? null : before;
-        return AddedItem.of(WishlistAddStatus.ALREADY_IN, previousSalePrice, item);
+        return AddedItem.of(WishlistAddStatus.ALREADY_IN, previousSalePrice, item, capture);
     }
 
     private List<WishlistAddResult> toResults(List<AddedItem> added) {
@@ -204,24 +246,39 @@ public class WishlistService {
             WishlistAddStatus status,
             Integer previousSalePrice,
             CurrentPrice currentPrice,
-            WishlistItemResponse item) {
+            WishlistItemResponse item,
+            WishlistItem savedItem,
+            Capture capture) {
 
         static AddedItem of(
-                WishlistAddStatus status, Integer previousSalePrice, WishlistItem item) {
+                WishlistAddStatus status,
+                Integer previousSalePrice,
+                WishlistItem item,
+                Capture capture) {
             return new AddedItem(
                     status,
                     previousSalePrice,
                     currentPriceOf(item),
-                    WishlistItemResponse.from(item));
+                    WishlistItemResponse.from(item),
+                    item,
+                    capture);
         }
 
         WishlistAddResult toResult(PriceComparison comparison) {
             return new WishlistAddResult(
-                    status, previousSalePrice, item.withPriceComparison(comparison));
+                    status, previousSalePrice, item.withPriceComparison(comparison), priceCheck());
+        }
+
+        // 같은 상품이 뒤에 또 있어 가격이 바뀌었으면, 이 결과의 가격은 확인해도 기록되지 않으므로 묻지 않는다
+        private PriceCheckResponse priceCheck() {
+            boolean isWaiting = savedItem.isPriceCheckNeeded() && capture.isPriceOf(savedItem);
+            return isWaiting && !capture.isManualInput() && capture.usualPrice() != null
+                    ? new PriceCheckResponse(capture.usualPrice())
+                    : null;
         }
     }
 
-    /** 담을 상품과 캡처한 분류·가격. */
+    /** 담을 상품과 캡처한 분류·가격, 견줄 보통 가격. 견줄 기록이 없으면 usualPrice는 null이다. */
     private record Capture(
             Product product,
             ProductCategory category,
@@ -229,23 +286,48 @@ public class WishlistService {
             int salePrice,
             Integer couponPrice,
             Instant capturedAt,
-            boolean isManualInput) {
+            boolean isManualInput,
+            Integer usualPrice,
+            boolean isPriceCheckNeeded) {
 
-        // 기기 시계가 빨라 미래 시각이 오면, 그 시각이 될 때까지 새 가격을 반영하지 못하므로 지금으로 본다
-        static Capture of(Product product, WishlistAddItemRequest request, Instant now) {
+        // 기기 시계가 빨라 미래 시각이 오면, 그 시각이 될 때까지 새 가격을 반영하지 못하므로 지금으로 본다.
+        // 다시 보낸 캡처를 저장된 시각과 비교해 알아보도록 DB가 저장하는 마이크로초까지만 쓴다
+        static Capture of(
+                Product product, WishlistAddItemRequest request, PriceCheck check, Instant now) {
+            Instant capturedAt = request.capturedAt().isAfter(now) ? now : request.capturedAt();
             return new Capture(
                     product,
                     request.category(),
                     request.subCategory(),
                     request.salePrice(),
                     request.couponPrice(),
-                    request.capturedAt().isAfter(now) ? now : request.capturedAt(),
-                    request.isManualInput());
+                    capturedAt.truncatedTo(ChronoUnit.MICROS),
+                    request.isManualInput(),
+                    check.usualPrice(),
+                    check.isOutlier() && !request.isManualInput());
+        }
+
+        /** 회원의 확인 없이 바로 기록하는 가격인지. */
+        boolean isRecordable() {
+            return !isManualInput && !isPriceCheckNeeded;
+        }
+
+        /** 아직 담지 않은 상품이면 item은 null이다. */
+        boolean isPriceOf(WishlistItem item) {
+            return item != null && item.isPricedBy(salePrice, couponPrice, capturedAt);
         }
 
         WishlistItem toItem(Long userId) {
             return new WishlistItem(
-                    userId, product, category, subCategory, salePrice, couponPrice, capturedAt);
+                    userId,
+                    product,
+                    category,
+                    subCategory,
+                    salePrice,
+                    couponPrice,
+                    capturedAt,
+                    isPriceCheckNeeded,
+                    isRecordable());
         }
     }
 }

@@ -20,6 +20,7 @@ import com.salect.global.security.RestAuthEntryPoint;
 import com.salect.global.security.SecurityConfig;
 import com.salect.product.domain.PriceReliability;
 import com.salect.wishlist.domain.ProductCategory;
+import com.salect.wishlist.dto.PriceCheckResponse;
 import com.salect.wishlist.dto.PriceComparisonResponse;
 import com.salect.wishlist.dto.WishlistAddItemRequest;
 import com.salect.wishlist.dto.WishlistAddRequest;
@@ -87,7 +88,7 @@ class WishlistControllerTest {
     @MockitoBean private WishlistPriceRecordService priceRecordService;
 
     @Test
-    @DisplayName("담기 요청의 모든 값을 넘기고 상태, 이전 판매가, 상품을 준다")
+    @DisplayName("담기 요청의 모든 값을 넘기고 상태, 이전 판매가, 상품, 보통 가격을 준다")
     void add_validRequest_returnsResults() throws Exception {
         WishlistAddRequest expected =
                 new WishlistAddRequest(
@@ -106,7 +107,10 @@ class WishlistControllerTest {
                         new WishlistAddResponse(
                                 List.of(
                                         new WishlistAddResult(
-                                                WishlistAddStatus.ALREADY_IN, 52_000, ITEM))));
+                                                WishlistAddStatus.ALREADY_IN,
+                                                52_000,
+                                                ITEM,
+                                                new PriceCheckResponse(100_000)))));
 
         add("""
                         {"brand": "브랜드", "name": "Hoodie", "category": "TOP",
@@ -127,7 +131,8 @@ class WishlistControllerTest {
                                             "priceComparison": {"reliability": "OBSERVED",
                                               "lowestPrice": 51000,
                                               "lowestRecordedOn": "2026-12-02",
-                                              "discountRate": 4}}}]}""",
+                                              "discountRate": 4}},
+                                          "priceCheck": {"usualPrice": 100000}}]}""",
                                         JsonCompareMode.STRICT));
     }
 
@@ -361,6 +366,62 @@ class WishlistControllerTest {
                 .andExpect(jsonPath("$.code").value("W001"));
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {1, 30_000, 100_000_000})
+    @DisplayName("가격 확인은 화면에서 본 판매가를 넘기고 상품을 준다")
+    void confirmPrice_validPrice_returnsItem(int salePrice) throws Exception {
+        given(wishlistService.confirmPrice(42L, 1L, salePrice)).willReturn(ITEM);
+
+        confirmPrice(1, "{\"salePrice\": %d}".formatted(salePrice))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.salePrice").value(49_000));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{}",
+                "{\"salePrice\": null}",
+                "{\"salePrice\": 0}",
+                "{\"salePrice\": 100000001}"
+            })
+    @DisplayName("확인할 판매가가 없거나 범위를 벗어나면 salePrice의 C001이고 확인하지 않는다")
+    void confirmPrice_invalidPrice_hasFieldError(String body) throws Exception {
+        confirmPrice(1, body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"))
+                .andExpect(jsonPath("$.fieldErrors.length()").value(1))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("salePrice"));
+
+        then(wishlistService).shouldHaveNoInteractions();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "null", "{\"salePrice\": \"삼만원\"}", "{\"salePrice\": 3000000000}"})
+    @DisplayName("확인 본문이 없거나 숫자로 읽을 수 없으면 C001이고 확인하지 않는다")
+    void confirmPrice_unreadableBody_isRejected(String body) throws Exception {
+        confirmPrice(1, body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"));
+
+        then(wishlistService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @DisplayName("가격을 확인할 상품이 없으면 404(W001), 번호가 숫자가 아니면 400(C001)이다")
+    void confirmPrice_invalidItem_isRejected() throws Exception {
+        given(wishlistService.confirmPrice(42L, 1L, 30_000))
+                .willThrow(new BusinessException(ErrorCode.WISHLIST_ITEM_NOT_FOUND));
+
+        confirmPrice(1, "{\"salePrice\": 30000}")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("W001"));
+        confirmPrice("abc", "{\"salePrice\": 30000}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"));
+    }
+
     @Test
     @DisplayName("쉼표로 나눈 번호들을 지우고 본문 없이 204를 준다")
     void delete_ids_returnsNoContent() throws Exception {
@@ -442,6 +503,9 @@ class WishlistControllerTest {
         return Stream.of(
                 get(PATH),
                 get(PATH + "/1/price-records"),
+                post(PATH + "/1/price-confirmation")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"),
                 post(PATH).contentType(MediaType.APPLICATION_JSON).content("{}"),
                 patch(PATH + "/1").contentType(MediaType.APPLICATION_JSON).content("{}"),
                 delete(PATH).param("ids", "1"));
@@ -468,6 +532,13 @@ class WishlistControllerTest {
 
     private ResultActions update(String body) throws Exception {
         return perform(patch(PATH + "/1").contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private ResultActions confirmPrice(Object itemId, String body) throws Exception {
+        return perform(
+                post(PATH + "/" + itemId + "/price-confirmation")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body));
     }
 
     private ResultActions perform(MockHttpServletRequestBuilder request) throws Exception {

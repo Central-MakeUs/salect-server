@@ -14,6 +14,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -62,6 +63,14 @@ public class WishlistItem extends BaseTimeEntity {
     @Column(nullable = false)
     private boolean isMustBuy;
 
+    /** 지금 가격이 보통 가격과 크게 달라, 회원이 확인하기 전까지 가격 기록에 넣지 않은 상태. */
+    @Column(nullable = false)
+    private boolean isPriceCheckNeeded;
+
+    /** 처음 담은 가격이 가격 기록에 들어갔는지. 확인을 기다리거나 직접 입력해서 담았으면 false다. */
+    @Column(nullable = false)
+    private boolean isAddedPriceRecorded;
+
     public WishlistItem(
             Long userId,
             Product product,
@@ -69,7 +78,9 @@ public class WishlistItem extends BaseTimeEntity {
             String subCategory,
             int salePrice,
             Integer couponPrice,
-            Instant capturedAt) {
+            Instant capturedAt,
+            boolean isPriceCheckNeeded,
+            boolean isAddedPriceRecorded) {
         this.userId = userId;
         this.product = product;
         this.category = category;
@@ -78,6 +89,8 @@ public class WishlistItem extends BaseTimeEntity {
         this.couponPrice = couponPrice;
         this.pricedAt = capturedAt;
         this.addedAt = capturedAt;
+        this.isPriceCheckNeeded = isPriceCheckNeeded;
+        this.isAddedPriceRecorded = isAddedPriceRecorded;
     }
 
     /** 회원에게 보여 줄 이름. 고친 이름이 있으면 그 이름이다. */
@@ -94,26 +107,49 @@ public class WishlistItem extends BaseTimeEntity {
             String subCategory,
             int salePrice,
             Integer couponPrice,
-            Instant capturedAt) {
+            Instant capturedAt,
+            boolean isPriceCheckNeeded) {
         if (!capturedAt.isAfter(pricedAt)) {
             return;
         }
         this.salePrice = salePrice;
         this.couponPrice = couponPrice;
         this.pricedAt = capturedAt;
+        this.isPriceCheckNeeded = isPriceCheckNeeded;
         if (category != ProductCategory.ETC) {
             this.category = category;
             this.subCategory = subCategory;
         }
     }
 
-    /** 회원이 판매가를 고친다. 쿠폰가는 옛 판매가 기준이라 비운다. 지금과 같은 값이면 고친 것이 아니다. */
+    /** 회원이 판매가를 고친다. 쿠폰가는 옛 판매가 기준이라 비우고, 캡처한 가격이 아니므로 확인도 기다리지 않는다. 지금과 같은 값이면 고친 것이 아니다. */
     public void changeSalePrice(int salePrice, Instant now) {
         if (salePrice != this.salePrice) {
             this.salePrice = salePrice;
             this.couponPrice = null;
             this.pricedAt = now;
+            this.isPriceCheckNeeded = false;
         }
+    }
+
+    /** 지금 가격이 가격 기록에 들어갔다고 표시한다. */
+    public void confirmPrice() {
+        this.isPriceCheckNeeded = false;
+        if (isPriceUnchangedSinceAdded()) {
+            this.isAddedPriceRecorded = true;
+        }
+    }
+
+    /** 지금 가격이 이 캡처에서 온 것인지. 같은 캡처를 다시 보낸 때도 true다. */
+    public boolean isPricedBy(int salePrice, Integer couponPrice, Instant capturedAt) {
+        return this.salePrice == salePrice
+                && Objects.equals(this.couponPrice, couponPrice)
+                && this.pricedAt.equals(capturedAt);
+    }
+
+    /** 처음 담은 뒤로 가격을 고치거나 다시 캡처하지 않았는지. */
+    public boolean isPriceUnchangedSinceAdded() {
+        return pricedAt.equals(addedAt);
     }
 
     public void rename(String customName) {
