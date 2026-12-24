@@ -75,6 +75,7 @@ class WishlistServiceTest {
                                 76_300,
                                 68_670,
                                 CAPTURED_AT,
+                                false,
                                 false));
 
         WishlistItemResponse expected =
@@ -256,7 +257,15 @@ class WishlistServiceTest {
         WishlistAddResult result =
                 add(
                         new WishlistAddItemRequest(
-                                "브랜드", "Hoodie", null, null, 50_000, null, CAPTURED_AT, true));
+                                "브랜드",
+                                "Hoodie",
+                                null,
+                                null,
+                                50_000,
+                                null,
+                                CAPTURED_AT,
+                                true,
+                                false));
 
         assertThat(result.status()).isEqualTo(WishlistAddStatus.ADDED);
         assertThat(count("price_records")).isZero();
@@ -322,6 +331,7 @@ class WishlistServiceTest {
                                 40_000,
                                 null,
                                 CAPTURED_AT.plusSeconds(1),
+                                false,
                                 false));
 
         assertThat(result.item().salePrice()).isEqualTo(40_000);
@@ -682,13 +692,13 @@ class WishlistServiceTest {
     private static WishlistAddItemRequest item(
             String brand, String name, int salePrice, Integer couponPrice, Instant capturedAt) {
         return new WishlistAddItemRequest(
-                brand, name, null, null, salePrice, couponPrice, capturedAt, null);
+                brand, name, null, null, salePrice, couponPrice, capturedAt, null, false);
     }
 
     private static WishlistAddItemRequest categorized(
             ProductCategory category, String subCategory, Instant capturedAt) {
         return new WishlistAddItemRequest(
-                "브랜드", "Hoodie", category, subCategory, 50_000, null, capturedAt, false);
+                "브랜드", "Hoodie", category, subCategory, 50_000, null, capturedAt, false, false);
     }
 
     private static void assertCategory(

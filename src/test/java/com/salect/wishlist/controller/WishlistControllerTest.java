@@ -1,6 +1,8 @@
 package com.salect.wishlist.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
@@ -46,6 +48,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -101,6 +104,7 @@ class WishlistControllerTest {
                                         49_000,
                                         45_000,
                                         CAPTURED_AT,
+                                        true,
                                         true)));
         given(wishlistService.add(42L, expected))
                 .willReturn(
@@ -115,7 +119,8 @@ class WishlistControllerTest {
         add("""
                         {"brand": "브랜드", "name": "Hoodie", "category": "TOP",
                          "subCategory": "니트", "salePrice": 49000, "couponPrice": 45000,
-                         "capturedAt": "2026-12-20T05:12:00Z", "isManualInput": true}""")
+                         "capturedAt": "2026-12-20T05:12:00Z", "isManualInput": true,
+                         "isEdited": true}""")
                 .andExpect(status().isOk())
                 .andExpect(
                         content()
@@ -137,7 +142,7 @@ class WishlistControllerTest {
     }
 
     @Test
-    @DisplayName("필수 값만 보내면 분류는 ETC, 직접 입력은 아닌 것으로 본다")
+    @DisplayName("필수 값만 보내면 분류는 ETC, 직접 입력하거나 편집하지 않은 것으로 본다")
     void add_onlyRequiredFields_usesDefaults() throws Exception {
         add(VALID_ITEM).andExpect(status().isOk());
 
@@ -155,7 +160,28 @@ class WishlistControllerTest {
                                                 1_000,
                                                 null,
                                                 CAPTURED_AT,
+                                                false,
                                                 false))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ", \"capturedAt\": null"})
+    @DisplayName("capturedAt이 없거나 null이면 찍은 날짜를 모르는 캡처로 받는다")
+    void add_withoutCapturedAt_isAccepted(String capturedAt) throws Exception {
+        add("{\"name\": \"Hoodie\", \"salePrice\": 1000%s}".formatted(capturedAt))
+                .andExpect(status().isOk());
+
+        assertThat(addedItem().capturedAt()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, true", "false, false", "null, false"})
+    @DisplayName("isEdited는 true일 때만 편집한 캡처이고 null이면 false로 본다")
+    void add_isEdited_isPassed(String isEdited, boolean expected) throws Exception {
+        add("{\"name\": \"Hoodie\", \"salePrice\": 1000, \"isEdited\": %s}".formatted(isEdited))
+                .andExpect(status().isOk());
+
+        assertThat(addedItem().isEdited()).isEqualTo(expected);
     }
 
     static Stream<String> invalidItems() {
@@ -168,7 +194,6 @@ class WishlistControllerTest {
                 "{\"name\": \" \u3000\", %s, %s}".formatted(price, capturedAt),
                 "{\"name\": \"%s\", %s, %s}".formatted("가".repeat(201), price, capturedAt),
                 "{%s, %s}".formatted(name, capturedAt),
-                "{%s, %s}".formatted(name, price),
                 "{%s, \"salePrice\": 0, %s}".formatted(name, capturedAt),
                 "{%s, \"salePrice\": 100000001, %s}".formatted(name, capturedAt),
                 "{%s, %s, \"couponPrice\": 0, %s}".formatted(name, price, capturedAt),
@@ -521,6 +546,13 @@ class WishlistControllerTest {
                 .andExpect(jsonPath("$.code").value("A001"));
 
         then(wishlistService).shouldHaveNoInteractions();
+    }
+
+    private WishlistAddItemRequest addedItem() {
+        ArgumentCaptor<WishlistAddRequest> request =
+                ArgumentCaptor.forClass(WishlistAddRequest.class);
+        then(wishlistService).should().add(eq(42L), request.capture());
+        return request.getValue().items().getFirst();
     }
 
     private ResultActions add(String... items) throws Exception {

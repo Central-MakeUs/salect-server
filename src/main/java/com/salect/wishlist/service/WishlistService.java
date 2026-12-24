@@ -28,6 +28,7 @@ import com.salect.wishlist.dto.WishlistResponse;
 import com.salect.wishlist.dto.WishlistUpdateRequest;
 import com.salect.wishlist.repository.WishlistItemRepository;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -43,7 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 회원의 위시리스트를 담고, 보여 주고, 고치고, 지우며, 이상한 가격은 회원이 확인한 뒤에 공용 기록에 넣는다.
  *
- * <p>쓰기는 모두 회원 행부터 잠가 같은 회원의 담기·수정·가격 확인·삭제·탈퇴를 차례로 처리한다. 데모 회원이 담거나 확인한 가격은 공용 기록에 넣지 않는다.
+ * <p>쓰기는 모두 회원 행부터 잠가 같은 회원의 담기·수정·가격 확인·삭제·탈퇴를 차례로 처리한다. 데모 회원이 담거나 확인한 가격과, 오래됐거나 찍은 날짜를 모르거나 편집한
+ * 캡처의 가격은 공용 기록에 넣지 않는다.
  */
 @Service
 @RequiredArgsConstructor
@@ -52,6 +54,9 @@ public class WishlistService {
 
     private static final int MAX_ITEMS = 500;
     private static final int MAX_DELETE_COUNT = 500;
+
+    /** 찍은 지 이보다 오래된 캡처의 가격은 지금 가격으로 보지 않아 공용 기록에 넣지 않는다. */
+    private static final Duration MAX_RECORDABLE_AGE = Duration.ofDays(7);
 
     private final UserRepository userRepository;
     private final WishlistItemRepository wishlistItemRepository;
@@ -125,8 +130,8 @@ public class WishlistService {
     }
 
     /**
-     * 확인을 기다리던 가격을 공용 기록에 넣는다. 기다리는 가격이 없으면 아무것도 바꾸지 않아 여러 번 불러도 된다. salePrice는 회원이 화면에서 본 가격이다. 그
-     * 사이 다른 가격으로 바뀌었으면 회원이 보지 않은 가격이므로 기록하지 않고 계속 기다린다.
+     * 확인을 기다리던 가격을 공용 기록에 넣는다. 담을 때 기록하지 않기로 한 캡처면 기다리는 상태만 푼다. 기다리는 가격이 없으면 아무것도 바꾸지 않아 여러 번 불러도
+     * 된다. salePrice는 회원이 화면에서 본 가격이다. 그 사이 다른 가격으로 바뀌었으면 회원이 보지 않은 가격이므로 기록하지 않고 계속 기다린다.
      */
     @Transactional
     public WishlistItemResponse confirmPrice(Long userId, Long itemId, int salePrice) {
@@ -137,7 +142,8 @@ public class WishlistService {
                                 () -> new BusinessException(ErrorCode.WISHLIST_ITEM_NOT_FOUND));
         WishlistItem item = findOwned(userId, itemId);
         if (item.isPriceCheckNeeded() && item.getSalePrice() == salePrice) {
-            if (!user.isDemo()) {
+            boolean isRecordable = item.isRecordableOnConfirm() && !user.isDemo();
+            if (isRecordable) {
                 priceRecordService.recordConfirmed(
                         new CapturedPrice(
                                 item.getProduct().getId(),
@@ -145,7 +151,7 @@ public class WishlistService {
                                 item.getCouponPrice(),
                                 item.getPricedAt()));
             }
-            item.confirmPrice(!user.isDemo());
+            item.confirmPrice(isRecordable);
         }
         return toResponses(List.of(item)).getFirst();
     }
@@ -226,7 +232,8 @@ public class WishlistService {
                 capture.salePrice(),
                 capture.couponPrice(),
                 capture.capturedAt(),
-                capture.isPriceCheckNeeded());
+                capture.isPriceCheckNeeded(),
+                capture.isTrusted());
         Integer previousSalePrice = item.getSalePrice() == before ? null : before;
         return AddedItem.of(WishlistAddStatus.ALREADY_IN, previousSalePrice, item, capture);
     }
@@ -293,7 +300,10 @@ public class WishlistService {
         }
     }
 
-    /** 담을 상품과 캡처한 분류·가격, 견줄 보통 가격. 견줄 기록이 없으면 usualPrice는 null이다. */
+    /**
+     * 담을 상품과 캡처한 분류·가격, 견줄 보통 가격. 견줄 기록이 없으면 usualPrice는 null이다. isTrusted는 캡처한 가격을 찍은 날의 가격으로 믿고
+     * 공용 기록에 넣어도 되는지다.
+     */
     private record Capture(
             Product product,
             ProductCategory category,
@@ -303,13 +313,17 @@ public class WishlistService {
             Instant capturedAt,
             boolean isManualInput,
             Integer usualPrice,
-            boolean isPriceCheckNeeded) {
+            boolean isPriceCheckNeeded,
+            boolean isTrusted) {
 
-        // 기기 시계가 빨라 미래 시각이 오면, 그 시각이 될 때까지 새 가격을 반영하지 못하므로 지금으로 본다.
+        // 찍은 날짜를 모르면 지금 찍은 것으로 본다. 기기 시계가 빨라 미래 시각이 와도, 그 시각이 될 때까지 새 가격을 반영하지 못하므로 지금으로 본다.
         // 다시 보낸 캡처를 저장된 시각과 비교해 알아보도록 DB가 저장하는 마이크로초까지만 쓴다
         static Capture of(
                 Product product, WishlistAddItemRequest request, PriceCheck check, Instant now) {
-            Instant capturedAt = request.capturedAt().isAfter(now) ? now : request.capturedAt();
+            boolean isDateUnknown = request.capturedAt() == null;
+            Instant capturedAt =
+                    isDateUnknown || request.capturedAt().isAfter(now) ? now : request.capturedAt();
+            boolean isTooOld = capturedAt.isBefore(now.minus(MAX_RECORDABLE_AGE));
             return new Capture(
                     product,
                     request.category(),
@@ -319,12 +333,13 @@ public class WishlistService {
                     capturedAt.truncatedTo(ChronoUnit.MICROS),
                     request.isManualInput(),
                     check.usualPrice(),
-                    check.isOutlier() && !request.isManualInput());
+                    check.isOutlier() && !request.isManualInput(),
+                    !isDateUnknown && !isTooOld && !request.isEdited());
         }
 
         /** 회원의 확인 없이 바로 기록하는 가격인지. */
         boolean isRecordable() {
-            return !isManualInput && !isPriceCheckNeeded;
+            return isTrusted && !isManualInput && !isPriceCheckNeeded;
         }
 
         /** 아직 담지 않은 상품이면 item은 null이다. */
@@ -342,6 +357,7 @@ public class WishlistService {
                     couponPrice,
                     capturedAt,
                     isPriceCheckNeeded,
+                    isTrusted,
                     isRecordable() && !user.isDemo());
         }
     }

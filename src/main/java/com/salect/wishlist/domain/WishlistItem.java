@@ -67,7 +67,11 @@ public class WishlistItem extends BaseTimeEntity {
     @Column(nullable = false)
     private boolean isPriceCheckNeeded;
 
-    /** 처음 담은 가격이 가격 기록에 들어갔는지. 확인을 기다리거나 직접 입력했거나 데모 회원이 담았으면 false다. */
+    /** 지금 가격을 회원이 맞다고 확인하면 가격 기록에 넣어도 되는지. 담을 때의 판단이라 나중에 확인해도 바뀌지 않는다. */
+    @Column(nullable = false)
+    private boolean isRecordableOnConfirm;
+
+    /** 처음 담은 가격이 가격 기록에 들어갔는지. 확인을 기다리거나, 기록하지 않는 캡처·직접 입력이거나, 데모 회원이 담았으면 false다. */
     @Column(nullable = false)
     private boolean isAddedPriceRecorded;
 
@@ -80,6 +84,7 @@ public class WishlistItem extends BaseTimeEntity {
             Integer couponPrice,
             Instant capturedAt,
             boolean isPriceCheckNeeded,
+            boolean isRecordableOnConfirm,
             boolean isAddedPriceRecorded) {
         this.userId = userId;
         this.product = product;
@@ -90,6 +95,7 @@ public class WishlistItem extends BaseTimeEntity {
         this.pricedAt = capturedAt;
         this.addedAt = capturedAt;
         this.isPriceCheckNeeded = isPriceCheckNeeded;
+        this.isRecordableOnConfirm = isRecordableOnConfirm;
         this.isAddedPriceRecorded = isAddedPriceRecorded;
     }
 
@@ -108,7 +114,8 @@ public class WishlistItem extends BaseTimeEntity {
             int salePrice,
             Integer couponPrice,
             Instant capturedAt,
-            boolean isPriceCheckNeeded) {
+            boolean isPriceCheckNeeded,
+            boolean isRecordableOnConfirm) {
         if (!capturedAt.isAfter(pricedAt)) {
             return;
         }
@@ -116,6 +123,7 @@ public class WishlistItem extends BaseTimeEntity {
         this.couponPrice = couponPrice;
         this.pricedAt = capturedAt;
         this.isPriceCheckNeeded = isPriceCheckNeeded;
+        this.isRecordableOnConfirm = isRecordableOnConfirm;
         if (category != ProductCategory.ETC) {
             this.category = category;
             this.subCategory = subCategory;
