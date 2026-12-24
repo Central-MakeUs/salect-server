@@ -8,12 +8,17 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Getter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /** 회원. 로그인 수단은 따로 연결하므로 여기에는 두지 않는다. */
 @Entity
 @Table(name = "users")
 @Getter
 public class User extends BaseTimeEntity {
+
+    public static final int MAX_MUSINSA_GRADE = 9;
+    public static final int MAX_BUDGET = 100_000_000;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -23,9 +28,25 @@ public class User extends BaseTimeEntity {
     @Column(nullable = false)
     private boolean isDemo;
 
+    /** 무신사 등급. 선택하지 않았으면 null이다. */
+    @JdbcTypeCode(SqlTypes.SMALLINT)
+    private Integer musinsaGrade;
+
+    /** 예산(원). 정하지 않았으면 null이다. */
+    private Integer budget;
+
     public static User demo() {
         User user = new User();
         user.isDemo = true;
         return user;
+    }
+
+    /** null이면 선택하지 않은 상태로 되돌린다. */
+    public void changeMusinsaGrade(Integer musinsaGrade) {
+        this.musinsaGrade = musinsaGrade;
+    }
+
+    public void changeBudget(int budget) {
+        this.budget = budget;
     }
 }

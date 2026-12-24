@@ -1,0 +1,204 @@
+package com.salect.user.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doAnswer;
+
+import com.salect.auth.domain.SocialProvider;
+import com.salect.auth.service.SocialAccountService;
+import com.salect.global.error.BusinessException;
+import com.salect.global.error.ErrorCode;
+import com.salect.global.security.JwtConfig;
+import com.salect.global.security.SocialAuthorizationRevoker;
+import com.salect.global.security.SocialIdTokenVerifier;
+import com.salect.global.security.SocialUnlinker;
+import com.salect.support.Concurrently;
+import com.salect.support.ServiceDbTest;
+import com.salect.terms.service.TermsService;
+import com.salect.user.dto.UserResponse;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
+import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.invocation.InvocationOnMock;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** 회원 설정의 저장과 조회, 동시에 온 저장과 탈퇴를 실제 PostgreSQL에서 확인한다. */
+@ServiceDbTest
+@Import({WithdrawalServiceTest.Services.class, JwtConfig.class})
+class UserServiceTest {
+
+    @Autowired private UserService userService;
+    @Autowired private UserDeletionService userDeletionService;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private TransactionTemplate transactionTemplate;
+    @MockitoSpyBean private SocialAccountService socialAccountService;
+    @MockitoSpyBean private TermsService termsService;
+    @MockitoBean private SocialIdTokenVerifier idTokenVerifier;
+    @MockitoBean private SocialUnlinker unlinker;
+    @MockitoBean private SocialAuthorizationRevoker revoker;
+
+    private Long userId;
+
+    @BeforeEach
+    void setUp() {
+        userId = insertUser();
+    }
+
+    @Test
+    @DisplayName("소셜 계정이 없고 아무것도 정하지 않은 회원은 모든 값이 null이다")
+    void getMe_nothingSet_returnsNulls() {
+        assertThat(userService.getMe(userId)).isEqualTo(new UserResponse(null, null, null));
+    }
+
+    @ParameterizedTest
+    @EnumSource(SocialProvider.class)
+    @DisplayName("본인에게 연결된 소셜 계정의 제공자를 준다")
+    void getMe_socialUser_returnsProvider(SocialProvider provider) {
+        SocialProvider otherProvider =
+                provider == SocialProvider.KAKAO ? SocialProvider.APPLE : SocialProvider.KAKAO;
+        linkSocialAccount(insertUser(), otherProvider);
+        linkSocialAccount(userId, provider);
+
+        assertThat(userService.getMe(userId).provider()).isEqualTo(provider);
+    }
+
+    @Test
+    @DisplayName("저장한 값은 응답과 다음 조회에 나오고, 다른 회원은 바뀌지 않는다")
+    void change_savesOwnSettingsOnly() {
+        Long otherUserId = insertUser();
+
+        userService.changeBudget(userId, 300_000);
+        UserResponse changed = userService.changeMusinsaGrade(userId, 3);
+
+        assertThat(changed).isEqualTo(new UserResponse(null, 3, 300_000));
+        assertThat(userService.getMe(userId)).isEqualTo(changed);
+        assertThat(userService.getMe(otherUserId)).isEqualTo(new UserResponse(null, null, null));
+    }
+
+    @Test
+    @DisplayName("등급을 null로 되돌려도 예산은 그대로다")
+    void changeMusinsaGrade_null_clearsGradeOnly() {
+        userService.changeBudget(userId, 300_000);
+        userService.changeMusinsaGrade(userId, 3);
+
+        userService.changeMusinsaGrade(userId, null);
+
+        assertThat(userService.getMe(userId)).isEqualTo(new UserResponse(null, null, 300_000));
+    }
+
+    @Test
+    @DisplayName("예산 저장이 커밋되기 전에 온 등급 저장은 기다렸다가 예산을 덮어쓰지 않고 저장한다")
+    void changeMusinsaGrade_duringChangeBudget_keepsBudget() throws Exception {
+        CompletableFuture<UserResponse> gradeChange =
+                transactionTemplate.execute(
+                        status -> {
+                            userService.changeBudget(userId, 300_000);
+                            CompletableFuture<UserResponse> started =
+                                    CompletableFuture.supplyAsync(
+                                            () -> userService.changeMusinsaGrade(userId, 3));
+                            assertThat(started)
+                                    .as("앞선 저장이 끝날 때까지 기다려야 한다")
+                                    .failsWithin(500, TimeUnit.MILLISECONDS);
+                            return started;
+                        });
+
+        assertThat(gradeChange.get(10, TimeUnit.SECONDS))
+                .isEqualTo(new UserResponse(null, 3, 300_000));
+        assertThat(userService.getMe(userId)).isEqualTo(new UserResponse(null, 3, 300_000));
+    }
+
+    @RepeatedTest(20)
+    @DisplayName("등급과 예산을 동시에 저장해도 둘 다 남는다")
+    void change_concurrently_keepsBoth() throws Exception {
+        List<Object> results =
+                Concurrently.run(
+                        () -> userService.changeBudget(userId, 300_000),
+                        () -> userService.changeMusinsaGrade(userId, 3));
+
+        assertThat(results).allSatisfy(r -> assertThat(r).isInstanceOf(UserResponse.class));
+        assertThat(userService.getMe(userId)).isEqualTo(new UserResponse(null, 3, 300_000));
+    }
+
+    static Stream<Named<UserRequest>> requests() {
+        return Stream.of(
+                Named.of("내 정보 조회", UserService::getMe),
+                Named.of("동의 내역 조회", UserService::getTermsAgreements),
+                Named.of("예산 저장", (service, id) -> service.changeBudget(id, 300_000)),
+                Named.of("등급 저장", (service, id) -> service.changeMusinsaGrade(id, 3)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("requests")
+    @DisplayName("탈퇴한 회원이면 A001이다")
+    void anyRequest_withdrawnUser_isUnauthorized(UserRequest request) {
+        userDeletionService.delete(userId, List.of());
+
+        assertUnauthorized(request);
+    }
+
+    @Test
+    @DisplayName("내 정보를 조회하는 사이에 탈퇴하면, 제공자가 빠진 정보를 주지 않고 A001로 끝난다")
+    void getMe_withdrawnMeanwhile_isUnauthorized() {
+        linkSocialAccount(userId, SocialProvider.KAKAO);
+        doAnswer(this::withdrawThenCall).when(socialAccountService).findProvider(userId);
+
+        assertUnauthorized(UserService::getMe);
+    }
+
+    @Test
+    @DisplayName("동의 내역을 조회하는 사이에 탈퇴하면, 빈 내역을 주지 않고 A001로 끝난다")
+    void getTermsAgreements_withdrawnMeanwhile_isUnauthorized() {
+        doAnswer(this::withdrawThenCall).when(termsService).getAgreements(userId);
+
+        assertUnauthorized(UserService::getTermsAgreements);
+    }
+
+    /** 다른 요청의 탈퇴가 먼저 커밋된 뒤에 원래 메서드를 부른다. */
+    private Object withdrawThenCall(InvocationOnMock invocation) throws Throwable {
+        CompletableFuture.runAsync(() -> userDeletionService.delete(userId, List.of()))
+                .get(10, TimeUnit.SECONDS);
+        return invocation.callRealMethod();
+    }
+
+    private void assertUnauthorized(UserRequest request) {
+        assertThatThrownBy(() -> request.send(userService, userId))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNAUTHORIZED));
+    }
+
+    private Long insertUser() {
+        return jdbc.queryForObject(
+                "insert into users (created_at, updated_at) values (now(), now()) returning id",
+                Long.class);
+    }
+
+    private void linkSocialAccount(Long id, SocialProvider provider) {
+        jdbc.update(
+                "insert into social_accounts"
+                        + " (user_id, provider, provider_user_id, created_at, updated_at)"
+                        + " values (?, ?, ?, now(), now())",
+                id,
+                provider.name(),
+                "social-" + id);
+    }
+
+    @FunctionalInterface
+    interface UserRequest {
+        Object send(UserService service, Long userId);
+    }
+}

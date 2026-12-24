@@ -1,5 +1,11 @@
 package com.salect.user.controller;
 
+import com.salect.global.error.ErrorCode;
+import com.salect.global.swagger.ApiErrorCodes;
+import com.salect.terms.dto.TermsAgreementsResponse;
+import com.salect.user.dto.BudgetUpdateRequest;
+import com.salect.user.dto.MusinsaGradeUpdateRequest;
+import com.salect.user.dto.UserResponse;
 import com.salect.user.dto.WithdrawalResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -13,6 +19,37 @@ import jakarta.servlet.http.HttpServletRequest;
 public interface UserApiDocs {
 
     String APPLE_AUTHORIZATION_CODE = "Apple-Authorization-Code";
+
+    @Operation(
+            summary = "내 정보 조회",
+            description =
+                    """
+                    가입한 소셜 계정의 제공자와 내 설정을 준다. 필드는 항상 있고, 값이 없으면 null이다.
+                    provider는 데모 회원만 null이고, musinsaGrade와 budget은 정하지 않았으면 null이다.""")
+    UserResponse getMe(Long userId);
+
+    @Operation(
+            summary = "예산 저장",
+            description = "budget은 필수이고 1~100000000 정수(원)다. 비울 수 없다. 바뀐 내 정보를 준다.")
+    @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE})
+    UserResponse changeBudget(Long userId, BudgetUpdateRequest request);
+
+    @Operation(
+            summary = "무신사 등급 저장",
+            description =
+                    """
+                    musinsaGrade는 1~9 정수다. null이면 선택하지 않은 상태로 되돌린다.
+                    musinsaGrade를 빼고 {}만 보내도 null과 같다. 바뀐 내 정보를 준다.""")
+    @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE})
+    UserResponse changeMusinsaGrade(Long userId, MusinsaGradeUpdateRequest request);
+
+    @Operation(
+            summary = "내 약관 동의 내역 조회",
+            description =
+                    """
+                    내가 동의한 내역을 모두 준다. 현재 약관 목록과 같은 순서이고, 같은 종류는 최근에 동의한 것부터 준다.
+                    title은 그 종류의 현재 약관 제목이고, version은 동의한 버전이다.""")
+    TermsAgreementsResponse getTermsAgreements(Long userId);
 
     @Operation(
             summary = "회원 탈퇴",
