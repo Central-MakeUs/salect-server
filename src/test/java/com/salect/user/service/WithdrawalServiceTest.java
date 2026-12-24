@@ -23,6 +23,7 @@ import com.salect.global.security.JwtConfig;
 import com.salect.global.security.SocialAuthorizationRevoker;
 import com.salect.global.security.SocialIdTokenVerifier;
 import com.salect.global.security.SocialUnlinker;
+import com.salect.notification.service.UserDeviceService;
 import com.salect.product.service.ProductService;
 import com.salect.support.ServiceDbTest;
 import com.salect.terms.domain.TermsType;
@@ -68,6 +69,7 @@ class WithdrawalServiceTest {
     @Autowired private SignupService signupService;
     @Autowired private TokenService tokenService;
     @Autowired private WishlistService wishlistService;
+    @Autowired private UserDeviceService userDeviceService;
     @Autowired private JwtDecoder jwtDecoder;
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private SocialIdTokenVerifier idTokenVerifier;
@@ -130,6 +132,21 @@ class WithdrawalServiceTest {
                 .containsExactly(otherUserId);
         assertThat(count("products")).isEqualTo(1);
         assertThat(count("price_records")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("탈퇴하면 내 기기만 지워지고 다른 회원의 기기는 남는다")
+    void withdraw_withDevices_deletesOnlyOwn() {
+        Long userId = signUp(KAKAO_USER_ID);
+        Long otherUserId = signUp(OTHER_KAKAO_USER_ID);
+        userDeviceService.register(userId, "phone");
+        userDeviceService.register(userId, "tablet");
+        userDeviceService.register(otherUserId, "others-phone");
+
+        withdrawalService.withdraw(userId, null);
+
+        assertThat(jdbc.queryForList("select fid from user_devices", String.class))
+                .containsExactly("others-phone");
     }
 
     @Test
@@ -343,7 +360,8 @@ class WithdrawalServiceTest {
                 TermsService.class,
                 WithdrawalService.class,
                 WishlistService.class,
-                ProductService.class
+                ProductService.class,
+                UserDeviceService.class
             })
     static class Services {}
 }

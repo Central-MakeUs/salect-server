@@ -1,6 +1,7 @@
 package com.salect.auth.controller;
 
 import com.salect.auth.dto.DemoLoginRequest;
+import com.salect.auth.dto.LogoutRequest;
 import com.salect.auth.dto.RefreshTokenRequest;
 import com.salect.auth.dto.SignupRequest;
 import com.salect.auth.dto.SocialLoginRequest;
@@ -72,7 +73,12 @@ public interface AuthApiDocs {
     @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE, ErrorCode.INVALID_REFRESH_TOKEN})
     TokenResponse refresh(RefreshTokenRequest request);
 
-    @Operation(summary = "로그아웃", description = "이 기기의 로그인만 끝낸다. 이미 없는 토큰이어도 204를 준다.")
+    @Operation(
+            summary = "로그아웃",
+            description =
+                    """
+                    이 기기의 로그인만 끝낸다. 이미 없는 토큰이어도 204를 준다.
+                    fid를 보내면 이 기기의 알림 등록도 지운다. 등록하지 않은 기기여도 204를 준다.""")
     @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE})
-    void logout(Long userId, RefreshTokenRequest request);
+    void logout(Long userId, LogoutRequest request);
 }

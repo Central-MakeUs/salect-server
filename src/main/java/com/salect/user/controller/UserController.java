@@ -3,6 +3,7 @@ package com.salect.user.controller;
 import com.salect.terms.dto.TermsAgreementsResponse;
 import com.salect.user.dto.BudgetUpdateRequest;
 import com.salect.user.dto.MusinsaGradeUpdateRequest;
+import com.salect.user.dto.NotificationSettingsUpdateRequest;
 import com.salect.user.dto.UserResponse;
 import com.salect.user.dto.WithdrawalResponse;
 import com.salect.user.service.UserService;
@@ -44,6 +45,15 @@ public class UserController implements UserApiDocs {
             @AuthenticationPrincipal Long userId,
             @RequestBody @Valid MusinsaGradeUpdateRequest request) {
         return userService.changeMusinsaGrade(userId, request.musinsaGrade());
+    }
+
+    @Override
+    @PutMapping("/api/v1/users/me/notification-settings")
+    public UserResponse changeNotificationSettings(
+            @AuthenticationPrincipal Long userId,
+            @RequestBody @Valid NotificationSettingsUpdateRequest request) {
+        return userService.changeNotificationSettings(
+                userId, request.recombination(), request.couponDeadline());
     }
 
     @Override

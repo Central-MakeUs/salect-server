@@ -12,6 +12,7 @@ import com.salect.global.security.JwtConfig;
 import com.salect.global.security.SocialAuthorizationRevoker;
 import com.salect.global.security.SocialIdTokenVerifier;
 import com.salect.global.security.SocialUnlinker;
+import com.salect.notification.service.UserDeviceService;
 import com.salect.product.service.ProductService;
 import com.salect.support.MutableClock;
 import com.salect.support.ServiceDbTest;
@@ -289,7 +290,8 @@ class DemoLoginServiceTest {
                 TermsService.class,
                 WithdrawalService.class,
                 WishlistService.class,
-                ProductService.class
+                ProductService.class,
+                UserDeviceService.class
             })
     static class Services {}
 }

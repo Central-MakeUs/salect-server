@@ -1,7 +1,9 @@
 package com.salect.global.swagger;
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasKey;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -112,6 +114,16 @@ class SwaggerDocsTest {
                         jsonPath(properties + ".tokens.oneOf[0]['$ref']")
                                 .value("#/components/schemas/TokenResponse"))
                 .andExpect(jsonPath(properties + ".tokens.oneOf[1].type").value("null"));
+    }
+
+    // 메서드 이름이 겹치면 springdoc이 _1을 붙이는데, 새 API가 아니라 배포된 API에 붙을 수도 있다
+    @Test
+    @DisplayName("컨트롤러 메서드 이름이 서로 겹치지 않아 operationId에 번호가 붙지 않는다")
+    void operationIds_allControllers_haveNoNumberSuffix() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(
+                        jsonPath("$.paths.*.*.operationId")
+                                .value(everyItem(not(matchesPattern(".*_\\d+")))));
     }
 
     @Tag(name = "DocsTest", description = "Swagger 설정 검증용")

@@ -1,12 +1,14 @@
 package com.salect.auth.controller;
 
 import com.salect.auth.dto.DemoLoginRequest;
+import com.salect.auth.dto.LogoutRequest;
 import com.salect.auth.dto.RefreshTokenRequest;
 import com.salect.auth.dto.SignupRequest;
 import com.salect.auth.dto.SocialLoginRequest;
 import com.salect.auth.dto.SocialLoginResponse;
 import com.salect.auth.dto.TokenResponse;
 import com.salect.auth.service.DemoLoginService;
+import com.salect.auth.service.LogoutService;
 import com.salect.auth.service.SignupService;
 import com.salect.auth.service.SocialLoginService;
 import com.salect.auth.service.TokenService;
@@ -26,6 +28,7 @@ public class AuthController implements AuthApiDocs {
     private final SocialLoginService socialLoginService;
     private final SignupService signupService;
     private final TokenService tokenService;
+    private final LogoutService logoutService;
     private final DemoLoginService demoLoginService;
 
     @Override
@@ -57,7 +60,7 @@ public class AuthController implements AuthApiDocs {
     @PostMapping("/api/v1/auth/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(
-            @AuthenticationPrincipal Long userId, @RequestBody @Valid RefreshTokenRequest request) {
-        tokenService.logout(userId, request.refreshToken());
+            @AuthenticationPrincipal Long userId, @RequestBody @Valid LogoutRequest request) {
+        logoutService.logout(userId, request.refreshToken(), request.fid());
     }
 }

@@ -5,6 +5,7 @@ import com.salect.global.swagger.ApiErrorCodes;
 import com.salect.terms.dto.TermsAgreementsResponse;
 import com.salect.user.dto.BudgetUpdateRequest;
 import com.salect.user.dto.MusinsaGradeUpdateRequest;
+import com.salect.user.dto.NotificationSettingsUpdateRequest;
 import com.salect.user.dto.UserResponse;
 import com.salect.user.dto.WithdrawalResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -25,7 +26,8 @@ public interface UserApiDocs {
             description =
                     """
                     가입한 소셜 계정의 제공자와 내 설정을 준다. 필드는 항상 있고, 값이 없으면 null이다.
-                    provider는 데모 회원만 null이고, musinsaGrade와 budget은 정하지 않았으면 null이다.""")
+                    provider는 데모 회원만 null이고, musinsaGrade와 budget은 정하지 않았으면 null이다.
+                    notificationSettings는 null이 아니고, 바꾸지 않았으면 두 값 모두 true다.""")
     UserResponse getMe(Long userId);
 
     @Operation(
@@ -42,6 +44,15 @@ public interface UserApiDocs {
                     musinsaGrade를 빼고 {}만 보내도 null과 같다. 바뀐 내 정보를 준다.""")
     @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE})
     UserResponse changeMusinsaGrade(Long userId, MusinsaGradeUpdateRequest request);
+
+    @Operation(
+            summary = "알림 설정 저장",
+            description =
+                    """
+                    recombination(재조합 알림)과 couponDeadline(쿠폰 마감 알림)을 모두 true나 false로 보낸다.
+                    회원의 모든 기기에 적용된다. 바뀐 내 정보를 준다.""")
+    @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE})
+    UserResponse changeNotificationSettings(Long userId, NotificationSettingsUpdateRequest request);
 
     @Operation(
             summary = "내 약관 동의 내역 조회",

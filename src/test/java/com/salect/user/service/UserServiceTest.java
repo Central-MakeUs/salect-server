@@ -15,7 +15,10 @@ import com.salect.global.security.SocialUnlinker;
 import com.salect.support.Concurrently;
 import com.salect.support.ServiceDbTest;
 import com.salect.terms.service.TermsService;
+import com.salect.user.domain.User;
+import com.salect.user.dto.NotificationSettingsResponse;
 import com.salect.user.dto.UserResponse;
+import com.salect.user.repository.UserRepository;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -26,6 +29,7 @@ import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.invocation.InvocationOnMock;
@@ -43,6 +47,7 @@ class UserServiceTest {
 
     @Autowired private UserService userService;
     @Autowired private UserDeletionService userDeletionService;
+    @Autowired private UserRepository userRepository;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate transactionTemplate;
     @MockitoSpyBean private SocialAccountService socialAccountService;
@@ -59,9 +64,9 @@ class UserServiceTest {
     }
 
     @Test
-    @DisplayName("소셜 계정이 없고 아무것도 정하지 않은 회원은 모든 값이 null이다")
-    void getMe_nothingSet_returnsNulls() {
-        assertThat(userService.getMe(userId)).isEqualTo(new UserResponse(null, null, null));
+    @DisplayName("소셜 계정이 없고 아무것도 정하지 않은 회원은 두 알림만 켜져 있고 나머지는 null이다")
+    void getMe_nothingSet_returnsDefaults() {
+        assertThat(userService.getMe(userId)).isEqualTo(response(null, null, true, true));
     }
 
     @ParameterizedTest
@@ -84,9 +89,34 @@ class UserServiceTest {
         userService.changeBudget(userId, 300_000);
         UserResponse changed = userService.changeMusinsaGrade(userId, 3);
 
-        assertThat(changed).isEqualTo(new UserResponse(null, 3, 300_000));
+        assertThat(changed).isEqualTo(response(3, 300_000, true, true));
         assertThat(userService.getMe(userId)).isEqualTo(changed);
-        assertThat(userService.getMe(otherUserId)).isEqualTo(new UserResponse(null, null, null));
+        assertThat(userService.getMe(otherUserId)).isEqualTo(response(null, null, true, true));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, false", "false, true", "false, false", "true, true"})
+    @DisplayName("두 알림을 따로 저장하고, 예산과 등급, 다른 회원의 설정은 그대로다")
+    void changeNotificationSettings_eachCombination_savesOnlyOwnNotifications(
+            boolean recombination, boolean couponDeadline) {
+        Long otherUserId = insertUser();
+        userService.changeBudget(userId, 300_000);
+        userService.changeMusinsaGrade(userId, 3);
+
+        UserResponse changed =
+                userService.changeNotificationSettings(userId, recombination, couponDeadline);
+
+        assertThat(changed).isEqualTo(response(3, 300_000, recombination, couponDeadline));
+        assertThat(userService.getMe(userId)).isEqualTo(changed);
+        assertThat(userService.getMe(otherUserId)).isEqualTo(response(null, null, true, true));
+    }
+
+    @Test
+    @DisplayName("이 서버가 만든 새 회원은 두 알림이 켜져 있다")
+    void getMe_userCreatedByServer_hasNotificationsEnabled() {
+        Long newUserId = userRepository.save(new User()).getId();
+
+        assertThat(userService.getMe(newUserId)).isEqualTo(response(null, null, true, true));
     }
 
     @Test
@@ -97,7 +127,7 @@ class UserServiceTest {
 
         userService.changeMusinsaGrade(userId, null);
 
-        assertThat(userService.getMe(userId)).isEqualTo(new UserResponse(null, null, 300_000));
+        assertThat(userService.getMe(userId)).isEqualTo(response(null, 300_000, true, true));
     }
 
     @Test
@@ -117,8 +147,8 @@ class UserServiceTest {
                         });
 
         assertThat(gradeChange.get(10, TimeUnit.SECONDS))
-                .isEqualTo(new UserResponse(null, 3, 300_000));
-        assertThat(userService.getMe(userId)).isEqualTo(new UserResponse(null, 3, 300_000));
+                .isEqualTo(response(3, 300_000, true, true));
+        assertThat(userService.getMe(userId)).isEqualTo(response(3, 300_000, true, true));
     }
 
     @RepeatedTest(20)
@@ -130,7 +160,7 @@ class UserServiceTest {
                         () -> userService.changeMusinsaGrade(userId, 3));
 
         assertThat(results).allSatisfy(r -> assertThat(r).isInstanceOf(UserResponse.class));
-        assertThat(userService.getMe(userId)).isEqualTo(new UserResponse(null, 3, 300_000));
+        assertThat(userService.getMe(userId)).isEqualTo(response(3, 300_000, true, true));
     }
 
     static Stream<Named<UserRequest>> requests() {
@@ -138,7 +168,10 @@ class UserServiceTest {
                 Named.of("내 정보 조회", UserService::getMe),
                 Named.of("동의 내역 조회", UserService::getTermsAgreements),
                 Named.of("예산 저장", (service, id) -> service.changeBudget(id, 300_000)),
-                Named.of("등급 저장", (service, id) -> service.changeMusinsaGrade(id, 3)));
+                Named.of("등급 저장", (service, id) -> service.changeMusinsaGrade(id, 3)),
+                Named.of(
+                        "알림 설정 저장",
+                        (service, id) -> service.changeNotificationSettings(id, false, false)));
     }
 
     @ParameterizedTest
@@ -179,6 +212,15 @@ class UserServiceTest {
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNAUTHORIZED));
+    }
+
+    private static UserResponse response(
+            Integer musinsaGrade, Integer budget, boolean recombination, boolean couponDeadline) {
+        return new UserResponse(
+                null,
+                musinsaGrade,
+                budget,
+                new NotificationSettingsResponse(recombination, couponDeadline));
     }
 
     private Long insertUser() {
