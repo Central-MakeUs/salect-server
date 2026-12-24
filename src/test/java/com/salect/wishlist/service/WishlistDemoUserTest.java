@@ -57,7 +57,7 @@ class WishlistDemoUserTest {
     @Test
     @DisplayName("데모 회원이 이상한 가격을 담으면 일반 회원처럼 묻고, 확인하면 기록 없이 대기만 풀린다")
     void confirmPrice_demoUser_stopsAskingWithoutRecord() {
-        add(userId, "니트", 60_000, "2026-12-01");
+        add(userId, "니트", 60_000, "2026-12-19");
         WishlistAddResult added = add(demoUserId, "니트", 30_000, "2026-12-20");
         assertThat(added.priceCheck()).isEqualTo(USUALLY_60000);
 
@@ -114,6 +114,7 @@ class WishlistDemoUserTest {
                                                 salePrice,
                                                 null,
                                                 Instant.parse(day + "T01:00:00Z"),
+                                                false,
                                                 false))))
                 .results()
                 .getFirst();

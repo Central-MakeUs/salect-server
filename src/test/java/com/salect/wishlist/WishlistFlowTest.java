@@ -59,14 +59,17 @@ class WishlistFlowTest {
     void wishlist_wholeFlow() throws Exception {
         String token = signedUpUserToken();
         String otherToken = signedUpUserToken();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        String firstDay = now.minus(Duration.ofDays(2)).toString();
+        String nextDay = now.minus(Duration.ofDays(1)).toString();
 
-        ResultActions added = add(token, 52_000, "2026-12-20T05:12:00Z");
+        ResultActions added = add(token, 52_000, firstDay);
         added.andExpect(status().isOk()).andExpect(jsonPath("$.results[0].status").value("ADDED"));
         int itemId =
                 JsonPath.read(
                         added.andReturn().getResponse().getContentAsString(),
                         "$.results[0].item.id");
-        add(token, 49_000, "2026-12-21T05:12:00Z")
+        add(token, 49_000, nextDay)
                 .andExpect(jsonPath("$.results[0].status").value("ALREADY_IN"))
                 .andExpect(jsonPath("$.results[0].previousSalePrice").value(52_000));
 
@@ -81,16 +84,16 @@ class WishlistFlowTest {
                 .andExpect(jsonPath("$.items[0].name").value("내 후드"))
                 .andExpect(jsonPath("$.items[0].salePrice").value(49_000))
                 .andExpect(jsonPath("$.items[0].isMustBuy").value(true))
-                .andExpect(jsonPath("$.items[0].addedAt").value("2026-12-20T05:12:00Z"));
+                .andExpect(jsonPath("$.items[0].addedAt").value(firstDay));
 
         perform(token, delete(PATH + "?ids=" + itemId)).andExpect(status().isNoContent());
         perform(token, get(PATH)).andExpect(jsonPath("$.items").isEmpty());
 
-        add(token, 49_000, "2026-12-21T05:12:00Z");
+        add(token, 49_000, nextDay);
         perform(token, delete("/api/v1/users/me")).andExpect(status().isOk());
         assertThat(count("wishlist_items")).isZero();
         assertThat(count("price_records")).isEqualTo(2);
-        add(token, 49_000, "2026-12-21T05:12:00Z")
+        add(token, 49_000, nextDay)
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("A001"));
     }
@@ -266,10 +269,11 @@ class WishlistFlowTest {
                                                 "salePrice",
                                                 "couponPrice",
                                                 "capturedAt",
-                                                "isManualInput")))
+                                                "isManualInput",
+                                                "isEdited")))
                 .andExpect(
                         jsonPath(SCHEMAS + "WishlistAddItemRequest.required")
-                                .value(containsInAnyOrder("name", "salePrice", "capturedAt")))
+                                .value(containsInAnyOrder("name", "salePrice")))
                 .andExpect(
                         jsonPath(SCHEMAS + "WishlistUpdateRequest.properties.keys()")
                                 .value(

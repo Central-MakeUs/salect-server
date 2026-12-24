@@ -103,6 +103,7 @@ public class DemoWishlist {
                                                 item.salePrice(),
                                                 null,
                                                 clock.instant(),
+                                                false,
                                                 false))
                         .toList());
     }

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.salect.TestcontainersConfiguration;
+import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -74,8 +75,9 @@ class DemoLoginFlowTest {
                                 post("/api/v1/wishlist-items"),
                                 """
                                 {"items": [{"brand": "브랜드", "name": "셔츠", "salePrice": 30000,
-                                 "capturedAt": "2026-12-20T01:00:00Z"}]}
-                                """),
+                                 "capturedAt": "%s"}]}
+                                """
+                                        .formatted(Instant.now())),
                         token)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results[0].status").value("ADDED"));

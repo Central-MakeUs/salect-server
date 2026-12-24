@@ -192,7 +192,15 @@ class WishlistPriceCheckTest {
         Instant koreanMidnight = Instant.parse("2026-12-20T15:00:00Z");
         Long itemId =
                 add(new WishlistAddItemRequest(
-                                "브랜드", "니트", null, null, 30_000, 27_000, koreanMidnight, false))
+                                "브랜드",
+                                "니트",
+                                null,
+                                null,
+                                30_000,
+                                27_000,
+                                koreanMidnight,
+                                false,
+                                false))
                         .item()
                         .id();
 
@@ -328,8 +336,8 @@ class WishlistPriceCheckTest {
         recordUsualPrice();
         WishlistAddItemRequest request = item("니트", 30_000, "2026-12-20");
         wishlistService.confirmPrice(userId, add(request).item().id(), 30_000);
-        add(otherUserId, item("니트", 31_000, "2026-12-02"));
-        add(otherUserId, item("니트", 32_000, "2026-12-03"));
+        addWhenCaptured(otherUserId, item("니트", 31_000, "2026-12-02"));
+        addWhenCaptured(otherUserId, item("니트", 32_000, "2026-12-03"));
         List<String> before = records();
 
         assertThat(add(request).priceCheck()).isNull();
@@ -343,8 +351,8 @@ class WishlistPriceCheckTest {
         recordUsualPrice();
         WishlistAddItemRequest request = item("니트", 30_000, "2026-12-20");
         add(request);
-        add(otherUserId, item("니트", 31_000, "2026-12-02"));
-        add(otherUserId, item("니트", 32_000, "2026-12-03"));
+        addWhenCaptured(otherUserId, item("니트", 31_000, "2026-12-02"));
+        addWhenCaptured(otherUserId, item("니트", 32_000, "2026-12-03"));
         List<String> before = records();
 
         assertThat(add(request).priceCheck()).isEqualTo(new PriceCheckResponse(32_000));
@@ -583,7 +591,7 @@ class WishlistPriceCheckTest {
     }
 
     private void recordUsualPrice() {
-        add(otherUserId, item("니트", 60_000, "2026-12-01"));
+        addWhenCaptured(otherUserId, item("니트", 60_000, "2026-12-01"));
     }
 
     private Long createUser() {
@@ -598,6 +606,14 @@ class WishlistPriceCheckTest {
 
     private List<WishlistAddResult> add(Long owner, WishlistAddItemRequest... items) {
         return wishlistService.add(owner, new WishlistAddRequest(Arrays.asList(items))).results();
+    }
+
+    /** 며칠 지난 캡처는 기록되지 않으므로, 캡처한 때로 시계를 돌려 담는다. */
+    private void addWhenCaptured(Long owner, WishlistAddItemRequest item) {
+        Instant now = clock.instant();
+        clock.set(item.capturedAt());
+        add(owner, item);
+        clock.set(now);
     }
 
     private List<PriceCheckResponse> priceChecks(WishlistAddItemRequest... items) {
@@ -619,12 +635,20 @@ class WishlistPriceCheckTest {
 
     private static WishlistAddItemRequest itemAt(String name, int salePrice, Instant capturedAt) {
         return new WishlistAddItemRequest(
-                "브랜드", name, null, null, salePrice, null, capturedAt, false);
+                "브랜드", name, null, null, salePrice, null, capturedAt, false, false);
     }
 
     private static WishlistAddItemRequest manualItem(String name, int salePrice, String day) {
         return new WishlistAddItemRequest(
-                "브랜드", name, null, null, salePrice, null, Instant.parse(day + "T01:00:00Z"), true);
+                "브랜드",
+                name,
+                null,
+                null,
+                salePrice,
+                null,
+                Instant.parse(day + "T01:00:00Z"),
+                true,
+                false);
     }
 
     private static WishlistAddItemRequest[] items200(int salePrice) {

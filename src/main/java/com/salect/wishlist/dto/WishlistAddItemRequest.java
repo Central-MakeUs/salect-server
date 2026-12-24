@@ -13,7 +13,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 
-/** 캡처에서 읽은 상품 하나. */
+/** 캡처에서 읽은 상품 하나. 찍은 날짜를 모르면 capturedAt은 null이다. */
 @CouponPriceWithinSalePrice
 public record WishlistAddItemRequest(
         @Size(max = 100) @StorableText String brand,
@@ -22,8 +22,9 @@ public record WishlistAddItemRequest(
         @Size(max = 30) @StorableText String subCategory,
         @NotNull @Min(1) @Max(PriceRecord.MAX_PRICE) Integer salePrice,
         @Min(1) Integer couponPrice,
-        @NotNull @NotBefore("2020-01-01T00:00:00Z") Instant capturedAt,
-        Boolean isManualInput)
+        @NotBefore("2020-01-01T00:00:00Z") Instant capturedAt,
+        Boolean isManualInput,
+        Boolean isEdited)
         implements PricedItem {
 
     // 검증과 저장이 모두 정리된 값을 보도록 여기서 정리한다
@@ -33,5 +34,6 @@ public record WishlistAddItemRequest(
         category = category == null ? ProductCategory.ETC : category;
         subCategory = subCategory == null || subCategory.isBlank() ? null : subCategory;
         isManualInput = isManualInput != null && isManualInput;
+        isEdited = isEdited != null && isEdited;
     }
 }

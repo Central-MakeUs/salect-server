@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
 import com.salect.support.Concurrently;
+import com.salect.support.MutableClock;
 import com.salect.support.ServiceDbTest;
 import com.salect.wishlist.dto.WishlistAddItemRequest;
 import com.salect.wishlist.dto.WishlistAddRequest;
@@ -45,6 +46,7 @@ class WishlistConcurrencyTest {
             "do $$ begin perform 1 from products where name = '상품 15' for no key update; end $$";
 
     @Autowired private WishlistService wishlistService;
+    @Autowired private MutableClock clock;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate transactionTemplate;
 
@@ -53,6 +55,7 @@ class WishlistConcurrencyTest {
 
     @BeforeEach
     void setUp() {
+        clock.set(Instant.parse("2026-12-23T03:00:00Z"));
         userId = createUser();
         otherUserId = createUser();
     }
@@ -165,7 +168,15 @@ class WishlistConcurrencyTest {
                         .id();
         WishlistAddItemRequest newer =
                 new WishlistAddItemRequest(
-                        "브랜드", "상품 1", null, null, 900, null, CAPTURED_AT.plusSeconds(1), false);
+                        "브랜드",
+                        "상품 1",
+                        null,
+                        null,
+                        900,
+                        null,
+                        CAPTURED_AT.plusSeconds(1),
+                        false,
+                        false);
 
         List<Object> results =
                 Concurrently.run(
@@ -198,6 +209,7 @@ class WishlistConcurrencyTest {
                                         900,
                                         null,
                                         CAPTURED_AT.plusSeconds(1),
+                                        false,
                                         false)));
 
         List<Object> results =
@@ -292,7 +304,7 @@ class WishlistConcurrencyTest {
         wishlistService.add(createUser(), new WishlistAddRequest(List.of(item(1))));
         WishlistAddItemRequest outlier =
                 new WishlistAddItemRequest(
-                        "브랜드", "상품 1", null, null, 400, null, CAPTURED_AT, false);
+                        "브랜드", "상품 1", null, null, 400, null, CAPTURED_AT, false, false);
         WishlistAddResult result =
                 wishlistService
                         .add(owner, new WishlistAddRequest(List.of(outlier)))
@@ -341,7 +353,7 @@ class WishlistConcurrencyTest {
 
     private static WishlistAddItemRequest item(int number) {
         return new WishlistAddItemRequest(
-                "브랜드", "상품 " + number, null, null, 1_000, null, CAPTURED_AT, false);
+                "브랜드", "상품 " + number, null, null, 1_000, null, CAPTURED_AT, false, false);
     }
 
     private Long createUser() {

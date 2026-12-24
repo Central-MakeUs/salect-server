@@ -541,12 +541,18 @@ class WishlistPriceRecordServiceTest {
         return add(owner, item("브랜드", name, salePrice, null, day, false));
     }
 
+    /** 며칠 지난 캡처는 기록되지 않으므로 캡처한 때로 시계를 돌려 담고, 지금 시각으로 되돌린 상품을 준다. */
     private WishlistItemResponse add(Long owner, WishlistAddItemRequest item) {
-        return wishlistService
-                .add(owner, new WishlistAddRequest(List.of(item)))
-                .results()
-                .getFirst()
-                .item();
+        Instant now = clock.instant();
+        clock.set(item.capturedAt());
+        WishlistItemResponse added =
+                wishlistService
+                        .add(owner, new WishlistAddRequest(List.of(item)))
+                        .results()
+                        .getFirst()
+                        .item();
+        clock.set(now);
+        return added;
     }
 
     // 한국 시각으로 그날 오전에 캡처한 것으로 본다
@@ -565,12 +571,13 @@ class WishlistPriceRecordServiceTest {
                 salePrice,
                 couponPrice,
                 Instant.parse(day + "T01:00:00Z"),
-                isManualInput);
+                isManualInput,
+                false);
     }
 
     private static WishlistAddItemRequest itemAt(String name, int salePrice, Instant capturedAt) {
         return new WishlistAddItemRequest(
-                "브랜드", name, null, null, salePrice, null, capturedAt, false);
+                "브랜드", name, null, null, salePrice, null, capturedAt, false, false);
     }
 
     private List<PriceComparisonResponse> comparisons(Long owner) {
