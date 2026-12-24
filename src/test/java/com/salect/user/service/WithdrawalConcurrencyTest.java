@@ -220,6 +220,32 @@ class WithdrawalConcurrencyTest {
         assertThat(count("price_records")).isEqualTo(1);
     }
 
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 가격 확인은 기다렸다가 W001로 끝나고 기록하지 않는다")
+    void confirmPrice_duringWithdrawal_isNotFound(Progress progress) throws Exception {
+        Long itemId = addWaitingItem();
+
+        Object result =
+                runDuringDeletion(
+                        progress, () -> wishlistService.confirmPrice(userId, itemId, 50_000));
+
+        assertErrorCode(result, ErrorCode.WISHLIST_ITEM_NOT_FOUND);
+        assertNothingLeft();
+        assertThat(count("price_records")).isZero();
+    }
+
+    @Test
+    @DisplayName("가격 확인이 커밋되기 전에 탈퇴하면 상품은 지워지고 확인한 가격은 남는다")
+    void withdraw_duringConfirmPrice_keepsRecord() throws Exception {
+        Long itemId = addWaitingItem();
+
+        withdrawBeforeCommitOf(() -> wishlistService.confirmPrice(userId, itemId, 50_000));
+
+        assertNothingLeft();
+        assertThat(count("price_records where source = 'USER_CONFIRMED'")).isEqualTo(1);
+    }
+
     @RepeatedTest(10)
     @DisplayName("탈퇴 두 건, 재발급, 로그인이 한꺼번에 와도 오류와 남는 토큰이 없다")
     void withdraw_manyConcurrentRequests_leavesNothing() throws Exception {
@@ -322,6 +348,14 @@ class WithdrawalConcurrencyTest {
                                         null,
                                         Instant.parse("2026-12-20T05:12:00Z"),
                                         false))));
+    }
+
+    /** 담은 가격이 아직 기록되지 않고 확인을 기다리는 상황을 만든다. */
+    private Long addWaitingItem() {
+        addToWishlist();
+        jdbc.update("delete from price_records");
+        return jdbc.queryForObject(
+                "update wishlist_items set is_price_check_needed = true returning id", Long.class);
     }
 
     /** 가입 전에 로그인을 두 번 해서 하나가 남은 상황을 만든다. */

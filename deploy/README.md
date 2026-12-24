@@ -27,7 +27,7 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | Secret Manager | `salect-kakao-admin-key` (미생성) | `salect-dev-kakao-admin-key` | Cloud Run 환경변수 `KAKAO_ADMIN_KEY`로 주입 |
 | Secret Manager | `salect-apple-private-key` (미생성) | `salect-dev-apple-private-key` (미생성) | Cloud Run 환경변수 `APPLE_PRIVATE_KEY`로 주입할 예정. Apple Developer에서 키를 만든 뒤 등록한다 |
 | Secret Manager | `salect-job-token` (미생성) | `salect-dev-job-token` | Cloud Run 환경변수 `JOB_TOKEN`으로 주입. [예약 정리 작업](#예약-정리-작업)에 쓴다 |
-| Secret Manager | `salect-admin-token` (미생성) | `salect-dev-admin-token` (미생성) | Cloud Run 환경변수 `ADMIN_TOKEN`으로 주입할 예정. [운영진 가격 등록](#운영진-가격-등록)에 쓴다 |
+| Secret Manager | `salect-admin-token` (미생성) | `salect-dev-admin-token` | Cloud Run 환경변수 `ADMIN_TOKEN`으로 주입. [운영진 가격 등록](#운영진-가격-등록)에 쓴다 |
 | Cloud Scheduler | `salect-cleanup` (미생성) | `salect-dev-cleanup` | 매일 10:00(KST)에 정리 작업을 부른다 |
 | 실행 계정 | `salect-run` | `salect-run-dev` | Cloud SQL 접속 + 자기 환경 Secret만 읽기 |
 | 배포 계정 | `salect-deployer` | `salect-deployer-dev` | 개발 계정은 `salect-server-dev`에만 배포 가능 |
@@ -200,7 +200,7 @@ Cloud Scheduler가 매일 10:00(KST)에 `POST /internal/jobs/cleanup`을 부른�
 
 ### 토큰 만들기 (환경마다 한 번)
 
-**개발·운영 모두 아직 만들지 않았다.** `JOB_TOKEN`은 Scheduler 설정을 보는 사람에게도 보이므로 함께 쓰지 않고 따로 만든다. 이 코드를 배포한 뒤 아래 순서로 만든다(개발 서버 기준). 운영은 Secret `salect-admin-token`, 실행 계정 `salect-run`, 서비스 `salect-server`, 브랜치 `main`으로 바꾼다. 토큰은 화면에 나오지 않는다.
+개발에는 만들었고 (2026-12-23), **운영에는 아직 만들지 않았다.** `JOB_TOKEN`은 Scheduler 설정을 보는 사람에게도 보이므로 함께 쓰지 않고 따로 만든다. 이 코드를 배포한 뒤 아래 순서로 만든다(개발 서버 기준). 운영은 Secret `salect-admin-token`, 실행 계정 `salect-run`, 서비스 `salect-server`, 브랜치 `main`으로 바꾼다. 토큰은 화면에 나오지 않는다.
 
 ```bash
 P=salect-518504; R=asia-northeast3

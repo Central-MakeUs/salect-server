@@ -396,7 +396,13 @@ class WishlistPriceRecordServiceTest {
     void compare_extremePrices_staysInIntRange() {
         add(otherUserId, "니트", 1, "2026-12-20");
 
-        assertThat(add(userId, "니트", 100_000_000, "2026-12-21").priceComparison().discountRate())
+        Long itemId = add(userId, "니트", 100_000_000, "2026-12-21").id();
+
+        assertThat(
+                        wishlistService
+                                .confirmPrice(userId, itemId, 100_000_000)
+                                .priceComparison()
+                                .discountRate())
                 .isEqualTo(Integer.MIN_VALUE);
     }
 

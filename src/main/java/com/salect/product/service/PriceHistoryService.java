@@ -28,13 +28,13 @@ public class PriceHistoryService {
 
     /** currentPrices와 같은 순서로 비교 결과를 돌려준다. 몇 개든 조회는 한 번이다. */
     public List<PriceComparison> compareAll(List<CurrentPrice> currentPrices) {
-        return compareAll(currentPrices, firstDay());
+        return compareAll(currentPrices, firstDay(clock));
     }
 
     /** 상품 하나의 비교 결과와 기록을 함께 돌려준다. */
     public PriceHistory getHistory(CurrentPrice currentPrice) {
         // 두 조회 사이에 한국 자정이 지나도 같은 기록을 보도록 기준일을 한 번만 구한다
-        LocalDate firstDay = firstDay();
+        LocalDate firstDay = firstDay(clock);
         return new PriceHistory(
                 compareAll(List.of(currentPrice), firstDay).getFirst(),
                 getRecords(currentPrice.productId(), firstDay));
@@ -68,7 +68,8 @@ public class PriceHistoryService {
                 .toList();
     }
 
-    private LocalDate firstDay() {
+    /** 가격 기록을 쓰기 시작하는 한국 날짜. 이보다 이른 기록은 쓰지 않는다. */
+    static LocalDate firstDay(Clock clock) {
         return KoreanDate.of(clock.instant()).minusDays(WINDOW_DAYS);
     }
 

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsStringIgnoringCase;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -43,6 +44,8 @@ class WishlistFlowTest {
     private static final String DOCS = "$.paths['/api/v1/wishlist-items']";
     private static final String DOCS_PRICE_RECORDS =
             "$.paths['/api/v1/wishlist-items/{itemId}/price-records']";
+    private static final String DOCS_CONFIRMATION =
+            "$.paths['/api/v1/wishlist-items/{itemId}/price-confirmation']";
     private static final String DOCS_ITEM = "$.paths['/api/v1/wishlist-items/{itemId}']";
     private static final String EXAMPLES = ".content['application/problem+json'].examples";
     private static final String SCHEMAS = "$.components.schemas.";
@@ -125,7 +128,36 @@ class WishlistFlowTest {
     }
 
     @Test
-    @DisplayName("Swagger 문서에 다섯 API와 에러 예시가 있다")
+    @DisplayName("이상한 가격은 보통 가격을 알려 주고, 확인하기 전까지 다른 회원의 가격 기록에 나오지 않는다")
+    void priceConfirmation_wholeFlow() throws Exception {
+        String token = signedUpUserToken();
+        String otherToken = signedUpUserToken();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        ResultActions others = add(otherToken, 60_000, now.minus(Duration.ofDays(1)).toString());
+        others.andExpect(jsonPath("$.results[0].priceCheck").value(nullValue()));
+        String othersRecords = PATH + "/" + itemId(others) + "/price-records";
+
+        ResultActions added = add(token, 30_000, now.toString());
+
+        added.andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].item.salePrice").value(30_000))
+                .andExpect(jsonPath("$.results[0].priceCheck.usualPrice").value(60_000));
+        perform(otherToken, get(othersRecords)).andExpect(jsonPath("$.recordCount").value(1));
+        String seenPrice = "{\"salePrice\": 30000}";
+        String confirmation = PATH + "/" + itemId(added) + "/price-confirmation";
+        perform(otherToken, json(post(confirmation), seenPrice))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("W001"));
+        for (int i = 0; i < 2; i++) {
+            perform(token, json(post(confirmation), seenPrice))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.salePrice").value(30_000));
+        }
+        perform(otherToken, get(othersRecords)).andExpect(jsonPath("$.recordCount").value(2));
+    }
+
+    @Test
+    @DisplayName("Swagger 문서에 여섯 API와 에러 예시가 있다")
     void wishlist_apis_areDocumented() throws Exception {
         docs().andExpect(jsonPath(DOCS + ".get.summary").isNotEmpty())
                 .andExpect(jsonPath(DOCS + ".get.responses['401']" + EXAMPLES + ".A001").exists())
@@ -145,6 +177,14 @@ class WishlistFlowTest {
                                 .exists())
                 .andExpect(
                         jsonPath(DOCS_PRICE_RECORDS + ".get.responses['404']" + EXAMPLES + ".W001")
+                                .exists())
+                .andExpect(jsonPath(DOCS_CONFIRMATION + ".post.summary").isNotEmpty())
+                .andExpect(jsonPath(DOCS_CONFIRMATION + ".post.requestBody").exists())
+                .andExpect(
+                        jsonPath(DOCS_CONFIRMATION + ".post.responses['401']" + EXAMPLES + ".A001")
+                                .exists())
+                .andExpect(
+                        jsonPath(DOCS_CONFIRMATION + ".post.responses['404']" + EXAMPLES + ".W001")
                                 .exists())
                 .andExpect(jsonPath(DOCS_ITEM + ".patch.summary").isNotEmpty())
                 .andExpect(
@@ -173,6 +213,25 @@ class WishlistFlowTest {
                                                 "isMustBuy",
                                                 "addedAt",
                                                 "priceComparison")))
+                .andExpect(
+                        jsonPath(SCHEMAS + "WishlistAddResult.properties.keys()")
+                                .value(
+                                        containsInAnyOrder(
+                                                "status",
+                                                "previousSalePrice",
+                                                "item",
+                                                "priceCheck")))
+                .andExpect(
+                        jsonPath(
+                                        SCHEMAS
+                                                + "WishlistAddResult.properties.priceCheck.oneOf[0]['$ref']")
+                                .value("#/components/schemas/PriceCheckResponse"))
+                .andExpect(
+                        jsonPath(SCHEMAS + "WishlistAddResult.properties.priceCheck.oneOf[1].type")
+                                .value("null"))
+                .andExpect(
+                        jsonPath(SCHEMAS + "PriceCheckResponse.properties.keys()")
+                                .value(containsInAnyOrder("usualPrice")))
                 .andExpect(
                         jsonPath(SCHEMAS + "PriceComparisonResponse.properties.keys()")
                                 .value(
@@ -216,7 +275,10 @@ class WishlistFlowTest {
                                 .value(
                                         containsInAnyOrder(
                                                 "name", "salePrice", "optionText", "isMustBuy")))
-                .andExpect(jsonPath(SCHEMAS + "WishlistUpdateRequest.required").doesNotExist());
+                .andExpect(jsonPath(SCHEMAS + "WishlistUpdateRequest.required").doesNotExist())
+                .andExpect(
+                        jsonPath(SCHEMAS + "WishlistPriceConfirmRequest.required")
+                                .value(containsInAnyOrder("salePrice")));
     }
 
     private ResultActions docs() throws Exception {
@@ -237,6 +299,11 @@ class WishlistFlowTest {
                         {"items": [{"brand": "브랜드", "name": "%s", "salePrice": %d,
                           "capturedAt": "%s"}]}"""
                                 .formatted(name, salePrice, capturedAt)));
+    }
+
+    private static int itemId(ResultActions added) throws Exception {
+        return JsonPath.read(
+                added.andReturn().getResponse().getContentAsString(), "$.results[0].item.id");
     }
 
     private static MockHttpServletRequestBuilder json(

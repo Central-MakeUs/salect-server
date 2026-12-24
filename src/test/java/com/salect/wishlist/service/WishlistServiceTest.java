@@ -91,7 +91,7 @@ class WishlistServiceTest {
                         CAPTURED_AT,
                         INSUFFICIENT);
         assertThat(result)
-                .isEqualTo(new WishlistAddResult(WishlistAddStatus.ADDED, null, expected));
+                .isEqualTo(new WishlistAddResult(WishlistAddStatus.ADDED, null, expected, null));
         assertThat(items(userId)).containsExactly(expected);
         assertThat(items(otherUserId)).isEmpty();
     }
@@ -105,7 +105,9 @@ class WishlistServiceTest {
         WishlistAddResult second = add(request);
 
         assertThat(second)
-                .isEqualTo(new WishlistAddResult(WishlistAddStatus.ALREADY_IN, null, first.item()));
+                .isEqualTo(
+                        new WishlistAddResult(
+                                WishlistAddStatus.ALREADY_IN, null, first.item(), null));
         assertThat(count("products")).isEqualTo(1);
         assertThat(count("wishlist_items")).isEqualTo(1);
         assertThat(count("price_records")).isEqualTo(1);
@@ -437,14 +439,14 @@ class WishlistServiceTest {
     }
 
     @Test
-    @DisplayName("200개를 담아도 상품·가격 기록 저장과 가격 비교는 묶어서 해, 항목 저장 말고는 SQL이 6번뿐이다")
+    @DisplayName("200개를 담아도 상품·가격 기록 저장과 가격 확인·비교는 묶어서 해, 항목 저장 말고는 SQL이 7번뿐이다")
     void add_200Items_savesProductsAndPricesInBulk() {
         WishlistAddItemRequest[] items =
                 IntStream.range(0, 200)
                         .mapToObj(n -> item("브랜드", "상품 " + n, 1_000, CAPTURED_AT))
                         .toArray(WishlistAddItemRequest[]::new);
 
-        assertThat(countStatements(() -> add(userId, items))).isEqualTo(200 + 6);
+        assertThat(countStatements(() -> add(userId, items))).isEqualTo(200 + 7);
 
         assertThat(count("products")).isEqualTo(200);
         assertThat(count("price_records")).isEqualTo(200);
@@ -459,10 +461,10 @@ class WishlistServiceTest {
                         .toArray(WishlistAddItemRequest[]::new);
         add(createUser(), items);
 
-        assertThat(countStatements(() -> add(userId, items))).isEqualTo(200 + 6);
+        assertThat(countStatements(() -> add(userId, items))).isEqualTo(200 + 7);
 
         jdbc.update("update products set price_group_key = null");
-        assertThat(countStatements(() -> add(otherUserId, items))).isEqualTo(200 + 7);
+        assertThat(countStatements(() -> add(otherUserId, items))).isEqualTo(200 + 8);
         assertThat(count("products where price_group_key is null")).isZero();
     }
 
