@@ -43,6 +43,7 @@ public class SecurityConfig {
             new OrRequestMatcher(
                     publicApi(HttpMethod.GET, "/api/v1/terms"),
                     publicApi(HttpMethod.POST, "/api/v1/auth/social/login"),
+                    publicApi(HttpMethod.POST, "/api/v1/auth/demo/login"),
                     publicApi(HttpMethod.POST, "/api/v1/auth/signup"),
                     publicApi(HttpMethod.POST, "/api/v1/auth/refresh"));
     private static final String[] SWAGGER_PATHS = {

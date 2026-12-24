@@ -476,6 +476,8 @@ http.exceptionHandling(e -> e
 | A005 | 401 | `INVALID_SOCIAL_TOKEN` | 소셜 로그인 정보를 확인할 수 없습니다. |
 | A006 | 401 | `INVALID_SIGNUP_TOKEN` | 가입 시간이 지났습니다. 다시 로그인해 주세요. |
 | A007 | 503 | `SOCIAL_KEY_UNAVAILABLE` | 소셜 로그인 서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요. |
+| A008 | 401 | `INVALID_DEMO_CREDENTIALS` | 아이디 또는 비밀번호가 올바르지 않습니다. |
+| A009 | 429 | `DEMO_LOGIN_LOCKED` | 여러 번 틀려 로그인이 잠겼습니다. 잠시 후 다시 시도해 주세요. |
 | U001 | 400 | `TERMS_NOT_AGREED` | 필수 약관에 모두 동의해 주세요. |
 | U002 | 409 | `ALREADY_REGISTERED` | 이미 가입된 계정입니다. |
 | W001 | 404 | `WISHLIST_ITEM_NOT_FOUND` | 위시리스트 상품을 찾을 수 없습니다. |

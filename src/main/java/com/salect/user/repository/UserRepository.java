@@ -18,4 +18,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
     Optional<User> findByIdForUpdate(Long id);
+
+    /** 데모 회원을 찾아 {@link #findByIdForUpdate}와 같이 잠근다. 탈퇴하는 중이면 끝날 때까지 기다렸다가 빈 값을 준다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.isDemo = true")
+    Optional<User> findDemoForUpdate();
 }

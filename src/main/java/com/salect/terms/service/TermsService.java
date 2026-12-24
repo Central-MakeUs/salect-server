@@ -58,6 +58,12 @@ public class TermsService implements TermsConsent {
                         .toList());
     }
 
+    @Override
+    @Transactional
+    public void agreeToRequired(Long userId) {
+        agree(userId, List.copyOf(currentVersions(true)));
+    }
+
     /** 탈퇴하는 회원의 동의 내역을 모두 지운다. */
     @Transactional
     public void deleteAgreements(Long userId) {

@@ -21,6 +21,8 @@ public interface WishlistItemRepository extends JpaRepository<WishlistItem, Long
                     + " where i.id = :id and i.userId = :userId")
     Optional<WishlistItem> findOwned(Long id, Long userId);
 
+    boolean existsByUserId(Long userId);
+
     @Modifying
     @Query("delete from WishlistItem i where i.userId = :userId and i.id in :ids")
     void deleteOwned(Long userId, Collection<Long> ids);

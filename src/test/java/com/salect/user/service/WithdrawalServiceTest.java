@@ -42,6 +42,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -333,6 +335,7 @@ class WithdrawalServiceTest {
         return jdbc.queryForObject("select count(*) from " + table, Integer.class);
     }
 
+    @ImportAutoConfiguration(ValidationAutoConfiguration.class)
     @ComponentScan(
             basePackageClasses = {
                 TokenService.class,

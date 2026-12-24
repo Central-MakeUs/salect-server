@@ -13,6 +13,7 @@ import com.salect.product.service.PriceRecordService;
 import com.salect.product.service.ProductCandidate;
 import com.salect.product.service.ProductPrice;
 import com.salect.product.service.ProductService;
+import com.salect.user.domain.User;
 import com.salect.user.repository.UserRepository;
 import com.salect.wishlist.domain.ProductCategory;
 import com.salect.wishlist.domain.WishlistItem;
@@ -42,7 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 회원의 위시리스트를 담고, 보여 주고, 고치고, 지우며, 이상한 가격은 회원이 확인한 뒤에 공용 기록에 넣는다.
  *
- * <p>쓰기는 모두 회원 행부터 잠가 같은 회원의 담기·수정·가격 확인·삭제·탈퇴를 차례로 처리한다.
+ * <p>쓰기는 모두 회원 행부터 잠가 같은 회원의 담기·수정·가격 확인·삭제·탈퇴를 차례로 처리한다. 데모 회원이 담거나 확인한 가격은 공용 기록에 넣지 않는다.
  */
 @Service
 @RequiredArgsConstructor
@@ -64,16 +65,19 @@ public class WishlistService {
     @Transactional
     public WishlistAddResponse add(Long userId, WishlistAddRequest request) {
         // 탈퇴한 뒤에도 Access Token은 만료될 때까지 통과한다
-        userRepository
-                .findByIdForUpdate(userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+        User user =
+                userRepository
+                        .findByIdForUpdate(userId)
+                        .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
         List<Capture> captures = toCaptures(request.items());
         Map<Long, WishlistItem> itemsByProduct =
                 wishlistItemRepository.findAllByUser(userId).stream()
                         .collect(
                                 Collectors.toMap(
                                         item -> item.getProduct().getId(), Function.identity()));
-        recordPrices(captures, itemsByProduct);
+        if (!user.isDemo()) {
+            recordPrices(captures, itemsByProduct);
+        }
 
         List<AddedItem> added = new ArrayList<>();
         for (Capture capture : captures) {
@@ -85,7 +89,7 @@ public class WishlistService {
             if (itemsByProduct.size() >= MAX_ITEMS) {
                 throw new BusinessException(ErrorCode.WISHLIST_LIMIT_EXCEEDED);
             }
-            WishlistItem newItem = wishlistItemRepository.save(capture.toItem(userId));
+            WishlistItem newItem = wishlistItemRepository.save(capture.toItem(user));
             itemsByProduct.put(capture.product().getId(), newItem);
             added.add(AddedItem.of(WishlistAddStatus.ADDED, null, newItem, capture));
         }
@@ -96,10 +100,15 @@ public class WishlistService {
         return new WishlistResponse(toResponses(wishlistItemRepository.findAllByUser(userId)));
     }
 
+    public boolean isEmpty(Long userId) {
+        return !wishlistItemRepository.existsByUserId(userId);
+    }
+
     /** 보낸 값만 바꾼다. 없는 상품과 남의 상품은 구분하지 않는다. */
     @Transactional
     public WishlistItemResponse update(Long userId, Long itemId, WishlistUpdateRequest request) {
-        WishlistItem item = findOwnedForUpdate(userId, itemId);
+        userRepository.findByIdForUpdate(userId);
+        WishlistItem item = findOwned(userId, itemId);
         if (request.name() != null) {
             item.rename(request.name());
         }
@@ -121,15 +130,22 @@ public class WishlistService {
      */
     @Transactional
     public WishlistItemResponse confirmPrice(Long userId, Long itemId, int salePrice) {
-        WishlistItem item = findOwnedForUpdate(userId, itemId);
+        User user =
+                userRepository
+                        .findByIdForUpdate(userId)
+                        .orElseThrow(
+                                () -> new BusinessException(ErrorCode.WISHLIST_ITEM_NOT_FOUND));
+        WishlistItem item = findOwned(userId, itemId);
         if (item.isPriceCheckNeeded() && item.getSalePrice() == salePrice) {
-            priceRecordService.recordConfirmed(
-                    new CapturedPrice(
-                            item.getProduct().getId(),
-                            item.getSalePrice(),
-                            item.getCouponPrice(),
-                            item.getPricedAt()));
-            item.confirmPrice();
+            if (!user.isDemo()) {
+                priceRecordService.recordConfirmed(
+                        new CapturedPrice(
+                                item.getProduct().getId(),
+                                item.getSalePrice(),
+                                item.getCouponPrice(),
+                                item.getPricedAt()));
+            }
+            item.confirmPrice(!user.isDemo());
         }
         return toResponses(List.of(item)).getFirst();
     }
@@ -150,10 +166,9 @@ public class WishlistService {
         wishlistItemRepository.deleteByUser(userId);
     }
 
-    private WishlistItem findOwnedForUpdate(Long userId, Long itemId) {
-        return userRepository
-                .findByIdForUpdate(userId)
-                .flatMap(user -> wishlistItemRepository.findOwned(itemId, userId))
+    private WishlistItem findOwned(Long userId, Long itemId) {
+        return wishlistItemRepository
+                .findOwned(itemId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.WISHLIST_ITEM_NOT_FOUND));
     }
 
@@ -317,9 +332,9 @@ public class WishlistService {
             return item != null && item.isPricedBy(salePrice, couponPrice, capturedAt);
         }
 
-        WishlistItem toItem(Long userId) {
+        WishlistItem toItem(User user) {
             return new WishlistItem(
-                    userId,
+                    user.getId(),
                     product,
                     category,
                     subCategory,
@@ -327,7 +342,7 @@ public class WishlistService {
                     couponPrice,
                     capturedAt,
                     isPriceCheckNeeded,
-                    isRecordable());
+                    isRecordable() && !user.isDemo());
         }
     }
 }

@@ -67,7 +67,7 @@ public class WishlistItem extends BaseTimeEntity {
     @Column(nullable = false)
     private boolean isPriceCheckNeeded;
 
-    /** 처음 담은 가격이 가격 기록에 들어갔는지. 확인을 기다리거나 직접 입력해서 담았으면 false다. */
+    /** 처음 담은 가격이 가격 기록에 들어갔는지. 확인을 기다리거나 직접 입력했거나 데모 회원이 담았으면 false다. */
     @Column(nullable = false)
     private boolean isAddedPriceRecorded;
 
@@ -132,10 +132,10 @@ public class WishlistItem extends BaseTimeEntity {
         }
     }
 
-    /** 지금 가격이 가격 기록에 들어갔다고 표시한다. */
-    public void confirmPrice() {
+    /** 회원이 지금 가격을 확인했다. isRecorded는 그 가격을 가격 기록에 넣었는지다. */
+    public void confirmPrice(boolean isRecorded) {
         this.isPriceCheckNeeded = false;
-        if (isPriceUnchangedSinceAdded()) {
+        if (isRecorded && isPriceUnchangedSinceAdded()) {
             this.isAddedPriceRecorded = true;
         }
     }

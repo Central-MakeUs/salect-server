@@ -70,6 +70,11 @@ salect:
     token: ${JOB_TOKEN:}    # 예약 작업 API(/internal/jobs/**) 토큰. 비어 있으면 모든 요청을 거부한다
   admin:
     token: ${ADMIN_TOKEN:}  # 운영진용 API(/internal/admin/**) 토큰. 비어 있으면 모든 요청을 거부한다
+  demo-login:               # 앱 심사용 데모 로그인. 켰는데 아래 값이 틀리면 서버가 뜨지 않는다
+    enabled: ${DEMO_LOGIN_ENABLED:false}
+    id: ${DEMO_LOGIN_ID:}                     # 12자 이상
+    password: ${DEMO_LOGIN_PASSWORD:}         # 20자 이상
+    items: ${DEMO_LOGIN_ITEMS:}               # 데모 회원에게 담아 줄 예시 상품 1~20개 (JSON 배열)
   terms:                    # 현재 약관. 내용이 바뀌면 version을 올린다
     items:
       - type: SERVICE

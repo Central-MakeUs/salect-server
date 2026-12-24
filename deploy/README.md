@@ -25,9 +25,10 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | Secret Manager | `salect-db-password` | `salect-dev-db-password` | Cloud Run 환경변수 `DB_PASSWORD`로 주입 |
 | Secret Manager | `salect-jwt-secret` | `salect-dev-jwt-secret` | Cloud Run 환경변수 `JWT_SECRET`으로 주입. 환경마다 값이 다르다 |
 | Secret Manager | `salect-kakao-admin-key` (미생성) | `salect-dev-kakao-admin-key` | Cloud Run 환경변수 `KAKAO_ADMIN_KEY`로 주입 |
-| Secret Manager | `salect-apple-private-key` (미생성) | `salect-dev-apple-private-key` (미생성) | Cloud Run 환경변수 `APPLE_PRIVATE_KEY`로 주입할 예정. Apple Developer에서 키를 만든 뒤 등록한다 |
+| Secret Manager | `salect-apple-private-key` (미생성) | `salect-dev-apple-private-key` | Cloud Run 환경변수 `APPLE_PRIVATE_KEY`로 주입 |
 | Secret Manager | `salect-job-token` (미생성) | `salect-dev-job-token` | Cloud Run 환경변수 `JOB_TOKEN`으로 주입. [예약 정리 작업](#예약-정리-작업)에 쓴다 |
 | Secret Manager | `salect-admin-token` (미생성) | `salect-dev-admin-token` | Cloud Run 환경변수 `ADMIN_TOKEN`으로 주입. [운영진 가격 등록](#운영진-가격-등록)에 쓴다 |
+| Secret Manager | `salect-demo-login-password` (미생성) | `salect-dev-demo-login-password` (미생성) | Cloud Run 환경변수 `DEMO_LOGIN_PASSWORD`로 주입. [심사용 데모 로그인](#심사용-데모-로그인)에 쓴다 |
 | Cloud Scheduler | `salect-cleanup` (미생성) | `salect-dev-cleanup` | 매일 10:00(KST)에 정리 작업을 부른다 |
 | 실행 계정 | `salect-run` | `salect-run-dev` | Cloud SQL 접속 + 자기 환경 Secret만 읽기 |
 | 배포 계정 | `salect-deployer` | `salect-deployer-dev` | 개발 계정은 `salect-server-dev`에만 배포 가능 |
@@ -48,6 +49,9 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | `APPLE_PRIVATE_KEY` | Secret Manager (`.p8` 파일 내용 그대로) | 위와 같다. 값이 있는데 형식이 틀리면 서버가 뜨지 않아 배포가 실패한다 |
 | `JOB_TOKEN` | Secret Manager | 서버는 뜨지만 예약 정리 작업을 모두 거부한다(A001) |
 | `ADMIN_TOKEN` | Secret Manager | 서버는 뜨지만 운영진 가격 등록을 모두 거부한다(A001) |
+| `DEMO_LOGIN_ENABLED` | Cloud Run 일반 환경변수 (`true`/`false`) | 데모 로그인이 꺼진다(C003) |
+| `DEMO_LOGIN_ID`, `DEMO_LOGIN_ITEMS` | Cloud Run 일반 환경변수 | 데모 로그인을 켰을 때만 필요하다. 비었거나 틀리면 서버가 뜨지 않아 배포가 실패한다 |
+| `DEMO_LOGIN_PASSWORD` | Secret Manager (20~100자) | 위와 같다 |
 
 `deploy.yml`은 이미지만 바꾸고 환경변수·Secret은 기존 서비스 설정을 이어받으므로 한 번만 연결하면 된다.
 `JWT_SECRET`은 개발·운영 모두 연결했다 (2026-12-22). 운영에는 아래 명령을 썼다.
@@ -83,7 +87,7 @@ gcloud run services update salect-server-dev --region ${R} --project ${P} \
 ```
 
 애플 값은 Apple Developer에서 확인한다. Bundle ID는 Identifiers, 팀 ID는 Membership, 키 ID와 `.p8` 파일은 Keys(Sign in with Apple 사용)에 있다.
-**Secret은 개발·운영 모두 아직 만들지 않았다.** 아래 명령으로 등록한다(개발 서버 기준). 운영은 Secret `salect-apple-private-key`, 실행 계정 `salect-run`, 서비스 `salect-server`로 바꾼다.
+개발 서버에는 아래 명령으로 등록했고 (2026-12-24), **운영에는 아직 등록하지 않았다.** 운영은 Secret `salect-apple-private-key`, 실행 계정 `salect-run`, 서비스 `salect-server`로 바꾼다.
 `.p8`은 한 번만 내려받을 수 있다. 저장소 밖에 안전하게 보관하고, 내용을 고치지 않고 파일째 넣는다(줄바꿈이 있어야 한다).
 
 ```bash
@@ -246,6 +250,86 @@ CSV는 UTF-8이고 첫 줄이 열 이름이다. 아래 열만 쓰고 나머지�
 | `관측 일시` | 필수. 한국 시간 `2026-01-31 20:00` 형식이고 날짜만 쓴다. 2020-01-01부터 오늘까지 |
 | `판매가` | 필수. 쉼표와 단위 없는 숫자, 1원부터 1억 원까지 |
 | `쿠폰 적용가` | 열이 없거나 비어 있어도 된다. 판매가보다 클 수 없다. 이미 등록한 상품·날짜를 이 값 없이 다시 보내면 등록된 쿠폰 적용가가 지워진다 |
+
+## 심사용 데모 로그인
+
+앱 심사자가 카카오·애플 계정 없이 아이디와 비밀번호로 데모 계정 하나에 로그인하게 한다. **심사하는 동안만 켠다.** 환경마다 따로 켜고 끄며, 아래는 개발 서버 기준이다. 운영에서 바꿀 이름은 다음과 같다.
+
+| | 개발 | 운영 |
+|---|---|---|
+| Secret | `salect-dev-demo-login-password` | `salect-demo-login-password` |
+| 실행 계정 | `salect-run-dev` | `salect-run` |
+| Cloud Run 서비스 | `salect-server-dev` | `salect-server` |
+| 재배포 브랜치 | `develop` | `main` |
+
+아이디, 비밀번호, 예시 상품은 저장소에 적지 않는다.
+
+### 비밀번호 만들기 (환경마다 한 번)
+
+비밀번호는 화면에 나오지 않는다. 개발과 운영에 다른 값을 쓴다.
+
+```bash
+P=salect-518504
+openssl rand -hex 24 | tr -d '\n' | gcloud secrets create salect-dev-demo-login-password --data-file=- --project ${P}
+gcloud secrets add-iam-policy-binding salect-dev-demo-login-password --project ${P} \
+  --member=serviceAccount:salect-run-dev@${P}.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+```
+
+심사 메모에 적을 때는 클립보드로 복사한다(macOS).
+
+```bash
+gcloud secrets versions access latest --secret=salect-dev-demo-login-password --project ${P} | pbcopy
+```
+
+### 켜기
+
+1. 예시 상품 JSON 파일을 저장소 밖에 만든다. 1~20개이고, 목록에서는 뒤에 적은 상품이 위에 나온다.
+   ```json
+   [
+     {"brand": "브랜드", "name": "상품명", "category": "TOP", "subCategory": "니트", "salePrice": 10000}
+   ]
+   ```
+   `name`과 `salePrice`(1원부터 1억 원까지, 정수)는 꼭 있어야 한다. `category`는 `TOP`, `OUTER`, `PANTS`, `DRESS_SKIRT`, `SHOES`, `BAG`, `ACCESSORY`, `ETC` 중 하나이고 없으면 `ETC`다. 다른 이름의 항목이 있으면 서버가 뜨지 않는다.
+2. 서버에 연결한다. `^|^`는 JSON 안의 쉼표에서 값이 나뉘지 않게 구분 문자를 `|`로 바꾸는 표시다. 상품에 `|`를 쓰지 않는다.
+   아이디는 `openssl rand -hex 8`로 만든 값처럼 추측하기 어려운 12자 이상으로 정한다. `demo`나 `reviewer`처럼 쉬우면 모르는 사람이 비밀번호를 일부러 틀려 심사자를 계속 잠글 수 있다.
+   ```bash
+   P=salect-518504; R=asia-northeast3
+   ITEMS=$(jq -c . <예시 상품 JSON 파일>)
+   gcloud run services update salect-server-dev --region ${R} --project ${P} \
+     --update-env-vars "^|^DEMO_LOGIN_ENABLED=true|DEMO_LOGIN_ID=<아이디>|DEMO_LOGIN_ITEMS=${ITEMS}" \
+     --update-secrets DEMO_LOGIN_PASSWORD=salect-dev-demo-login-password:latest
+   ```
+   값이 틀리면 새 버전이 뜨지 않아 이 명령이 실패한다. 기존 버전은 그대로 요청을 받는다. 이유는 [로그](#로그)에 나온다(비밀번호는 나오지 않는다). 틀린 값을 두면 다음 자동 배포도 실패하므로 바로 고치거나 끈다.
+3. 다시 배포한다. **트래픽이 기존 버전에 고정돼 있어 이때 적용된다.** 재배포 대신 [트래픽을 직접 넘겨도](#인증-환경변수) 된다.
+   ```bash
+   gh workflow run deploy.yml -R Central-MakeUs/salect-server --ref develop
+   ```
+4. 확인한다. 비밀번호는 화면과 명령 기록에 남지 않는다. `200`이면 켜진 것이고, `404`면 아직 적용되지 않은 것이다.
+   ```bash
+   gcloud secrets versions access latest --secret=salect-dev-demo-login-password --project ${P} \
+     | jq -Rs '{loginId: "<아이디>", password: .}' \
+     | curl -s -o /dev/null -w '%{http_code}\n' -H 'Content-Type: application/json' --data @- \
+       https://salect-server-dev-226054046865.asia-northeast3.run.app/api/v1/auth/demo/login
+   ```
+
+### 끄기
+
+끄고 나서도 다시 배포하거나 트래픽을 넘겨야 적용된다. 나머지 값은 지우지 않아도 된다.
+
+```bash
+P=salect-518504; R=asia-northeast3
+gcloud run services update salect-server-dev --region ${R} --project ${P} \
+  --update-env-vars DEMO_LOGIN_ENABLED=false
+gh workflow run deploy.yml -R Central-MakeUs/salect-server --ref develop
+```
+
+- 끄면 새 로그인만 막힌다. 이미 로그인한 기기는 토큰을 재발급받으며 계속 쓸 수 있다. 데모 계정까지 없애려면 끄기 전에 데모 계정으로 로그인해 탈퇴한다.
+- [롤백](#배포)하면 그 버전을 만들 때의 설정으로 돌아가 데모 로그인이 다시 켜질 수 있다. 롤백한 뒤 위 4번으로 `404`인지 확인한다. V8(데모 로그인) 이전 버전은 데모 계정을 구분하지 못해 데모 계정이 담은 가격도 공용 기록에 넣으므로, 롤백하기 전에 데모 계정으로 탈퇴한다.
+- 비밀번호를 바꾸려면 `openssl rand -hex 24 | tr -d '\n' | gcloud secrets versions add salect-dev-demo-login-password --data-file=- --project ${P}`를 실행하고 다시 배포한다.
+- 비밀번호를 연속으로 10번 틀리면 10분 동안 잠겨 맞는 비밀번호도 거부한다(A009). 아이디가 틀린 요청은 세지 않는다.
+- 예시 상품은 데모 계정을 처음 만들 때와, 로그인할 때 위시리스트가 비어 있으면 담는다. 상품을 바꿨으면 데모 계정의 위시리스트를 비우고 다시 로그인한다.
+- 데모 계정이 담거나 확인한 가격은 공용 가격 기록에 들어가지 않는다.
+- 여러 심사자가 같은 계정을 쓰므로 한 명이 탈퇴하면 다른 사람도 다시 로그인해야 한다.
 
 ## DB 켜기 · 끄기
 
