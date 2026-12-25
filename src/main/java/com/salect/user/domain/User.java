@@ -19,10 +19,15 @@ public class User extends BaseTimeEntity {
 
     public static final int MAX_MUSINSA_GRADE = 9;
     public static final int MAX_BUDGET = 100_000_000;
+    public static final int MAX_NAME_LENGTH = 100;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    /** 앱이 보낸 표시용 이름. 받지 못했으면 null이다. 확인된 값이 아니므로 본인 확인이나 권한 판단에 쓰지 않는다. */
+    @Column(length = MAX_NAME_LENGTH)
+    private String name;
 
     /** 심사용 데모 회원인지. 한 명뿐이고, 담은 가격을 공용 가격 기록에 넣지 않는다. */
     @Column(nullable = false)
@@ -40,6 +45,13 @@ public class User extends BaseTimeEntity {
 
     @Column(nullable = false)
     private boolean isCouponDeadlineNotificationEnabled = true;
+
+    /** 이름을 받지 못했으면 name은 null이다. */
+    public static User named(String name) {
+        User user = new User();
+        user.name = name;
+        return user;
+    }
 
     public static User demo() {
         User user = new User();

@@ -85,14 +85,16 @@ class GlobalExceptionHandlerTest {
                                     .contentType(MediaType.APPLICATION_JSON)
                                     .content(
                                             """
-                                    {"name": "", "email": "not-an-email"}
+                                    {"name": " ", "email": "not-an-email"}
                                     """))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("C001"))
                     .andExpect(jsonPath("$.fieldErrors.length()").value(2))
                     .andExpect(
                             jsonPath("$.fieldErrors[?(@.field == 'email')].value")
-                                    .value("not-an-email"));
+                                    .value("not-an-email"))
+                    // 이름은 가입 요청에서만 가린다
+                    .andExpect(jsonPath("$.fieldErrors[?(@.field == 'name')].value").value(" "));
         }
 
         @Test

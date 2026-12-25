@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public record UserResponse(
         @Schema(nullable = true, description = "가입한 소셜 계정의 제공자. 데모 회원은 null이다.")
                 SocialProvider provider,
+        @Schema(nullable = true, description = "가입할 때 받은 이름. 받지 못했으면 null이다.") String name,
         @Schema(nullable = true, description = "무신사 등급. 선택하지 않았으면 null이다.") Integer musinsaGrade,
         @Schema(nullable = true, description = "예산(원). 정하지 않았으면 null이다.") Integer budget,
         NotificationSettingsResponse notificationSettings) {
@@ -16,8 +17,16 @@ public record UserResponse(
     public static UserResponse of(User user, SocialProvider provider) {
         return new UserResponse(
                 provider,
+                user.getName(),
                 user.getMusinsaGrade(),
                 user.getBudget(),
                 NotificationSettingsResponse.from(user));
+    }
+
+    // record 기본 toString은 이름을 그대로 보여 준다
+    @Override
+    public String toString() {
+        return "UserResponse[provider=%s, name=***, musinsaGrade=%s, budget=%s, notificationSettings=%s]"
+                .formatted(provider, musinsaGrade, budget, notificationSettings);
     }
 }

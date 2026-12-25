@@ -1,5 +1,6 @@
 package com.salect.user;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -13,11 +14,13 @@ import com.jayway.jsonpath.JsonPath;
 import com.salect.TestcontainersConfiguration;
 import com.salect.support.FakeApple;
 import com.salect.support.FakeKakao;
+import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -100,6 +103,90 @@ class UserSettingsFlowTest {
         call(delete(ME), token).andExpect(status().isOk());
 
         expectMe(call(get(ME), demoLogin()), "null", null, null);
+    }
+
+    @Test
+    @DisplayName("이름과 함께 가입하면 앞뒤 공백을 지운 이름이 내 정보 조회와 모든 설정 저장 응답에 나온다")
+    void signUp_withName_returnsStrippedName() throws Exception {
+        String token = read(signUpWith(signupToken("1001"), "\"  테스트 이름　\""), "$.accessToken");
+
+        for (MockHttpServletRequestBuilder request :
+                List.of(
+                        get(ME),
+                        putBudget(300_000),
+                        putGrade(3),
+                        json(
+                                put(ME + "/notification-settings"),
+                                "{\"recombination\": true, \"couponDeadline\": false}"))) {
+            call(request, token)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.name").value("테스트 이름"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "\"\"", "\" \\t　\""})
+    @DisplayName("이름이 null이거나 공백뿐이어도 가입되고 이름은 null이다")
+    void signUp_blankName_savesNull(String name) throws Exception {
+        ResultActions signedUp = signUpWith(signupToken("1001"), name);
+
+        signedUp.andExpect(status().isCreated());
+        expectMe(call(get(ME), read(signedUp, "$.accessToken")), "\"KAKAO\"", null, null);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\\u0000", "\\ud800"})
+    @DisplayName("저장할 수 없는 이름은 400(C001)이고, 같은 signupToken으로 다시 가입할 수 있다")
+    void signUp_unstorableName_keepsSignupToken(String character) throws Exception {
+        String signupToken = signupToken("1001");
+
+        signUpWith(signupToken, "\"이름" + character + "\"")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"));
+
+        signUpWith(signupToken, "\"이름\"").andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("이름은 공백을 지운 뒤 100자까지 받고, 101자로 거절된 signupToken은 다시 쓸 수 있다")
+    void signUp_tooLongName_keepsSignupToken() throws Exception {
+        String signupToken = signupToken("1001");
+        String longest = "가".repeat(100);
+
+        signUpWith(signupToken, "\"" + longest + "나\"")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("C001"));
+
+        String token = read(signUpWith(signupToken, "\" " + longest + " \""), "$.accessToken");
+        call(get(ME), token).andExpect(jsonPath("$.name").value(longest));
+    }
+
+    @Test
+    @DisplayName("탈퇴하면 이름도 DB에서 사라진다")
+    void withdraw_deletesName() throws Exception {
+        String token = read(signUpWith(signupToken("1001"), "\"테스트 이름\""), "$.accessToken");
+        assertThat(countUsersNamed("테스트 이름")).isEqualTo(1);
+
+        call(delete(ME), token).andExpect(status().isOk());
+
+        assertThat(countUsersNamed("테스트 이름")).isZero();
+    }
+
+    @Test
+    @DisplayName("Swagger 문서에 가입 요청의 이름은 선택 값, 내 정보의 이름은 null일 수 있는 값으로 나온다")
+    void name_documented() throws Exception {
+        String schemas = "$.components.schemas.";
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(
+                        jsonPath(schemas + "SignupRequest.required")
+                                .value(containsInAnyOrder("signupToken", "agreements")))
+                .andExpect(
+                        jsonPath(schemas + "SignupRequest.properties.name.type")
+                                .value(containsInAnyOrder("string", "null")))
+                .andExpect(jsonPath(schemas + "SignupRequest.properties.name.maxLength").value(100))
+                .andExpect(
+                        jsonPath(schemas + "UserResponse.properties.name.type")
+                                .value(containsInAnyOrder("string", "null")));
     }
 
     @Test
@@ -189,7 +276,7 @@ class UserSettingsFlowTest {
                         content()
                                 .json(
                                         """
-                                        {"provider": %s, "musinsaGrade": %s, "budget": %s,
+                                        {"provider": %s, "name": null, "musinsaGrade": %s, "budget": %s,
                                          "notificationSettings":
                                            {"recombination": true, "couponDeadline": true}}
                                         """
@@ -214,6 +301,28 @@ class UserSettingsFlowTest {
                                 """
                                         .formatted(signupToken))),
                 "$.accessToken");
+    }
+
+    private String signupToken(String userId) throws Exception {
+        return read(login("KAKAO", userId), "$.signupToken");
+    }
+
+    /** name은 JSON 값 그대로 넣는다. */
+    private ResultActions signUpWith(String signupToken, String name) throws Exception {
+        return mockMvc.perform(
+                json(
+                        post("/api/v1/auth/signup"),
+                        """
+                        {"signupToken": "%s", "name": %s, "agreements": [
+                          {"type": "SERVICE", "version": "1"},
+                          {"type": "PRIVACY", "version": "1"}]}
+                        """
+                                .formatted(signupToken, name)));
+    }
+
+    private Integer countUsersNamed(String name) {
+        return jdbc.queryForObject(
+                "select count(*) from users where name = ?", Integer.class, name);
     }
 
     private ResultActions login(String provider, String userId) throws Exception {

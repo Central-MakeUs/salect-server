@@ -328,7 +328,8 @@ class WithdrawalServiceTest {
                                 login(provider, providerUserId).signupToken(),
                                 List.of(
                                         new TermsAgreementRequest(TermsType.SERVICE, "1"),
-                                        new TermsAgreementRequest(TermsType.PRIVACY, "1"))));
+                                        new TermsAgreementRequest(TermsType.PRIVACY, "1")),
+                                null));
         return Long.valueOf(jwtDecoder.decode(tokens.accessToken()).getSubject());
     }
 

@@ -146,9 +146,8 @@ class AuthControllerTest {
                         signupService.signup(
                                 new SignupRequest(
                                         "signup",
-                                        List.of(
-                                                new TermsAgreementRequest(
-                                                        TermsType.SERVICE, "1")))))
+                                        List.of(new TermsAgreementRequest(TermsType.SERVICE, "1")),
+                                        null)))
                 .willReturn(TOKENS);
 
         mockMvc.perform(
@@ -350,6 +349,40 @@ class AuthControllerTest {
         assertThat(response).doesNotContain(password);
         assertThat(output.getAll()).doesNotContain(password);
         assertThat(new DemoLoginRequest("reviewer", password).toString()).doesNotContain(password);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\\u0000", "\\ud800", "TOO_LONG"})
+    @DisplayName("이름이 틀리면 fieldErrors에 name이 나오지만, 응답과 로그에 이름은 나오지 않는다")
+    void signup_invalidName_isNotExposed(String suffix, CapturedOutput output) throws Exception {
+        String name = "Zq7Name";
+        String invalid = name + suffix.replace("TOO_LONG", "가".repeat(100));
+
+        String response =
+                mockMvc.perform(
+                                json(
+                                        "/api/v1/auth/signup",
+                                        "{\"signupToken\": \"s\", \"agreements\": [], \"name\": \"%s\"}"
+                                                .formatted(invalid)))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.code").value("C001"))
+                        .andExpect(jsonPath("$.fieldErrors.length()").value(1))
+                        .andExpect(jsonPath("$.fieldErrors[0].field").value("name"))
+                        .andExpect(jsonPath("$.fieldErrors[0].value").value("***"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+
+        assertThat(response).doesNotContain(name);
+        assertThat(output.getAll()).doesNotContain(name);
+        then(signupService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @DisplayName("가입 요청을 글자로 바꿔도 signupToken과 이름이 나오지 않는다")
+    void signupRequest_toString_isMasked() {
+        assertThat(new SignupRequest("secret-token", List.of(), "secret-name").toString())
+                .doesNotContain("secret");
     }
 
     private MockHttpServletRequestBuilder logout(String body) {

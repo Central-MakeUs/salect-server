@@ -144,7 +144,7 @@ class SocialSignupTest {
         String signupToken = login().signupToken();
 
         assertFails(
-                new SignupRequest(signupToken, ALL_AGREED.subList(0, 1)),
+                new SignupRequest(signupToken, ALL_AGREED.subList(0, 1), null),
                 ErrorCode.TERMS_NOT_AGREED);
 
         assertThat(count("users")).isZero();
@@ -230,11 +230,11 @@ class SocialSignupTest {
     }
 
     private TokenResponse signup(String signupToken) {
-        return signupService.signup(new SignupRequest(signupToken, ALL_AGREED));
+        return signupService.signup(new SignupRequest(signupToken, ALL_AGREED, null));
     }
 
     private void assertFails(String signupToken, ErrorCode expected) {
-        assertFails(new SignupRequest(signupToken, ALL_AGREED), expected);
+        assertFails(new SignupRequest(signupToken, ALL_AGREED, null), expected);
     }
 
     private void assertFails(SignupRequest request, ErrorCode expected) {
