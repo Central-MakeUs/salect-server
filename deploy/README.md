@@ -27,7 +27,7 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | Secret Manager | `salect-kakao-admin-key` (미생성) | `salect-dev-kakao-admin-key` | Cloud Run 환경변수 `KAKAO_ADMIN_KEY`로 주입 |
 | Secret Manager | `salect-apple-private-key` (미생성) | `salect-dev-apple-private-key` | Cloud Run 환경변수 `APPLE_PRIVATE_KEY`로 주입 |
 | Secret Manager | `salect-job-token` (미생성) | `salect-dev-job-token` | Cloud Run 환경변수 `JOB_TOKEN`으로 주입. [예약 정리 작업](#예약-정리-작업)에 쓴다 |
-| Secret Manager | `salect-admin-token` (미생성) | `salect-dev-admin-token` | Cloud Run 환경변수 `ADMIN_TOKEN`으로 주입. [운영진 가격 등록](#운영진-가격-등록)에 쓴다 |
+| Secret Manager | `salect-admin-token` (미생성) | `salect-dev-admin-token` | Cloud Run 환경변수 `ADMIN_TOKEN`으로 주입. [운영진 가격 등록](#운영진-가격-등록)과 [행사·쿠폰 등록](#운영진-행사쿠폰-등록)에 쓴다 |
 | Secret Manager | `salect-demo-login-password` (미생성) | `salect-dev-demo-login-password` (미생성) | Cloud Run 환경변수 `DEMO_LOGIN_PASSWORD`로 주입. [심사용 데모 로그인](#심사용-데모-로그인)에 쓴다 |
 | Cloud Scheduler | `salect-cleanup` (미생성) | `salect-dev-cleanup` | 매일 10:00(KST)에 정리 작업을 부른다 |
 | 실행 계정 | `salect-run` | `salect-run-dev` | Cloud SQL 접속 + 자기 환경 Secret만 읽기 |
@@ -48,7 +48,7 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID` | Cloud Run 일반 환경변수 | 서버는 뜨고 탈퇴도 되지만, 애플 연결을 끊지 않는다(재시도 대상으로도 남기지 않는다) |
 | `APPLE_PRIVATE_KEY` | Secret Manager (`.p8` 파일 내용 그대로) | 위와 같다. 값이 있는데 형식이 틀리면 서버가 뜨지 않아 배포가 실패한다 |
 | `JOB_TOKEN` | Secret Manager | 서버는 뜨지만 예약 정리 작업을 모두 거부한다(A001) |
-| `ADMIN_TOKEN` | Secret Manager | 서버는 뜨지만 운영진 가격 등록을 모두 거부한다(A001) |
+| `ADMIN_TOKEN` | Secret Manager | 서버는 뜨지만 운영진 가격 등록과 행사·쿠폰 등록을 모두 거부한다(A001) |
 | `DEMO_LOGIN_ENABLED` | Cloud Run 일반 환경변수 (`true`/`false`) | 데모 로그인이 꺼진다(C003) |
 | `DEMO_LOGIN_ID`, `DEMO_LOGIN_ITEMS` | Cloud Run 일반 환경변수 | 데모 로그인을 켰을 때만 필요하다. 비었거나 틀리면 서버가 뜨지 않아 배포가 실패한다 |
 | `DEMO_LOGIN_PASSWORD` | Secret Manager (20~100자) | 위와 같다 |
@@ -250,6 +250,51 @@ CSV는 UTF-8이고 첫 줄이 열 이름이다. 아래 열만 쓰고 나머지�
 | `관측 일시` | 필수. 한국 시간 `2026-01-31 20:00` 형식이고 날짜만 쓴다. 2020-01-01부터 오늘까지 |
 | `판매가` | 필수. 쉼표와 단위 없는 숫자, 1원부터 1억 원까지 |
 | `쿠폰 적용가` | 열이 없거나 비어 있어도 된다. 판매가보다 클 수 없다. 이미 등록한 상품·날짜를 이 값 없이 다시 보내면 등록된 쿠폰 적용가가 지워진다 |
+
+## 운영진 행사·쿠폰 등록
+
+행사 하나와 그 행사의 장바구니 쿠폰 조건을 JSON 파일로 등록한다. 토큰은 [운영진 가격 등록](#토큰-만들기-환경마다-한-번)과 같은 것을 쓴다.
+
+1. JSON 파일을 저장소 밖에 만든다. 아래는 형식을 보여 주려고 **지어낸 값**이다.
+   ```json
+   {
+     "name": "예시 행사",
+     "startsAt": "2030-01-01T00:00:00+09:00",
+     "endsAt": "2030-01-08T00:00:00+09:00",
+     "coupons": [
+       {"code": "example-amount", "minAmount": 10000, "discountAmount": 1000, "isStackable": true,
+        "validFrom": "2030-01-01T00:00:00+09:00", "validUntil": "2030-01-01T23:59:59+09:00"},
+       {"code": "example-rate", "minCount": 2, "discountRate": 5, "maxDiscountAmount": 2000, "isStackable": false,
+        "validFrom": "2030-01-02T00:00:00+09:00", "validUntil": "2030-01-02T23:59:59+09:00"}
+     ]
+   }
+   ```
+2. 행사 코드를 주소 끝에 붙여 보낸다(개발 서버 기준). 토큰은 화면과 명령 기록에 남지 않는다.
+   ```bash
+   P=salect-518504
+   gcloud secrets versions access latest --secret=salect-dev-admin-token --project ${P} \
+     | sed 's/^/X-Admin-Token: /' \
+     | curl -sS -X PUT -H @- -H 'Content-Type: application/json' --data-binary @<JSON 파일> \
+       -w '\n%{http_code}\n' \
+       https://salect-server-dev-226054046865.asia-northeast3.run.app/internal/admin/events/<행사 코드>
+   ```
+3. `200`이면 저장된 값이 나온다. **보낸 값과 같은지 확인한다.** 이름을 잘못 적은 항목은 오류 없이 무시되어 `null`로 나온다. 시각은 UTC라 한국 시간보다 9시간 이르다.
+
+- `400`이면 아무것도 바뀌지 않는다. 범위나 조건이 틀리면 `fieldErrors`에 항목과 이유가 나온다. JSON 형식이나 값의 종류(정수, `true`/`false`, 시각)가 틀리면 항목은 나오지 않는다. `401`이면 토큰이 다른 것이다.
+- **같은 행사 코드로 다시 보내면 전체가 바뀐다.** 파일에서 뺀 쿠폰은 지워지고, `coupons`가 빈 목록이면 모두 지워진다. 한 쿠폰만 고칠 때도 모든 쿠폰을 보낸다.
+- 쿠폰은 `code`로 구분한다. 고칠 때 `code`를 바꾸면 지우고 새로 만든 쿠폰이 된다.
+- 행사를 지우는 기능은 없으니 보내기 전에 행사 코드를 확인한다.
+
+| 항목 | 값 |
+|---|---|
+| 행사 코드, `code` | 필수. 영문 소문자, 숫자, `-`로 1~50자. `code`는 한 행사 안에서 겹칠 수 없다 |
+| `name` | 필수, 100자까지 |
+| `startsAt`, `endsAt`, `validFrom`, `validUntil` | 필수. `+09:00`처럼 시간대를 꼭 적는다. 2020년부터 2100년까지(UTC)이고 시작이 끝보다 빨라야 한다. `validUntil` 시각까지 쓸 수 있다. 초 아래는 버린다 |
+| `coupons` | 필수. 50개까지 |
+| `discountAmount`, `discountRate` | 둘 중 하나만. 할인액은 1원부터 1억 원까지, 할인율은 1~100 |
+| `maxDiscountAmount` | 없어도 된다. `discountRate`가 있을 때만 쓴다. 1원부터 1억 원까지 |
+| `minAmount`, `minCount` | 없어도 된다. 최소 주문 금액은 1원부터 1억 원까지, 최소 상품 개수는 1~100 |
+| `isStackable` | 필수. 회원이 가진 쿠폰과 함께 쓸 수 있으면 `true` |
 
 ## 심사용 데모 로그인
 

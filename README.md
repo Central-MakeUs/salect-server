@@ -52,7 +52,7 @@ git 훅(`.githooks/`)은 클론 후 첫 빌드 때 자동으로 켜진다. 수�
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID` | 애플 팀 ID와 Sign in with Apple 키 ID. 회원이 탈퇴할 때 애플 연결을 끊는다 | 탈퇴는 되지만 애플 연결을 끊지 않음 |
 | `APPLE_PRIVATE_KEY` | 위 키의 `.p8` 파일 내용 그대로(비밀값, 줄바꿈 포함) | 위와 같음. 값이 있는데 형식이 틀리면 서버가 뜨지 않음 |
 | `JOB_TOKEN` | 예약 정리 작업(`POST /internal/jobs/cleanup`)을 부를 때 `X-Job-Token` 헤더로 보내는 토큰(비밀값). dev·prod를 따로 쓴다 | 서버는 뜨지만 이 작업의 요청을 모두 거부(A001) |
-| `ADMIN_TOKEN` | 운영진 가격 등록(`PUT /internal/admin/price-records`)을 부를 때 `X-Admin-Token` 헤더로 보내는 토큰(비밀값). `JOB_TOKEN`과 다른 값을 쓰고 dev·prod를 따로 쓴다 | 서버는 뜨지만 이 API의 요청을 모두 거부(A001) |
+| `ADMIN_TOKEN` | 운영진 가격 등록(`PUT /internal/admin/price-records`)과 행사·쿠폰 등록(`PUT /internal/admin/events/{eventCode}`)을 부를 때 `X-Admin-Token` 헤더로 보내는 토큰(비밀값). `JOB_TOKEN`과 다른 값을 쓰고 dev·prod를 따로 쓴다 | 서버는 뜨지만 이 API들의 요청을 모두 거부(A001) |
 | `DEMO_LOGIN_ENABLED` | 앱 심사용 데모 로그인(`POST /api/v1/auth/demo/login`)을 켤지(`true`/`false`). dev·prod에서 따로 켜고 끈다 | 꺼짐. 데모 로그인 요청에 404(C003) |
 | `DEMO_LOGIN_ID` | 데모 계정 아이디. 추측하기 어려운 12~100자 | 꺼져 있으면 없어도 됨. 켰는데 없거나 12자보다 짧으면 서버가 뜨지 않음 |
 | `DEMO_LOGIN_PASSWORD` | 데모 계정 비밀번호(비밀값). 20~100자이고 dev·prod를 따로 쓴다 | 위와 같음. 20자보다 짧아도 뜨지 않음 |
