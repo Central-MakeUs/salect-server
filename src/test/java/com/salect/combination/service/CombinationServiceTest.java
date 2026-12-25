@@ -1,0 +1,257 @@
+package com.salect.combination.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+
+import com.salect.combination.domain.CombinationKind;
+import com.salect.combination.domain.RecommendationStatus;
+import com.salect.combination.dto.AppliedCartCouponResponse;
+import com.salect.combination.dto.CombinationItemResponse;
+import com.salect.combination.dto.CombinationRecommendationsResponse;
+import com.salect.combination.dto.CombinationResponse;
+import com.salect.combination.dto.WishlistAmountResponse;
+import com.salect.event.domain.CartCoupon;
+import com.salect.product.domain.PriceReliability;
+import com.salect.support.MutableClock;
+import com.salect.wishlist.domain.ProductCategory;
+import com.salect.wishlist.dto.PriceComparisonResponse;
+import com.salect.wishlist.dto.WishlistItemResponse;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+/** 상태 다섯 가지와 응답의 금액을 확인한다. */
+class CombinationServiceTest {
+
+    private static final Long USER_ID = 42L;
+    private static final Instant NOW = Instant.parse("2026-12-25T13:00:00Z");
+    private static final Instant VALID_UNTIL = Instant.parse("2026-12-31T14:59:59Z");
+    private static final Instant COLLECTED_AT = Instant.parse("2026-12-25T03:00:00Z");
+
+    private final CombinationInputReader inputReader = Mockito.mock(CombinationInputReader.class);
+    private final MutableClock clock = new MutableClock();
+    private final CombinationService service = new CombinationService(inputReader, clock);
+    private final List<WishlistItemResponse> items = new ArrayList<>();
+    private final List<CartCoupon> coupons = new ArrayList<>();
+
+    @Test
+    @DisplayName("예산이 없으면 상품이 있어도 BUDGET_REQUIRED이고, 담은 전체 금액은 준다")
+    void recommend_withoutBudget_requiresBudget() {
+        addItem(ProductCategory.TOP, 30_000, null, true);
+        addItem(ProductCategory.TOP, 20_000, null, false);
+        addCoupon(null, null, 1_000);
+
+        assertThat(recommend(null))
+                .isEqualTo(
+                        new CombinationRecommendationsResponse(
+                                RecommendationStatus.BUDGET_REQUIRED,
+                                NOW,
+                                null,
+                                new WishlistAmountResponse(2, 49_000, null),
+                                20_000,
+                                true,
+                                false,
+                                List.of()));
+    }
+
+    @Test
+    @DisplayName("예산과 상품이 모두 없으면 BUDGET_REQUIRED가 먼저다")
+    void recommend_withoutBudgetAndItems_requiresBudget() {
+        assertThat(recommend(null).status()).isEqualTo(RecommendationStatus.BUDGET_REQUIRED);
+    }
+
+    @Test
+    @DisplayName("담은 상품이 없으면 EMPTY_WISHLIST이고 전체 금액은 0개 0원이다")
+    void recommend_withoutItems_isEmptyWishlist() {
+        assertThat(recommend(50_000))
+                .isEqualTo(
+                        new CombinationRecommendationsResponse(
+                                RecommendationStatus.EMPTY_WISHLIST,
+                                NOW,
+                                50_000,
+                                new WishlistAmountResponse(0, 0, 50_000L),
+                                null,
+                                false,
+                                false,
+                                List.of()));
+    }
+
+    @Test
+    @DisplayName("고정 상품만으로 예산을 넘으면 고정 상품 조합 하나와 넘은 금액을 준다")
+    void recommend_mustBuyOverBudget_returnsMustBuyOnly() {
+        WishlistItemResponse first = addItem(ProductCategory.TOP, 30_000, null, true);
+        WishlistItemResponse second = addItem(ProductCategory.TOP, 25_000, null, true);
+        addItem(ProductCategory.TOP, 1_000, null, false);
+        addCoupon(50_000, 2, 4_000);
+
+        CombinationRecommendationsResponse response = recommend(50_000);
+
+        assertThat(response.status()).isEqualTo(RecommendationStatus.MUST_BUY_OVER_BUDGET);
+        assertThat(response.isSameForAllKinds()).isFalse();
+        assertThat(response.combinations())
+                .containsExactly(
+                        new CombinationResponse(
+                                CombinationKind.MUST_BUY_ONLY,
+                                51_000,
+                                4_000,
+                                -1_000,
+                                new AppliedCartCouponResponse(
+                                        50_000, 2, 4_000, null, null, VALID_UNTIL, COLLECTED_AT),
+                                List.of(
+                                        CombinationItemResponse.from(first),
+                                        CombinationItemResponse.from(second))));
+    }
+
+    @Test
+    @DisplayName("고정 상품의 결제 금액이 쿠폰을 뺀 뒤 예산과 같으면 추천한다")
+    void recommend_mustBuyWithinBudgetByCoupon_isRecommended() {
+        addItem(ProductCategory.TOP, 30_000, null, true);
+        addCoupon(null, null, 5_000);
+
+        assertThat(recommend(25_000).status()).isEqualTo(RecommendationStatus.RECOMMENDED);
+        assertThat(recommend(24_999).status()).isEqualTo(RecommendationStatus.MUST_BUY_OVER_BUDGET);
+    }
+
+    @Test
+    @DisplayName("고정 상품이 없고 예산에 드는 조합이 없으면 NO_AFFORDABLE_COMBINATION이다")
+    void recommend_nothingFits_isNoAffordable() {
+        addItem(ProductCategory.TOP, 30_000, null, false);
+        addItem(ProductCategory.TOP, 20_000, null, false);
+
+        assertThat(recommend(19_999))
+                .isEqualTo(
+                        new CombinationRecommendationsResponse(
+                                RecommendationStatus.NO_AFFORDABLE_COMBINATION,
+                                NOW,
+                                19_999,
+                                new WishlistAmountResponse(2, 50_000, -30_001L),
+                                20_000,
+                                false,
+                                false,
+                                List.of()));
+    }
+
+    @Test
+    @DisplayName("추천은 정해진 순서로 3개를 주고, 할인율이 없는 상품은 0으로 본다")
+    void recommend_returnsThreeKindsInOrder() {
+        WishlistItemResponse expensive = addItem(ProductCategory.TOP, 30_000, -1, false);
+        WishlistItemResponse discounted = addItem(ProductCategory.OUTER, 25_000, 20, false);
+        WishlistItemResponse unknown = addItem(ProductCategory.OUTER, 5_000, null, false);
+        WishlistItemResponse small = addItem(ProductCategory.OUTER, 6_000, -2, false);
+
+        CombinationRecommendationsResponse response = recommend(41_000);
+
+        assertThat(response.status()).isEqualTo(RecommendationStatus.RECOMMENDED);
+        assertThat(response.wishlist()).isEqualTo(new WishlistAmountResponse(4, 66_000, -25_000L));
+        assertThat(response.isSameForAllKinds()).isFalse();
+        assertThat(response.combinations())
+                .containsExactly(
+                        combination(
+                                CombinationKind.MAX_DISCOUNT,
+                                36_000,
+                                5_000,
+                                discounted,
+                                unknown,
+                                small),
+                        combination(
+                                CombinationKind.MAX_COUNT,
+                                36_000,
+                                5_000,
+                                discounted,
+                                unknown,
+                                small),
+                        combination(CombinationKind.VARIETY, 35_000, 6_000, expensive, unknown));
+    }
+
+    @Test
+    @DisplayName("셋이 모두 같으면 isSameForAllKinds가 true이고 그래도 3개를 준다")
+    void recommend_sameCombinations_isMarked() {
+        addItem(ProductCategory.TOP, 30_000, null, false);
+
+        CombinationRecommendationsResponse response = recommend(30_000);
+
+        assertThat(response.isSameForAllKinds()).isTrue();
+        assertThat(response.combinations())
+                .extracting(CombinationResponse::kind)
+                .containsExactly(
+                        CombinationKind.MAX_DISCOUNT,
+                        CombinationKind.MAX_COUNT,
+                        CombinationKind.VARIETY);
+    }
+
+    @Test
+    @DisplayName("500개가 모두 1억 원이어도 전체 금액이 넘치지 않는다")
+    void recommend_hugeWishlist_doesNotOverflow() {
+        for (int i = 0; i < 500; i++) {
+            addItem(ProductCategory.TOP, 100_000_000, null, false);
+        }
+
+        assertThat(recommend(1).wishlist())
+                .isEqualTo(new WishlistAmountResponse(500, 50_000_000_000L, -49_999_999_999L));
+    }
+
+    private CombinationRecommendationsResponse recommend(Integer budget) {
+        clock.set(NOW);
+        given(inputReader.read(USER_ID, NOW))
+                .willReturn(new CombinationInput(budget, items, coupons));
+        return service.recommend(USER_ID);
+    }
+
+    private static CombinationResponse combination(
+            CombinationKind kind,
+            long paymentAmount,
+            long remainingBudget,
+            WishlistItemResponse... items) {
+        return new CombinationResponse(
+                kind,
+                paymentAmount,
+                0,
+                remainingBudget,
+                null,
+                List.of(items).stream().map(CombinationItemResponse::from).toList());
+    }
+
+    private WishlistItemResponse addItem(
+            ProductCategory category, int salePrice, Integer discountRate, boolean isMustBuy) {
+        long id = items.size() + 1L;
+        PriceComparisonResponse comparison =
+                discountRate == null
+                        ? new PriceComparisonResponse(
+                                PriceReliability.INSUFFICIENT, null, null, null)
+                        : new PriceComparisonResponse(
+                                PriceReliability.OBSERVED, 10_000, null, discountRate);
+        WishlistItemResponse item =
+                new WishlistItemResponse(
+                        id,
+                        "브랜드",
+                        "상품 " + id,
+                        category,
+                        null,
+                        salePrice,
+                        1,
+                        null,
+                        isMustBuy,
+                        NOW,
+                        comparison);
+        items.add(item);
+        return item;
+    }
+
+    private void addCoupon(Integer minAmount, Integer minCount, int discountAmount) {
+        CartCoupon coupon = new CartCoupon(1L, "coupon-" + coupons.size());
+        coupon.change(
+                minAmount,
+                minCount,
+                discountAmount,
+                null,
+                null,
+                true,
+                COLLECTED_AT,
+                VALID_UNTIL,
+                COLLECTED_AT);
+        coupons.add(coupon);
+    }
+}

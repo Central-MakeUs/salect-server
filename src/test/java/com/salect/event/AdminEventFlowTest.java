@@ -413,7 +413,8 @@ class AdminEventFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("/api/v1/wishlist-items")))
                 .andExpect(content().string(not(containsString("internal/"))))
-                .andExpect(content().string(not(containsString("CartCoupon"))))
+                // 스키마 이름만 본다. 추천 조합 응답에는 isCartCouponAvailable이 있다
+                .andExpect(content().string(not(containsString("\"CartCoupon"))))
                 .andExpect(content().string(not(containsStringIgnoringCase("admin"))));
     }
 

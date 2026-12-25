@@ -37,6 +37,11 @@ public class UserService {
         return agreements;
     }
 
+    /** 정하지 않았으면 null이다. */
+    public Integer getBudget(Long userId) {
+        return orUnauthorized(userRepository.findById(userId)).getBudget();
+    }
+
     @Transactional
     public UserResponse changeBudget(Long userId, int budget) {
         User user = orUnauthorized(userRepository.findByIdForUpdate(userId));
