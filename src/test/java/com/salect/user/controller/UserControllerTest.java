@@ -135,7 +135,7 @@ class UserControllerTest {
     @Test
     @DisplayName("내 정보는 인증된 회원 번호로 조회하고, 정하지 않은 값도 null로 준다")
     void getMe_authenticated_returnsAllFields() throws Exception {
-        given(userService.getMe(42L)).willReturn(new UserResponse(null, null, null, BOTH_ON));
+        given(userService.getMe(42L)).willReturn(new UserResponse(null, null, null, null, BOTH_ON));
 
         mockMvc.perform(authenticated(get("/api/v1/users/me")))
                 .andExpect(status().isOk())
@@ -143,10 +143,19 @@ class UserControllerTest {
                         content()
                                 .json(
                                         """
-                                        {"provider": null, "musinsaGrade": null, "budget": null,
+                                        {"provider": null, "name": null, "musinsaGrade": null, "budget": null,
                                          "notificationSettings": {"recombination": true, "couponDeadline": true}}
                                         """,
                                         JsonCompareMode.STRICT));
+    }
+
+    @Test
+    @DisplayName("내 정보 응답을 글자로 바꿔도 이름이 나오지 않는다")
+    void userResponse_toString_masksName() {
+        assertThat(
+                        new UserResponse(SocialProvider.KAKAO, "secret-name", 3, 300_000, BOTH_ON)
+                                .toString())
+                .doesNotContain("secret-name");
     }
 
     @ParameterizedTest
@@ -154,7 +163,7 @@ class UserControllerTest {
     @DisplayName("범위 안의 예산은 저장하고 내 정보를 준다")
     void changeBudget_valid_returnsUser(int budget) throws Exception {
         given(userService.changeBudget(42L, budget))
-                .willReturn(new UserResponse(SocialProvider.KAKAO, 3, budget, BOTH_ON));
+                .willReturn(new UserResponse(SocialProvider.KAKAO, "이름", 3, budget, BOTH_ON));
 
         mockMvc.perform(putJson(BUDGET, "{\"budget\": %d}".formatted(budget)))
                 .andExpect(status().isOk())
@@ -162,7 +171,7 @@ class UserControllerTest {
                         content()
                                 .json(
                                         """
-                                        {"provider": "KAKAO", "musinsaGrade": 3, "budget": %d,
+                                        {"provider": "KAKAO", "name": "이름", "musinsaGrade": 3, "budget": %d,
                                          "notificationSettings": {"recombination": true, "couponDeadline": true}}
                                         """
                                                 .formatted(budget),
@@ -203,7 +212,7 @@ class UserControllerTest {
     @DisplayName("범위 안의 등급은 저장하고 내 정보를 준다")
     void changeMusinsaGrade_valid_returnsUser(int grade) throws Exception {
         given(userService.changeMusinsaGrade(42L, grade))
-                .willReturn(new UserResponse(SocialProvider.APPLE, grade, null, BOTH_ON));
+                .willReturn(new UserResponse(SocialProvider.APPLE, null, grade, null, BOTH_ON));
 
         mockMvc.perform(putJson(MUSINSA_GRADE, "{\"musinsaGrade\": %d}".formatted(grade)))
                 .andExpect(status().isOk())
@@ -211,7 +220,7 @@ class UserControllerTest {
                         content()
                                 .json(
                                         """
-                                        {"provider": "APPLE", "musinsaGrade": %d, "budget": null,
+                                        {"provider": "APPLE", "name": null, "musinsaGrade": %d, "budget": null,
                                          "notificationSettings": {"recombination": true, "couponDeadline": true}}
                                         """
                                                 .formatted(grade),
@@ -256,6 +265,7 @@ class UserControllerTest {
                 .willReturn(
                         new UserResponse(
                                 SocialProvider.KAKAO,
+                                "이름",
                                 3,
                                 300_000,
                                 new NotificationSettingsResponse(false, true)));
@@ -269,7 +279,7 @@ class UserControllerTest {
                         content()
                                 .json(
                                         """
-                                        {"provider": "KAKAO", "musinsaGrade": 3, "budget": 300000,
+                                        {"provider": "KAKAO", "name": "이름", "musinsaGrade": 3, "budget": 300000,
                                          "notificationSettings":
                                            {"recombination": false, "couponDeadline": true}}
                                         """,

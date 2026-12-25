@@ -162,7 +162,7 @@ class WithdrawalConcurrencyTest {
         Object result =
                 runDuringDeletion(
                         Progress.DELETED_NOT_COMMITTED,
-                        () -> signupService.signup(new SignupRequest(ticket, List.of())));
+                        () -> signupService.signup(new SignupRequest(ticket, List.of(), null)));
 
         assertErrorCode(result, ErrorCode.INVALID_SIGNUP_TOKEN);
         assertNothingLeft();

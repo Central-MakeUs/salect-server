@@ -56,7 +56,13 @@ public interface AuthApiDocs {
 
     @Operation(
             summary = "가입",
-            description = "동의한 약관만 agreements에 담아 보낸다. U001이면 같은 signupToken으로 다시 시도할 수 있다.")
+            description =
+                    """
+                    동의한 약관만 agreements에 담아 보낸다. C001이나 U001이면 같은 signupToken으로 다시 시도할 수 있다.
+
+                    name은 소셜 계정의 이름이고 선택 값이다. 없거나 null이거나 공백뿐이면 이름 없이 가입한다.
+                    앞뒤 공백을 지운 뒤 100자까지 받는다.
+                    애플은 처음 승인할 때만 이름을 준다. 앱은 가입이 끝날 때까지 이름을 기기에 보관했다가 보낸다.""")
     @SecurityRequirements
     @ApiErrorCodes({
         ErrorCode.INVALID_INPUT_VALUE,

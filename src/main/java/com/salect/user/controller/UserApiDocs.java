@@ -25,7 +25,8 @@ public interface UserApiDocs {
             summary = "내 정보 조회",
             description =
                     """
-                    가입한 소셜 계정의 제공자와 내 설정을 준다. 필드는 항상 있고, 값이 없으면 null이다.
+                    가입한 소셜 계정의 제공자와 이름, 내 설정을 준다. 필드는 항상 있고, 값이 없으면 null이다.
+                    name은 가입할 때 받은 이름이고, 받지 못했거나 데모 회원이면 null이다.
                     provider는 데모 회원만 null이고, musinsaGrade와 budget은 정하지 않았으면 null이다.
                     notificationSettings는 null이 아니고, 바꾸지 않았으면 두 값 모두 true다.""")
     UserResponse getMe(Long userId);

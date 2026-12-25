@@ -34,7 +34,7 @@ public class SignupService {
     @Transactional
     public TokenResponse signup(SignupRequest request) {
         SignupTicket ticket = findValidTicket(request.signupToken());
-        Long userId = userRepository.save(new User()).getId();
+        Long userId = userRepository.save(User.named(request.name())).getId();
         linkSocialAccount(userId, ticket);
         // 남겨 두면 나중에 재시도가 새로 가입한 계정의 연결을 끊는다
         socialUnlinkTaskRepository.deleteAccount(ticket.getProvider(), ticket.getProviderUserId());

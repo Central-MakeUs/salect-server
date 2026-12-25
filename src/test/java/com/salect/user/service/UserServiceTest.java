@@ -218,6 +218,7 @@ class UserServiceTest {
             Integer musinsaGrade, Integer budget, boolean recombination, boolean couponDeadline) {
         return new UserResponse(
                 null,
+                null,
                 musinsaGrade,
                 budget,
                 new NotificationSettingsResponse(recombination, couponDeadline));
