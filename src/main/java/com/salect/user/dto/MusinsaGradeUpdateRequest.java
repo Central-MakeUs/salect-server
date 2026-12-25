@@ -1,5 +1,6 @@
 package com.salect.user.dto;
 
+import com.salect.global.common.json.StrictIntegerDeserializer;
 import com.salect.user.domain.User;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;

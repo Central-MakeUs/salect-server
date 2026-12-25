@@ -1,5 +1,6 @@
 package com.salect.user.dto;
 
+import com.salect.global.common.json.StrictIntegerDeserializer;
 import com.salect.user.domain.User;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;

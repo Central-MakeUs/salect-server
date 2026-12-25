@@ -1,5 +1,6 @@
 package com.salect.user.dto;
 
+import com.salect.global.common.json.StrictBooleanDeserializer;
 import jakarta.validation.constraints.NotNull;
 import tools.jackson.databind.annotation.JsonDeserialize;
 
