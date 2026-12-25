@@ -1,0 +1,47 @@
+package com.salect.combination.controller;
+
+import com.salect.combination.dto.CombinationRecommendationsResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
+/** 조합 API 문서. */
+@Tag(name = "Combination", description = "조합")
+public interface CombinationApiDocs {
+
+    @Operation(
+            summary = "추천 조합 조회",
+            description =
+                    """
+                    저장된 예산과 위시리스트로 추천 조합을 계산한다. 부를 때마다 새로 계산하고 저장하지 않는다.
+                    금액은 판매가(salePrice)의 합계에 장바구니 쿠폰만 적용한 예상 금액이라 실제 결제 금액과 다를 수 있다.
+                    위시리스트의 couponPrice와 회원 등급, 회원이 가진 쿠폰은 반영하지 않는다.
+
+                    status는 위에서부터 먼저 맞는 값이다.
+                    - BUDGET_REQUIRED: 예산을 정하지 않았다. budget과 wishlist.remainingBudget은 null이고
+                      combinations는 비어 있다.
+                    - EMPTY_WISHLIST: 담은 상품이 없다. cheapestSalePrice는 null, combinations는 비어 있다.
+                    - MUST_BUY_OVER_BUDGET: 고정 상품만 사도 예산을 넘는다. combinations는 MUST_BUY_ONLY 1개이고,
+                      remainingBudget은 넘은 금액만큼 음수다.
+                    - NO_AFFORDABLE_COMBINATION: 고정 상품이 없고 예산 안에 드는 조합이 없다. combinations는 비어 있다.
+                    - RECOMMENDED: 추천했다. combinations는 MAX_DISCOUNT, MAX_COUNT, VARIETY 순서로 항상 3개다.
+                      모두 고정 상품을 포함하고 예산을 넘지 않는다.
+
+                    kind
+                    - MAX_DISCOUNT(최대 할인): 위시리스트의 priceComparison.discountRate가 높은 상품부터 예산이 찰 때까지
+                      담는다. discountRate가 null이면 0으로 본다.
+                      고정 상품이 없고 하나도 담지 못하면 MAX_COUNT와 같은 조합이다.
+                    - MAX_COUNT(최다 구매): 상품 수가 가장 많다.
+                    - VARIETY(종류 고르게): 서로 다른 category가 가장 많다. ETC도 하나로 센다.
+                    - MUST_BUY_ONLY: 고정 상품만 담았다. status가 MUST_BUY_OVER_BUDGET일 때만 나온다.
+
+                    MAX_COUNT와 VARIETY는 수가 같으면 많이 아낀 쪽, 그다음 결제 금액이 작은 쪽이다.
+                    고정하지 않은 상품이 20개를 넘으면 빨리 계산하려고 근사로 골라, 더 좋은 조합이 있을 수 있다.
+                    그래도 MAX_COUNT의 상품 수와 VARIETY의 분류 수는 함께 준 다른 조합보다 적지 않다.
+                    같은 조합이어도 3개를 모두 주고, 셋의 상품이 모두 같으면 isSameForAllKinds가 true다.
+
+                    - cartCoupon: 조건을 채운 쿠폰 중 가장 많이 깎아 주는 하나다. 쓰지 않았으면 null이다.
+                    - isCartCouponAvailable: 지금 유효한 장바구니 쿠폰이 하나라도 있으면 true다.
+                      false면 행사 할인이 반영되지 않은 금액이다.
+                    - items: 위시리스트 조회와 같은 순서다.""")
+    CombinationRecommendationsResponse getCombinationRecommendations(Long userId);
+}
