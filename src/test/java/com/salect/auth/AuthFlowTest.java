@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.salect.TestcontainersConfiguration;
 import com.salect.support.FakeKakao;
+import java.util.Collections;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
@@ -156,6 +157,28 @@ class AuthFlowTest {
 
         expectError(response, 400, "C001");
         assertThat(jdbc.queryForObject("select count(*) from users", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("약관을 21개 보내면 C001이고 회원이 생기지 않으며, 같은 signupToken으로 다시 가입할 수 있다")
+    void signup_withTooManyAgreements_canBeRetried() throws Exception {
+        String signupToken = read(login(KAKAO.idToken("1006", NONCE)), "$.signupToken");
+        String agreements =
+                String.join(
+                        ",",
+                        Collections.nCopies(21, "{\"type\": \"SERVICE\", \"version\": \"1\"}"));
+
+        ResultActions response =
+                mockMvc.perform(
+                        post("/api/v1/auth/signup")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"signupToken\": \"%s\", \"agreements\": [%s]}"
+                                                .formatted(signupToken, agreements)));
+
+        expectError(response, 400, "C001");
+        assertThat(jdbc.queryForObject("select count(*) from users", Integer.class)).isZero();
+        signup(signupToken).andExpect(status().isCreated());
     }
 
     private ResultActions login(String idToken) throws Exception {

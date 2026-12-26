@@ -58,7 +58,8 @@ public interface AuthApiDocs {
             summary = "가입",
             description =
                     """
-                    동의한 약관만 agreements에 담아 보낸다. C001이나 U001이면 같은 signupToken으로 다시 시도할 수 있다.
+                    동의한 약관만 agreements에 담아 보낸다. 20개까지이고, 넘으면 fieldErrors 없이 C001이다.
+                    C001이나 U001이면 같은 signupToken으로 다시 시도할 수 있다.
 
                     name은 소셜 계정의 이름이고 선택 값이다. 없거나 null이거나 공백뿐이면 이름 없이 가입한다.
                     앞뒤 공백을 지운 뒤 100자까지 받는다.

@@ -173,7 +173,7 @@ class UserSettingsFlowTest {
     }
 
     @Test
-    @DisplayName("Swagger 문서에 가입 요청의 이름은 선택 값, 내 정보의 이름은 null일 수 있는 값으로 나온다")
+    @DisplayName("Swagger 문서에 가입 요청의 약관은 20개까지, 이름은 선택 값, 내 정보의 이름은 null일 수 있는 값으로 나온다")
     void name_documented() throws Exception {
         String schemas = "$.components.schemas.";
         mockMvc.perform(get("/v3/api-docs"))
@@ -184,6 +184,9 @@ class UserSettingsFlowTest {
                         jsonPath(schemas + "SignupRequest.properties.name.type")
                                 .value(containsInAnyOrder("string", "null")))
                 .andExpect(jsonPath(schemas + "SignupRequest.properties.name.maxLength").value(100))
+                .andExpect(
+                        jsonPath(schemas + "SignupRequest.properties.agreements.maxItems")
+                                .value(20))
                 .andExpect(
                         jsonPath(schemas + "UserResponse.properties.name.type")
                                 .value(containsInAnyOrder("string", "null")));

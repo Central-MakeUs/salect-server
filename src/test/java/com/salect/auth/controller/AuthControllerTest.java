@@ -32,6 +32,7 @@ import com.salect.terms.dto.TermsAgreementRequest;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -173,6 +174,32 @@ class AuthControllerTest {
     @DisplayName("가입 요청의 형식이 잘못되면 400(C001)이다")
     void signup_invalidBody_returnsBadRequest(String body) throws Exception {
         assertBadRequest(json("/api/v1/auth/signup", body));
+    }
+
+    @Test
+    @DisplayName("동의한 약관은 20개까지 받는다")
+    void signup_twentyAgreements_isAccepted() throws Exception {
+        given(signupService.signup(any())).willReturn(TOKENS);
+
+        mockMvc.perform(json("/api/v1/auth/signup", signupBody("s", 20)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("동의한 약관이 20개를 넘으면 fieldErrors 없이 400(C001)이고, 응답과 로그에 signupToken이 나오지 않는다")
+    void signup_tooManyAgreements_returnsBadRequest(CapturedOutput output) throws Exception {
+        String response =
+                mockMvc.perform(json("/api/v1/auth/signup", signupBody("Zq7Token", 21)))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.code").value("C001"))
+                        .andExpect(jsonPath("$.fieldErrors").doesNotExist())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+
+        assertThat(response).doesNotContain("Zq7Token");
+        assertThat(output.getAll()).doesNotContain("Zq7Token");
+        then(signupService).shouldHaveNoInteractions();
     }
 
     @ParameterizedTest
@@ -383,6 +410,15 @@ class AuthControllerTest {
     void signupRequest_toString_isMasked() {
         assertThat(new SignupRequest("secret-token", List.of(), "secret-name").toString())
                 .doesNotContain("secret");
+    }
+
+    private static String signupBody(String signupToken, int agreementCount) {
+        String agreements =
+                String.join(
+                        ", ",
+                        Collections.nCopies(
+                                agreementCount, "{\"type\": \"SERVICE\", \"version\": \"1\"}"));
+        return "{\"signupToken\": \"%s\", \"agreements\": [%s]}".formatted(signupToken, agreements);
     }
 
     private MockHttpServletRequestBuilder logout(String body) {
