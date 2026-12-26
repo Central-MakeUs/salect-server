@@ -21,7 +21,9 @@ public interface CombinationApiDocs {
                     금액은 다음 순서로 계산한 예상 금액이라 실제 결제 금액과 다를 수 있다.
                     1. 상품마다 위시리스트의 couponPrice에서 시작한다. couponPrice가 null이면 salePrice다.
                     2. 상품마다 무신사 등급 할인을 뺀다. 등급을 선택하지 않았으면 빼지 않는다.
-                    3. 2의 합계와 상품 수가 조건을 채우는 행사 쿠폰과 보유 쿠폰 중 가장 많이 깎아 주는 한 장을 뺀다.
+                    3. 조건을 채우는 행사 쿠폰과 보유 쿠폰 중 가장 많이 깎아 주는 한 장을 뺀다.
+                       minAmount는 등급 할인을 빼기 전인 1의 합계로, minCount는 상품 수로 본다.
+                       할인율 쿠폰의 할인액은 등급 할인을 뺀 2의 합계로 계산한다.
                     할인액은 단계마다 1원 미만을 버린다.
                     - paymentAmount: 3까지 뺀 예상 결제 금액이다.
                     - savedAmount: salePrice의 합계에서 paymentAmount를 뺀 값이다.

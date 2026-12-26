@@ -7,7 +7,12 @@ public record UnitPricing(int gradeDiscountBasisPoints) {
 
     /** 쿠폰 적용가가 없으면 couponPrice는 null이다. 등급 할인액의 1원 미만은 버린다. */
     public int unitPrice(int salePrice, Integer couponPrice) {
-        int price = couponPrice == null ? salePrice : Math.min(couponPrice, salePrice);
+        int price = priceBeforeGradeDiscount(salePrice, couponPrice);
         return price - (int) ((long) price * gradeDiscountBasisPoints / BASIS_POINTS);
+    }
+
+    /** 상품 쿠폰까지만 적용한 금액. 쿠폰 적용가가 없으면 couponPrice는 null이다. */
+    public int priceBeforeGradeDiscount(int salePrice, Integer couponPrice) {
+        return couponPrice == null ? salePrice : Math.min(couponPrice, salePrice);
     }
 }

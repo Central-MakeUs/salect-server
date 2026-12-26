@@ -110,15 +110,13 @@ public class CombinationPicker {
 
     private List<CombinationItem> pickByDiscount(
             List<CombinationItem> mustBuys, List<CombinationItem> candidates, long budget) {
-        long total = Combination.totalOf(mustBuys);
-        int count = mustBuys.size();
+        CartTotals cart = CartTotals.of(mustBuys);
         List<CombinationItem> chosen = new ArrayList<>();
         for (CombinationItem candidate : candidates.stream().sorted(BY_DISCOUNT).toList()) {
-            long nextTotal = total + candidate.unitPrice();
-            if (nextTotal - discount.discountAmount(nextTotal, count + 1) <= budget) {
+            CartTotals next = cart.plus(candidate);
+            if (next.unitPriceTotal() - discount.discountAmount(next) <= budget) {
                 chosen.add(candidate);
-                total = nextTotal;
-                count++;
+                cart = next;
             }
         }
         return chosen;

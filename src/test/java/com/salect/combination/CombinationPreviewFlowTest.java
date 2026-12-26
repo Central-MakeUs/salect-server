@@ -65,7 +65,8 @@ class CombinationPreviewFlowTest {
         addItem(userId, "ACCESSORY", 15_000, false);
         addCoupon("small", 3_000, null);
         addCoupon("three-items", 5_000, 3);
-        addOwnedCoupon("생일 할인", 5_001, 90_000);
+        // 고정 상품, TOP, ACCESSORY의 합계는 등급 할인 전에 98,210원이고 뒤에는 96,737원이다
+        addOwnedCoupon("생일 할인", 5_001, 98_210);
         jdbc.update("update users set musinsa_grade = 5 where id = ?", userId);
         jdbc.update("update wishlist_items set coupon_price = 43210 where category = 'TOP'");
 
@@ -79,7 +80,8 @@ class CombinationPreviewFlowTest {
                         .getContentAsString();
         List<Map<String, Object>> combinations = JsonPath.read(recommendations, "$.combinations");
         assertThat(combinations).hasSize(3);
-        assertThat(combinations).anyMatch(combination -> combination.get("cartCoupon") != null);
+        assertThat(JsonPath.<List<String>>read(recommendations, "$..cartCoupon.name"))
+                .contains("생일 할인");
         assertThat(combinations)
                 .allSatisfy(
                         combination ->

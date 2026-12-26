@@ -235,6 +235,27 @@ class CombinationServiceTest {
     }
 
     @Test
+    @DisplayName("쿠폰의 최소 금액은 등급 할인을 빼기 전 합계로 보고, 그 쿠폰으로 예산에 들면 추천한다")
+    void recommend_couponMinimum_usesTotalBeforeGradeDiscount() {
+        WishlistItemResponse item = addItem(ProductCategory.TOP, 50_500, null, false);
+        unitPricing = new UnitPricing(200);
+        addCoupon(50_000, null, 5_000);
+
+        // 단가는 49,490원이다
+        CombinationRecommendationsResponse response = recommend(44_490);
+
+        assertThat(response.status()).isEqualTo(RecommendationStatus.RECOMMENDED);
+        assertThat(response.wishlist()).isEqualTo(new WishlistAmountResponse(1, 44_490, 0L));
+        assertThat(response.combinations())
+                .hasSize(3)
+                .allSatisfy(
+                        combination ->
+                                assertThat(combination.items())
+                                        .containsExactly(
+                                                CombinationItemResponse.from(item, 44_490)));
+    }
+
+    @Test
     @DisplayName("500개가 모두 1억 원이어도 전체 금액이 넘치지 않는다")
     void recommend_hugeWishlist_doesNotOverflow() {
         for (int i = 0; i < 500; i++) {

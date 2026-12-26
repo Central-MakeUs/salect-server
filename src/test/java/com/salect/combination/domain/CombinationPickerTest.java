@@ -72,6 +72,32 @@ class CombinationPickerTest {
     }
 
     @Test
+    @DisplayName("등급 할인 전 합계로 쿠폰 조건을 채우면, 단가 합계가 조건보다 작아도 세 조합 모두 그 쿠폰으로 예산에 맞춘다")
+    void pick_couponMinimumMetBeforeGradeDiscount_usesCoupon() {
+        long mustBuy = addGradeDiscounted(ProductCategory.TOP, 20_000, 19_600, true);
+        long other = addGradeDiscounted(ProductCategory.SHOES, 30_500, 29_890, false);
+        coupons.add(amountCoupon(50_000, null, 5_000));
+
+        RecommendedCombinations picked = pick(44_490);
+
+        assertThat(ids(picked.maxDiscount())).containsExactly(mustBuy, other);
+        assertThat(picked.isAllSame()).isTrue();
+        assertThat(ids(pick(44_489).maxDiscount())).containsExactly(mustBuy);
+    }
+
+    @Test
+    @DisplayName("후보가 20개를 넘어도 등급 할인 전 합계로 쿠폰 조건을 보고 예산에 맞춘다")
+    void maxCount_manyCandidates_usesTotalBeforeGradeDiscount() {
+        for (int i = 0; i < 25; i++) {
+            addGradeDiscounted(ProductCategory.TOP, 50_500, 49_490, false);
+        }
+        coupons.add(amountCoupon(101_000, null, 5_000));
+
+        assertThat(pick(93_980).maxCount().price().paymentAmount()).isEqualTo(93_980);
+        assertThat(pick(93_979).maxCount().items()).hasSize(1);
+    }
+
+    @Test
     @DisplayName("상품 수가 같으면 결제 금액이 더 커도 상품별 할인까지 합쳐 많이 아낀 쪽이다")
     void maxCount_sameCount_countsItemSaved() {
         add(ProductCategory.TOP, 10_000, 0);
@@ -313,23 +339,38 @@ class CombinationPickerTest {
     }
 
     private long add(ProductCategory category, int salePrice, int discountRate, boolean isMustBuy) {
-        return add(category, salePrice, salePrice, discountRate, isMustBuy);
+        return add(category, salePrice, salePrice, salePrice, discountRate, isMustBuy);
     }
 
-    /** 상품 쿠폰이나 등급 할인으로 단가가 판매가보다 싼 상품. */
+    /** 상품 쿠폰으로 단가가 판매가보다 싼 상품. */
     private long addDiscounted(
             ProductCategory category, int salePrice, int unitPrice, int discountRate) {
-        return add(category, salePrice, unitPrice, discountRate, false);
+        return add(category, salePrice, unitPrice, unitPrice, discountRate, false);
+    }
+
+    /** 상품 쿠폰은 없고 등급 할인으로 단가가 판매가보다 싼 상품. */
+    private long addGradeDiscounted(
+            ProductCategory category, int salePrice, int unitPrice, boolean isMustBuy) {
+        return add(category, salePrice, salePrice, unitPrice, 0, isMustBuy);
     }
 
     private long add(
             ProductCategory category,
             int salePrice,
+            int priceBeforeGradeDiscount,
             int unitPrice,
             int discountRate,
             boolean isMustBuy) {
         long id = items.size() + 1L;
-        items.add(new CombinationItem(id, category, salePrice, unitPrice, discountRate, isMustBuy));
+        items.add(
+                new CombinationItem(
+                        id,
+                        category,
+                        salePrice,
+                        priceBeforeGradeDiscount,
+                        unitPrice,
+                        discountRate,
+                        isMustBuy));
         return id;
     }
 
