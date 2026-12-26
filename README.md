@@ -51,7 +51,144 @@ flowchart LR
 | `notification` | 알림 받을 기기 |
 | `global` | 보안, 에러 처리, 공통 설정 |
 
-테이블 구조는 [docs/erd.md](docs/erd.md)에, 주요 기술 결정과 이유는 [docs/adr](docs/adr/README.md)에 있다.
+주요 기술 결정과 이유는 [docs/adr](docs/adr/README.md)에 있다.
+
+## ERD
+
+```mermaid
+erDiagram
+    users ||--o{ refresh_tokens : ""
+    users ||--o{ social_accounts : ""
+    users ||--o{ terms_agreements : ""
+    users ||--o{ user_devices : ""
+    products ||--o{ price_records : ""
+    products ||--o{ wishlist_items : ""
+    users ||--o{ wishlist_items : ""
+    events ||--o{ cart_coupons : ""
+    users {
+        bigint id PK
+        boolean is_demo "심사용 데모 회원"
+        smallint musinsa_grade "무신사 등급 1~9. null 가능"
+        integer budget "예산(원). null 가능"
+        boolean is_recombination_notification_enabled
+        boolean is_coupon_deadline_notification_enabled
+        varchar(100) name "메뉴에 보여 줄 이름. null 가능"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    social_accounts {
+        bigint id PK
+        bigint user_id FK
+        varchar(20) provider "KAKAO, APPLE"
+        varchar(255) provider_user_id "소셜 회원 번호"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    terms_agreements {
+        bigint id PK
+        bigint user_id FK
+        varchar(30) type "약관 종류"
+        varchar(20) version "동의한 약관 버전"
+        timestamptz agreed_at
+    }
+    refresh_tokens {
+        bigint id PK
+        bigint user_id FK
+        uuid family_id "한 번의 로그인에서 이어진 토큰 묶음"
+        varchar(64) token_hash UK "원문은 저장하지 않음"
+        timestamptz expires_at
+        timestamptz used_at "재발급에 쓴 시각. null 가능"
+        timestamptz created_at
+    }
+    user_devices {
+        bigint id PK
+        bigint user_id FK
+        varchar(200) fid UK "Firebase 설치 ID"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    wishlist_items {
+        bigint id PK
+        bigint user_id FK
+        bigint product_id FK
+        varchar(200) custom_name "회원이 고친 이름. null 가능"
+        varchar(20) category "1단계 분류"
+        varchar(30) sub_category "null 가능"
+        varchar(50) option_text "색상 메모. null 가능"
+        integer sale_price
+        integer coupon_price "null 가능"
+        timestamptz priced_at "지금 가격이 정해진 시각"
+        timestamptz added_at "처음 담은 시각"
+        boolean is_must_buy "고정 상품"
+        boolean is_price_check_needed "회원의 가격 확인을 기다림"
+        boolean is_added_price_recorded
+        boolean is_recordable_on_confirm
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    products {
+        bigint id PK
+        varchar(100) brand "null 가능"
+        varchar(200) name "캡처한 상품명"
+        varchar(500) price_group_key "가격 기록을 함께 쓰는 상품끼리 같은 값. null 가능"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    price_records {
+        uuid id PK
+        bigint product_id FK
+        integer sale_price
+        integer coupon_price "null 가능"
+        varchar(20) source "USER_CAPTURE, USER_CONFIRMED, ADMIN"
+        date captured_on "시각 없이 날짜만 저장"
+    }
+    events {
+        bigint id PK
+        varchar(50) code UK "운영진이 정한 행사 코드"
+        varchar(100) name
+        timestamptz starts_at
+        timestamptz ends_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    cart_coupons {
+        bigint id PK
+        bigint event_id FK
+        varchar(50) code "행사 안에서 쿠폰을 구분하는 코드"
+        integer min_amount "최소 주문 금액. null 가능"
+        integer min_count "최소 상품 수. null 가능"
+        integer discount_amount "할인액. 할인율과 둘 중 하나. null 가능"
+        integer discount_rate "할인율(%). null 가능"
+        integer max_discount_amount "null 가능"
+        boolean is_stackable "회원이 가진 쿠폰과 함께 쓸 수 있는지"
+        timestamptz valid_from
+        timestamptz valid_until
+        timestamptz collected_at "운영진이 마지막으로 확인한 시각"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    signup_tickets {
+        bigint id PK
+        varchar(64) token_hash UK "signupToken의 해시"
+        varchar(20) provider
+        varchar(255) provider_user_id
+        timestamptz expires_at
+        timestamptz created_at
+    }
+    social_unlink_tasks {
+        bigint id PK
+        varchar(20) provider
+        varchar(255) provider_user_id
+        timestamptz created_at
+    }
+    demo_login_lock {
+        smallint id PK
+        integer failed_count
+        timestamptz locked_until "null 가능"
+    }
+```
+
+영역별 그림과 설명은 [docs/erd.md](docs/erd.md)에 있다.
 
 ## 로컬 실행
 

@@ -2,7 +2,6 @@
 
 `src/main/resources/db/migration`의 V1~V13을 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
 
-- `created_at`, `updated_at`은 그림에서 뺐다.
 - 시각은 모두 `timestamptz`(UTC)다.
 - 정확한 제약과 인덱스는 마이그레이션 파일이 기준이다.
 
@@ -22,12 +21,16 @@ erDiagram
         boolean is_recombination_notification_enabled
         boolean is_coupon_deadline_notification_enabled
         varchar(100) name "메뉴에 보여 줄 이름. null 가능"
+        timestamptz created_at
+        timestamptz updated_at
     }
     social_accounts {
         bigint id PK
         bigint user_id FK
         varchar(20) provider "KAKAO, APPLE"
         varchar(255) provider_user_id "소셜 회원 번호"
+        timestamptz created_at
+        timestamptz updated_at
     }
     terms_agreements {
         bigint id PK
@@ -43,11 +46,14 @@ erDiagram
         varchar(64) token_hash UK "원문은 저장하지 않음"
         timestamptz expires_at
         timestamptz used_at "재발급에 쓴 시각. null 가능"
+        timestamptz created_at
     }
     user_devices {
         bigint id PK
         bigint user_id FK
         varchar(200) fid UK "Firebase 설치 ID"
+        timestamptz created_at
+        timestamptz updated_at
     }
 ```
 
@@ -78,12 +84,16 @@ erDiagram
         boolean is_price_check_needed "회원의 가격 확인을 기다림"
         boolean is_added_price_recorded
         boolean is_recordable_on_confirm
+        timestamptz created_at
+        timestamptz updated_at
     }
     products {
         bigint id PK
         varchar(100) brand "null 가능"
         varchar(200) name "캡처한 상품명"
         varchar(500) price_group_key "가격 기록을 함께 쓰는 상품끼리 같은 값. null 가능"
+        timestamptz created_at
+        timestamptz updated_at
     }
     price_records {
         uuid id PK
@@ -110,6 +120,8 @@ erDiagram
         varchar(100) name
         timestamptz starts_at
         timestamptz ends_at
+        timestamptz created_at
+        timestamptz updated_at
     }
     cart_coupons {
         bigint id PK
@@ -124,6 +136,8 @@ erDiagram
         timestamptz valid_from
         timestamptz valid_until
         timestamptz collected_at "운영진이 마지막으로 확인한 시각"
+        timestamptz created_at
+        timestamptz updated_at
     }
 ```
 
@@ -140,11 +154,13 @@ erDiagram
         varchar(20) provider
         varchar(255) provider_user_id
         timestamptz expires_at
+        timestamptz created_at
     }
     social_unlink_tasks {
         bigint id PK
         varchar(20) provider
         varchar(255) provider_user_id
+        timestamptz created_at
     }
     demo_login_lock {
         smallint id PK
