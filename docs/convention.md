@@ -483,8 +483,10 @@ http.exceptionHandling(e -> e
 | U002 | 409 | `ALREADY_REGISTERED` | 이미 가입된 계정입니다. |
 | W001 | 404 | `WISHLIST_ITEM_NOT_FOUND` | 위시리스트 상품을 찾을 수 없습니다. |
 | W002 | 409 | `WISHLIST_LIMIT_EXCEEDED` | 위시리스트에는 500개까지 담을 수 있습니다. |
+| P001 | 404 | `OWNED_COUPON_NOT_FOUND` | 쿠폰을 찾을 수 없습니다. |
+| P002 | 409 | `OWNED_COUPON_LIMIT_EXCEEDED` | 쿠폰은 100개까지 추가할 수 있습니다. |
 
-- 도메인 코드(P …)는 해당 도메인을 만들 때 추가한다.
+- 도메인 코드는 해당 도메인을 만들 때 추가한다.
 - 프레임워크 예외의 상태에 딱 맞는 코드가 없으면 4xx는 C001, 5xx는 C999로 보낸다(`ErrorCode.fromFrameworkStatus`).
 
 ### 7.2 코드 네이밍 규칙

@@ -46,6 +46,7 @@ flowchart LR
 | `terms` | 약관과 동의 내역 |
 | `wishlist` | 위시리스트 담기와 관리 |
 | `product` | 상품, 가격 기록, 최저가 비교 |
+| `coupon` | 회원이 가진 쿠폰 관리 |
 | `event` | 행사와 장바구니 쿠폰 등록 |
 | `combination` | 예산 안 추천 조합과 직접 고른 상품의 금액 계산 |
 | `notification` | 알림 받을 기기 |
@@ -64,6 +65,7 @@ erDiagram
     products ||--o{ price_records : ""
     products ||--o{ wishlist_items : ""
     users ||--o{ wishlist_items : ""
+    users ||--o{ owned_coupons : ""
     events ||--o{ cart_coupons : ""
     users {
         bigint id PK
@@ -141,6 +143,19 @@ erDiagram
         integer coupon_price "null 가능"
         varchar(20) source "USER_CAPTURE, USER_CONFIRMED, ADMIN"
         date captured_on "시각 없이 날짜만 저장"
+    }
+    owned_coupons {
+        bigint id PK
+        bigint user_id FK
+        varchar(50) name
+        integer discount_amount "할인액. 할인율과 둘 중 하나. null 가능"
+        integer discount_rate "할인율(%). null 가능"
+        integer min_amount "최소 주문 금액. null 가능"
+        integer min_count "최소 상품 수. null 가능"
+        integer max_discount_amount "null 가능"
+        date valid_until "이날(한국 날짜)까지 쓸 수 있음"
+        timestamptz created_at
+        timestamptz updated_at
     }
     events {
         bigint id PK

@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 
-/** 시각을 한국 날짜로 바꾼다. 가격 기록의 "그날"은 모두 한국 날짜다. */
+/** 시각을 한국 날짜로 바꾼다. 가격 기록의 "그날"과 쿠폰 만료일은 모두 한국 날짜다. */
 public final class KoreanDate {
 
     private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");

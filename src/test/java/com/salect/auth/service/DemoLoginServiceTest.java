@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.salect.auth.dto.DemoLoginRequest;
 import com.salect.auth.dto.TokenResponse;
+import com.salect.coupon.service.OwnedCouponService;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
 import com.salect.global.security.JwtConfig;
@@ -290,6 +291,7 @@ class DemoLoginServiceTest {
                 TermsService.class,
                 WithdrawalService.class,
                 WishlistService.class,
+                OwnedCouponService.class,
                 ProductService.class,
                 UserDeviceService.class
             })
