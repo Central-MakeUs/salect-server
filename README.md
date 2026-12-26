@@ -47,7 +47,7 @@ flowchart LR
 | `wishlist` | 위시리스트 담기와 관리 |
 | `product` | 상품, 가격 기록, 최저가 비교 |
 | `event` | 행사와 장바구니 쿠폰 등록 |
-| `combination` | 예산 안 추천 조합 계산 |
+| `combination` | 예산 안 추천 조합과 직접 고른 상품의 금액 계산 |
 | `notification` | 알림 받을 기기 |
 | `global` | 보안, 에러 처리, 공통 설정 |
 

@@ -14,6 +14,7 @@ import com.salect.combination.dto.CombinationItemResponse;
 import com.salect.combination.dto.CombinationRecommendationsResponse;
 import com.salect.combination.dto.CombinationResponse;
 import com.salect.combination.dto.WishlistAmountResponse;
+import com.salect.combination.service.CombinationPreviewService;
 import com.salect.combination.service.CombinationService;
 import com.salect.global.security.RestAccessDeniedHandler;
 import com.salect.global.security.RestAuthEntryPoint;
@@ -42,6 +43,7 @@ class CombinationControllerTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtEncoder jwtEncoder;
     @MockitoBean private CombinationService combinationService;
+    @MockitoBean private CombinationPreviewService previewService;
 
     @Test
     @DisplayName("추천 결과를 정해진 필드 이름과 형식으로 주고, int 범위를 넘는 금액도 그대로 나온다")

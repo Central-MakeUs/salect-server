@@ -1,0 +1,19 @@
+package com.salect.combination.dto;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import java.time.Instant;
+import java.util.List;
+
+/** 회원이 고른 상품들의 예상 금액. */
+public record CombinationPreviewResponse(
+        @Schema(description = "계산한 시각. 이때 유효한 쿠폰을 썼다.") Instant calculatedAt,
+        @Schema(nullable = true, description = "저장된 예산(원). 정하지 않았으면 null이다.") Integer budget,
+        @Schema(description = "예상 결제 금액(원). 상품 합계에서 쿠폰 할인을 뺀 값이다.") long paymentAmount,
+        @Schema(description = "아낀 금액(원).") long savedAmount,
+        @Schema(nullable = true, description = "남는 예산(원). 예산을 넘으면 음수, 예산이 없으면 null이다.")
+                Long remainingBudget,
+        @Schema(description = "지금 유효한 장바구니 쿠폰이 하나라도 있는지. 조합에 적용했는지와는 관계없다.")
+                boolean isCartCouponAvailable,
+        @Schema(nullable = true, description = "적용한 장바구니 쿠폰. 쓰지 않았으면 null이다.")
+                AppliedCartCouponResponse cartCoupon,
+        List<CombinationItemResponse> items) {}

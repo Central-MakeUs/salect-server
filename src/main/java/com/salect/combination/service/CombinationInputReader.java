@@ -11,7 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 추천에 필요한 값을 트랜잭션 하나로 읽는다. 계산하는 동안 커넥션을 붙잡지 않도록 {@link CombinationService}와 나눴다. */
+/** 조합 계산에 필요한 값을 트랜잭션 하나로 읽는다. 계산하는 동안 커넥션을 붙잡지 않도록 계산하는 서비스와 나눴다. */
 @Service
 @RequiredArgsConstructor
 class CombinationInputReader {

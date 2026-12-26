@@ -1,6 +1,5 @@
 package com.salect.combination.service;
 
-import com.salect.combination.domain.CartCouponOffer;
 import com.salect.combination.domain.CartDiscount;
 import com.salect.combination.domain.Combination;
 import com.salect.combination.domain.CombinationItem;
@@ -13,7 +12,6 @@ import com.salect.combination.dto.CombinationItemResponse;
 import com.salect.combination.dto.CombinationRecommendationsResponse;
 import com.salect.combination.dto.CombinationResponse;
 import com.salect.combination.dto.WishlistAmountResponse;
-import com.salect.event.domain.CartCoupon;
 import com.salect.wishlist.dto.WishlistItemResponse;
 import java.time.Clock;
 import java.time.Instant;
@@ -57,13 +55,10 @@ public class CombinationService {
                             .collect(
                                     Collectors.toMap(
                                             WishlistItemResponse::id, Function.identity()));
-            this.discount =
-                    new CartDiscount(
-                            input.coupons().stream().map(Recommendation::toOffer).toList());
-            this.isCartCouponAvailable = !input.coupons().isEmpty();
+            this.discount = input.toCartDiscount();
+            this.isCartCouponAvailable = input.isCartCouponAvailable();
             this.wishlist =
-                    Combination.of(
-                            input.items().stream().map(Recommendation::toItem).toList(), discount);
+                    Combination.of(CombinationInput.toCombinationItems(input.items()), discount);
         }
 
         CombinationRecommendationsResponse toResponse() {
@@ -122,38 +117,16 @@ public class CombinationService {
 
         private CombinationResponse toResponse(CombinationKind kind, Combination combination) {
             long paymentAmount = combination.price().paymentAmount();
-            CartCouponOffer coupon = combination.price().coupon();
             return new CombinationResponse(
                     kind,
                     paymentAmount,
                     combination.price().savedAmount(),
                     budget - paymentAmount,
-                    coupon == null ? null : AppliedCartCouponResponse.from(coupon),
+                    AppliedCartCouponResponse.from(combination.price().coupon()),
                     combination.items().stream()
                             .map(item -> itemsById.get(item.wishlistItemId()))
                             .map(CombinationItemResponse::from)
                             .toList());
-        }
-
-        private static CombinationItem toItem(WishlistItemResponse item) {
-            Integer discountRate = item.priceComparison().discountRate();
-            return new CombinationItem(
-                    item.id(),
-                    item.category(),
-                    item.salePrice(),
-                    discountRate == null ? 0 : discountRate,
-                    item.isMustBuy());
-        }
-
-        private static CartCouponOffer toOffer(CartCoupon coupon) {
-            return new CartCouponOffer(
-                    coupon.getMinAmount(),
-                    coupon.getMinCount(),
-                    coupon.getDiscountAmount(),
-                    coupon.getDiscountRate(),
-                    coupon.getMaxDiscountAmount(),
-                    coupon.getValidUntil(),
-                    coupon.getCollectedAt());
         }
     }
 }

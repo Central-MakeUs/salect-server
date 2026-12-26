@@ -1,6 +1,10 @@
 package com.salect.combination.controller;
 
+import com.salect.combination.dto.CombinationPreviewRequest;
+import com.salect.combination.dto.CombinationPreviewResponse;
 import com.salect.combination.dto.CombinationRecommendationsResponse;
+import com.salect.global.error.ErrorCode;
+import com.salect.global.swagger.ApiErrorCodes;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
@@ -44,4 +48,26 @@ public interface CombinationApiDocs {
                       false면 행사 할인이 반영되지 않은 금액이다.
                     - items: 위시리스트 조회와 같은 순서다.""")
     CombinationRecommendationsResponse getCombinationRecommendations(Long userId);
+
+    @Operation(
+            summary = "고른 상품의 금액 계산",
+            description =
+                    """
+                    위시리스트에서 고른 상품들의 예상 결제 금액, 적용한 쿠폰, 남는 예산을 준다. 데이터를 바꾸거나 저장하지 않는다.
+                    금액 계산 방법은 추천 조합 조회와 같다. 추천 조합의 items에 있는 wishlistItemId를 그대로 보내면,
+                    그 사이 상품과 쿠폰이 바뀌지 않았을 때 금액과 쿠폰이 추천 조합과 같다.
+
+                    - wishlistItemIds: 필수이고 500개까지 보낸다. 빈 목록이면 0원이다.
+                      같은 번호가 여러 번 있으면 한 번으로 계산하지만, 500개 제한은 보낸 개수로 센다.
+                    - 고정 상품도 보내지 않으면 넣지 않는다.
+                    - 예산을 넘어도 200이고 remainingBudget이 음수다. 예산을 정하지 않았으면 budget과
+                      remainingBudget은 null이다.
+                    - cartCoupon: 조건을 채운 쿠폰 중 가장 많이 깎아 주는 하나다. 쓰지 않았으면 null이다.
+                    - isCartCouponAvailable: 지금 유효한 장바구니 쿠폰이 하나라도 있으면 true다.
+                      false면 행사 할인이 반영되지 않은 금액이다.
+                    - items: 보낸 순서가 아니라 위시리스트 조회와 같은 순서다.
+
+                    내 위시리스트에 없는 번호(삭제한 상품, 남의 상품 포함)가 하나라도 있으면 계산하지 않고 W001이다.""")
+    @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE, ErrorCode.WISHLIST_ITEM_NOT_FOUND})
+    CombinationPreviewResponse previewCombination(Long userId, CombinationPreviewRequest request);
 }
