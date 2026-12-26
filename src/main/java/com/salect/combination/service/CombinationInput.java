@@ -64,6 +64,7 @@ record CombinationInput(
                 item.id(),
                 item.category(),
                 item.salePrice(),
+                unitPricing.priceBeforeGradeDiscount(item.salePrice(), item.couponPrice()),
                 unitPricing.unitPrice(item.salePrice(), item.couponPrice()),
                 discountRate == null ? 0 : discountRate,
                 item.isMustBuy());

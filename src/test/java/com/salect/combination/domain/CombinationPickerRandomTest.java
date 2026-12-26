@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.salect.wishlist.domain.ProductCategory;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
@@ -25,8 +26,14 @@ class CombinationPickerRandomTest {
         int recommended = 0;
         int couponUsed = 0;
         int itemSaved = 0;
+        int usableOnlyBeforeGradeDiscount = 0;
         for (int round = 0; round < 20_000; round++) {
-            Input input = Input.random(random, random.nextInt(11), round % 2 == 0 ? 100 : 1);
+            Input input =
+                    Input.random(
+                            random,
+                            random.nextInt(11),
+                            round % 2 == 0 ? 100 : 1,
+                            Coupons.randomGradeDiscountBasisPoints(random));
             if (input.isMustBuyOverBudget()) {
                 continue;
             }
@@ -42,6 +49,8 @@ class CombinationPickerRandomTest {
             recommended++;
             couponUsed += picked.get().maxCount().price().coupon() != null ? 1 : 0;
             itemSaved += Input.itemSaved(picked.get().maxCount().items()) > 0 ? 1 : 0;
+            usableOnlyBeforeGradeDiscount +=
+                    Input.isCouponUsableOnlyBeforeGradeDiscount(picked.get().maxCount()) ? 1 : 0;
             assertThat(Score.of(picked.get().maxCount(), Input::count))
                     .as(description)
                     .isEqualTo(maxCount);
@@ -54,16 +63,17 @@ class CombinationPickerRandomTest {
         assertThat(recommended).isGreaterThan(5_000);
         assertThat(couponUsed).isGreaterThan(2_000);
         assertThat(itemSaved).isGreaterThan(2_000);
+        assertThat(usableOnlyBeforeGradeDiscount).isGreaterThan(1_000);
     }
 
     @Test
-    @DisplayName("후보가 20개를 넘어도 단가가 100원 단위면 최다 구매가 전체 탐색의 정답과 같다")
+    @DisplayName("후보가 20개를 넘어도 등급 할인이 없고 단가가 100원 단위면 최다 구매가 전체 탐색의 정답과 같다")
     void pick_manyCandidates_matchesBruteForceCount() {
         Random random = new Random(SEED);
         int recommended = 0;
         int couponUsed = 0;
         for (int round = 0; round < 200; round++) {
-            Input input = Input.random(random, 21 + random.nextInt(2), 100);
+            Input input = Input.random(random, 21 + random.nextInt(2), 100, 0);
             if (input.isMustBuyOverBudget()) {
                 continue;
             }
@@ -87,12 +97,56 @@ class CombinationPickerRandomTest {
     }
 
     @Test
+    @DisplayName("후보가 20개를 넘고 등급 할인이 있어도 최다 구매가 예산을 넘지 않고, 대부분 전체 탐색과 상품 수가 같다")
+    void pick_manyGradeDiscountedCandidates_isCloseToBruteForceCount() {
+        Random random = new Random(SEED);
+        int recommended = 0;
+        int sameCount = 0;
+        int sameScore = 0;
+        int usableOnlyBeforeGradeDiscount = 0;
+        for (int round = 0; round < 200; round++) {
+            Input input =
+                    Input.random(
+                            random,
+                            21,
+                            round % 2 == 0 ? 100 : 1 + random.nextInt(1_000),
+                            Coupons.randomGradeDiscountBasisPoints(random));
+            Score expected = input.isMustBuyOverBudget() ? null : input.bruteForce(false);
+            if (expected == null) {
+                continue;
+            }
+            recommended++;
+            Combination maxCount = input.pick().map(RecommendedCombinations::maxCount).orElse(null);
+            if (maxCount == null) {
+                continue;
+            }
+            String description = "round %d: %s".formatted(round, input);
+            input.assertValid(maxCount, description);
+            Score score = Score.of(maxCount, Input::count);
+            assertThat(score.isBetterThan(expected)).as(description).isFalse();
+            sameCount += score.primary() == expected.primary() ? 1 : 0;
+            sameScore += score.equals(expected) ? 1 : 0;
+            usableOnlyBeforeGradeDiscount +=
+                    Input.isCouponUsableOnlyBeforeGradeDiscount(maxCount) ? 1 : 0;
+        }
+        assertThat(usableOnlyBeforeGradeDiscount).isGreaterThan(20);
+        assertThat(sameCount).isGreaterThan(recommended * 9 / 10);
+        // 상품 수가 같아도 덜 아끼는 조합으로 나빠지지 않는지 본다
+        assertThat(sameScore).isGreaterThan(recommended * 8 / 10);
+    }
+
+    @Test
     @DisplayName("상품이 많고 단가가 100원 단위가 아니어도 예산을 넘지 않고, 최다 구매의 상품 수와 종류 고르게의 분류 수가 다른 조합보다 적지 않다")
     void pick_manyUnevenPrices_isBestForEachKind() {
         Random random = new Random(SEED);
+        int usableOnlyBeforeGradeDiscount = 0;
         for (int round = 0; round < 300; round++) {
             Input input =
-                    Input.random(random, 21 + random.nextInt(60), 1 + random.nextInt(100_000));
+                    Input.random(
+                            random,
+                            21 + random.nextInt(60),
+                            1 + random.nextInt(100_000),
+                            Coupons.randomGradeDiscountBasisPoints(random));
             if (input.isMustBuyOverBudget()) {
                 continue;
             }
@@ -110,8 +164,11 @@ class CombinationPickerRandomTest {
                 assertThat(Input.categoryCount(picked.variety().items()))
                         .as(description)
                         .isGreaterThanOrEqualTo(Input.categoryCount(combination.items()));
+                usableOnlyBeforeGradeDiscount +=
+                        Input.isCouponUsableOnlyBeforeGradeDiscount(combination) ? 1 : 0;
             }
         }
+        assertThat(usableOnlyBeforeGradeDiscount).isGreaterThan(50);
     }
 
     /** primary가 클수록, 같으면 많이 아낄수록, 그다음 결제 금액이 작을수록 좋다. */
@@ -134,23 +191,25 @@ class CombinationPickerRandomTest {
 
     private record Input(List<CombinationItem> items, List<CartCouponOffer> coupons, long budget) {
 
-        /** 단가는 priceUnit 단위이고, 판매가는 단가와 같거나 더 비싸다. */
-        static Input random(Random random, int candidateCount, int priceUnit) {
+        /** 등급 할인 전 금액은 priceUnit 단위이고, 판매가는 그 금액과 같거나 더 비싸다. */
+        static Input random(
+                Random random, int candidateCount, int priceUnit, int gradeDiscountBasisPoints) {
             int maxPrice = random.nextBoolean() ? 5 : 300; // 같은 가격이 자주 나오게 한다
             int scale = maxPrice * priceUnit;
             boolean hasItemDiscount = random.nextInt(4) != 0;
             int mustBuyCount = random.nextInt(3);
             List<CombinationItem> items = new ArrayList<>();
             for (int i = 0; i < mustBuyCount + candidateCount; i++) {
-                int unitPrice = (random.nextInt(maxPrice) + 1) * priceUnit;
-                int itemSaved =
+                int price = (random.nextInt(maxPrice) + 1) * priceUnit;
+                int couponSaved =
                         hasItemDiscount && random.nextInt(3) != 0 ? random.nextInt(scale) : 0;
                 items.add(
                         new CombinationItem(
                                 i + 1L,
                                 ProductCategory.values()[random.nextInt(8)],
-                                unitPrice + itemSaved,
-                                unitPrice,
+                                price + couponSaved,
+                                price,
+                                (int) (price - (long) price * gradeDiscountBasisPoints / 10_000),
                                 random.nextInt(7) - 3,
                                 i < mustBuyCount));
             }
@@ -173,7 +232,30 @@ class CombinationPickerRandomTest {
                                                 ? null
                                                 : 1 + random.nextInt(scale * 2)));
             }
+            CartCouponOffer tightCoupon =
+                    random.nextBoolean() ? randomTightCoupon(random, items, budget) : null;
+            if (tightCoupon != null) {
+                coupons.add(tightCoupon);
+            }
             return new Input(items, coupons, budget);
+        }
+
+        /** 예산을 넘는 어떤 조합이 등급 할인 전 합계로 조건을 꼭 채우고, 할인하면 예산과 같아지는 쿠폰. 그런 조합을 못 만들면 null이다. */
+        private static CartCouponOffer randomTightCoupon(
+                Random random, List<CombinationItem> items, int budget) {
+            List<CombinationItem> shuffled = new ArrayList<>(items);
+            Collections.shuffle(shuffled, random);
+            long target = budget + 1L + random.nextInt(budget);
+            for (int count = 1; count <= shuffled.size(); count++) {
+                List<CombinationItem> chosen = shuffled.subList(0, count);
+                if (total(chosen) >= target) {
+                    return amountCoupon(
+                            Math.toIntExact(totalBeforeGradeDiscount(chosen)),
+                            null,
+                            Math.toIntExact(total(chosen) - budget));
+                }
+            }
+            return null;
         }
 
         Optional<RecommendedCombinations> pick() {
@@ -188,11 +270,12 @@ class CombinationPickerRandomTest {
 
         /** 고정 상품을 넣은 모든 조합 중 가장 좋은 점수. 예산에 드는 조합이 없으면 null이다. */
         Score bruteForce(boolean isByCategory) {
-            return bestFrom(0, 0, 0, 0, 0, isByCategory, null);
+            return bestFrom(0, 0, 0, 0, 0, 0, isByCategory, null);
         }
 
         private Score bestFrom(
                 int index,
+                long totalBeforeGradeDiscount,
                 long total,
                 long itemSaved,
                 int count,
@@ -205,7 +288,7 @@ class CombinationPickerRandomTest {
                 if (count == 0 || best != null && primary < best.primary()) {
                     return best;
                 }
-                long discount = couponDiscount(total, count);
+                long discount = couponDiscount(totalBeforeGradeDiscount, total, count);
                 Score score = new Score(primary, itemSaved + discount, total - discount);
                 return score.payment() <= budget && score.isBetterThan(best) ? score : best;
             }
@@ -213,6 +296,7 @@ class CombinationPickerRandomTest {
             Score withItem =
                     bestFrom(
                             index + 1,
+                            totalBeforeGradeDiscount + item.priceBeforeGradeDiscount(),
                             total + item.unitPrice(),
                             itemSaved + item.salePrice() - item.unitPrice(),
                             count + 1,
@@ -222,7 +306,14 @@ class CombinationPickerRandomTest {
             return item.isMustBuy()
                     ? withItem
                     : bestFrom(
-                            index + 1, total, itemSaved, count, categories, isByCategory, withItem);
+                            index + 1,
+                            totalBeforeGradeDiscount,
+                            total,
+                            itemSaved,
+                            count,
+                            categories,
+                            isByCategory,
+                            withItem);
         }
 
         void assertValid(Combination combination, String description) {
@@ -243,14 +334,14 @@ class CombinationPickerRandomTest {
         }
 
         private long couponDiscount(List<CombinationItem> chosen) {
-            return couponDiscount(total(chosen), chosen.size());
+            return couponDiscount(totalBeforeGradeDiscount(chosen), total(chosen), chosen.size());
         }
 
-        private long couponDiscount(long total, int count) {
+        private long couponDiscount(long totalBeforeGradeDiscount, long total, int count) {
             long best = 0;
             for (CartCouponOffer coupon : coupons) {
                 boolean isShort =
-                        coupon.minAmount() != null && total < coupon.minAmount()
+                        coupon.minAmount() != null && totalBeforeGradeDiscount < coupon.minAmount()
                                 || coupon.minCount() != null && count < coupon.minCount();
                 if (isShort) {
                     continue;
@@ -265,6 +356,15 @@ class CombinationPickerRandomTest {
                 best = Math.max(best, Math.min(discount, total));
             }
             return best;
+        }
+
+        static boolean isCouponUsableOnlyBeforeGradeDiscount(Combination combination) {
+            return Coupons.isUsableOnlyBeforeGradeDiscount(
+                    combination.price().coupon(), total(combination.items()));
+        }
+
+        private static long totalBeforeGradeDiscount(List<CombinationItem> chosen) {
+            return chosen.stream().mapToLong(CombinationItem::priceBeforeGradeDiscount).sum();
         }
 
         private static long total(List<CombinationItem> chosen) {

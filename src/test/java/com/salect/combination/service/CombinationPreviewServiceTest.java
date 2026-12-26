@@ -95,17 +95,42 @@ class CombinationPreviewServiceTest {
     }
 
     @Test
-    @DisplayName("쿠폰의 최소 금액은 등급 할인을 뺀 합계로 본다")
-    void preview_couponMinimum_usesDiscountedTotal() {
-        addItem(100_000, 90_000, false);
+    @DisplayName("쿠폰의 최소 금액은 등급 할인을 빼기 전 합계로 본다")
+    void preview_couponMinimum_usesTotalBeforeGradeDiscount() {
+        WishlistItemResponse item = addItem(50_500, false);
         unitPricing = new UnitPricing(200);
-        addOwnedCoupon("생일 할인", 88_201, 5_000, LAST_DAY);
+        addOwnedCoupon("생일 할인", 50_000, 5_000, LAST_DAY);
+
+        CombinationPreviewResponse response = preview(null, 1);
+
+        // 단가는 49,490원이다
+        assertThat(response.cartCoupon().name()).isEqualTo("생일 할인");
+        assertThat(response.paymentAmount()).isEqualTo(44_490);
+        assertThat(response.savedAmount()).isEqualTo(6_010);
+        assertThat(response.items()).containsExactly(CombinationItemResponse.from(item, 44_490));
+    }
+
+    @Test
+    @DisplayName("쿠폰의 최소 금액은 판매가가 아니라 상품 쿠폰까지 적용한 금액으로 본다")
+    void preview_couponMinimum_usesCouponPrice() {
+        addItem(50_500, 49_900, false);
+        unitPricing = new UnitPricing(200);
+        addOwnedCoupon("생일 할인", 50_000, 5_000, LAST_DAY);
 
         assertThat(preview(null, 1).cartCoupon()).isNull();
 
-        addOwnedCoupon("첫 구매 할인", 88_200, 4_000, LAST_DAY);
+        addOwnedCoupon("첫 구매 할인", 49_900, 4_000, LAST_DAY);
 
-        assertThat(preview(null, 1).paymentAmount()).isEqualTo(84_200);
+        assertThat(preview(null, 1).cartCoupon().name()).isEqualTo("첫 구매 할인");
+    }
+
+    @Test
+    @DisplayName("쿠폰 적용가가 판매가보다 비싸면 쿠폰의 최소 금액은 판매가로 본다")
+    void preview_couponPriceOverSalePrice_usesSalePriceForMinimum() {
+        addItem(49_900, 50_500, false);
+        addOwnedCoupon("생일 할인", 50_000, 5_000, LAST_DAY);
+
+        assertThat(preview(null, 1).cartCoupon()).isNull();
     }
 
     @Test

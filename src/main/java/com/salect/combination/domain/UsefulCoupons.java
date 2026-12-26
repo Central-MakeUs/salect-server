@@ -22,7 +22,7 @@ final class UsefulCoupons {
         return List.copyOf(useful);
     }
 
-    /** other를 쓸 수 있으면 coupon도 항상 쓸 수 있고, 그때 깎는 금액이 적지 않은지. */
+    /** other를 쓸 수 있으면 coupon도 항상 쓸 수 있고, 단가 합계가 얼마든 깎는 금액이 적지 않은지. */
     private static boolean covers(CartCouponOffer coupon, CartCouponOffer other) {
         return zeroIfNull(coupon.minAmount()) <= zeroIfNull(other.minAmount())
                 && zeroIfNull(coupon.minCount()) <= zeroIfNull(other.minCount())
@@ -33,13 +33,10 @@ final class UsefulCoupons {
         if (coupon.discountAmount() != null) {
             return coupon.discountAmount() >= other.maxDiscount();
         }
-        boolean isRateAtLeast =
-                other.discountRate() != null
-                        && coupon.discountRate() >= other.discountRate()
-                        && coupon.maxDiscount() >= other.maxDiscount();
-        // 합계가 클수록 많이 깎으므로, other를 쓸 수 있는 가장 작은 합계에서 이미 other의 최대만큼 깎으면 그 위에서도 그렇다
-        return isRateAtLeast
-                || coupon.discountOf(zeroIfNull(other.minAmount())) >= other.maxDiscount();
+        // other를 쓸 수 있어도 등급 할인을 뺀 단가 합계는 other의 최소 금액보다 작을 수 있어, 그 금액에서 깎는 값으로는 비교하지 않는다
+        return other.discountRate() != null
+                && coupon.discountRate() >= other.discountRate()
+                && coupon.maxDiscount() >= other.maxDiscount();
     }
 
     private static int zeroIfNull(Integer minimum) {

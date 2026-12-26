@@ -16,19 +16,14 @@ final class BestCart {
     private long saved;
     private long payment;
 
-    /**
-     * 지금까지 본 것보다 좋으면 기준을 바꾸고 true를 준다. 빈 장바구니와 예산을 넘는 장바구니는 받지 않는다.
-     *
-     * @param totalAmount 단가 합계
-     * @param itemSaved 상품별로 아낀 금액의 합계
-     */
-    boolean offer(int newScore, long totalAmount, long itemSaved, int itemCount) {
-        if (itemCount == 0 || !canBeat(newScore)) {
+    /** 지금까지 본 것보다 좋으면 기준을 바꾸고 true를 준다. 빈 장바구니와 예산을 넘는 장바구니는 받지 않는다. */
+    boolean offer(int newScore, CartTotals cart) {
+        if (cart.itemCount() == 0 || !canBeat(newScore)) {
             return false;
         }
-        long couponDiscount = discount.discountAmount(totalAmount, itemCount);
-        long newSaved = itemSaved + couponDiscount;
-        long newPayment = totalAmount - couponDiscount;
+        long couponDiscount = discount.discountAmount(cart);
+        long newSaved = cart.itemSaved() + couponDiscount;
+        long newPayment = cart.unitPriceTotal() - couponDiscount;
         boolean isBetter =
                 newScore > score || newSaved > saved || newSaved == saved && newPayment < payment;
         if (newPayment > budget || !isBetter) {

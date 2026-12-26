@@ -43,4 +43,12 @@ class UnitPricingTest {
     void unitPrice_couponAndGrade_areCombined() {
         assertThat(new UnitPricing(200).unitPrice(100_000, 90_000)).isEqualTo(88_200);
     }
+
+    @ParameterizedTest
+    @CsvSource({"100000, , 100000", "100000, 90000, 90000", "100000, 120000, 100000"})
+    @DisplayName("등급 할인 전 금액은 쿠폰 적용가와 판매가 중 작은 값이다")
+    void priceBeforeGradeDiscount_isCheaperPrice(int salePrice, Integer couponPrice, int price) {
+        assertThat(new UnitPricing(200).priceBeforeGradeDiscount(salePrice, couponPrice))
+                .isEqualTo(price);
+    }
 }

@@ -17,12 +17,13 @@ public record CartCouponOffer(
         Instant validUntil,
         Instant collectedAt) {
 
-    boolean isUsable(long totalAmount, int itemCount) {
-        return (minAmount == null || totalAmount >= minAmount)
-                && (minCount == null || itemCount >= minCount);
+    /** 금액 조건은 등급 할인 전 합계로 본다. */
+    boolean isUsable(CartTotals cart) {
+        return (minAmount == null || cart.totalBeforeGradeDiscount() >= minAmount)
+                && (minCount == null || cart.itemCount() >= minCount);
     }
 
-    /** 합계가 아무리 커도 이보다 많이 깎지 않는 금액. */
+    /** 단가 합계가 아무리 커도 이보다 많이 깎지 않는 금액. */
     long maxDiscount() {
         if (discountAmount != null) {
             return discountAmount;
@@ -30,12 +31,12 @@ public record CartCouponOffer(
         return maxDiscountAmount == null ? Long.MAX_VALUE : maxDiscountAmount;
     }
 
-    /** 조건은 보지 않고 할인액만 계산한다. 1원 미만은 버리고, 최대 할인액과 합계를 넘지 않는다. */
-    long discountOf(long totalAmount) {
+    /** 조건은 보지 않고 할인액만 계산한다. 1원 미만은 버리고, 최대 할인액과 단가 합계를 넘지 않는다. */
+    long discountOf(long unitPriceTotal) {
         if (discountAmount != null) {
-            return Math.min(discountAmount, totalAmount);
+            return Math.min(discountAmount, unitPriceTotal);
         }
-        long discount = totalAmount * discountRate / 100;
+        long discount = unitPriceTotal * discountRate / 100;
         return maxDiscountAmount == null ? discount : Math.min(discount, maxDiscountAmount);
     }
 }
