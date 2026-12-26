@@ -546,7 +546,7 @@ public class User extends BaseTimeEntity {
 - **엔티티를 컨트롤러·응답에 직접 노출하지 않는다.** 항상 DTO로 변환한다.
 - **PK 전략:** `IDENTITY`(간단) 또는 `SEQUENCE`(배치 insert 최적화 필요 시).
 - 컬렉션 필드는 선언과 함께 초기화한다(`new ArrayList<>()`).
-- **스키마는 Flyway 마이그레이션(`src/main/resources/db/migration/V{n}__설명.sql`)으로만 바꾼다.** `ddl-auto`는 모든 프로필에서 `validate`다. 테이블을 바꾸면 같은 PR에서 [erd.md](erd.md)도 고친다.
+- **스키마는 Flyway 마이그레이션(`src/main/resources/db/migration/V{n}__설명.sql`)으로만 바꾼다.** `ddl-auto`는 모든 프로필에서 `validate`다. 테이블을 바꾸면 같은 PR에서 [erd.md](erd.md)와 README의 ERD도 고친다.
 
 ### 8.3 생성/수정 시각은 Auditing으로 자동화
 
