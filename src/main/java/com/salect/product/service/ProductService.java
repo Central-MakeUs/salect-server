@@ -14,7 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 캡처한 상품과 같은 공용 상품을 찾고, 없으면 만든다. */
+/** 캡처한 상품과 같은 공용 상품을 찾는다. 담을 때는 없으면 만들고, 비교만 할 때는 만들지 않는다. */
 @Service
 @RequiredArgsConstructor
 public class ProductService {
@@ -43,16 +43,35 @@ public class ProductService {
                                 .toArray(String[]::new),
                         clock.instant());
 
-        Map<ProductCandidate, Product> products =
-                productRepository.findByNameIn(Arrays.asList(names)).stream()
-                        .collect(
-                                Collectors.toMap(
-                                        product ->
-                                                new ProductCandidate(
-                                                        product.getBrand(), product.getName()),
-                                        Function.identity()));
+        Map<ProductCandidate, Product> products = findExisting(Arrays.asList(names));
         fillPriceGroupKeys(ordered, products);
         return new FoundProducts(candidates.stream().map(products::get).toList(), createdCount);
+    }
+
+    /** 상품을 만들거나 바꾸지 않고, 담았을 때와 같은 가격 기록을 찾을 값을 candidates와 같은 순서로 돌려준다. */
+    @Transactional(readOnly = true)
+    public List<PriceHistoryKey> findPriceHistoryKeys(List<ProductCandidate> candidates) {
+        Map<ProductCandidate, Product> products =
+                findExisting(candidates.stream().map(ProductCandidate::name).distinct().toList());
+        return candidates.stream()
+                .map(
+                        candidate -> {
+                            Product product = products.get(candidate);
+                            return new PriceHistoryKey(
+                                    product == null ? null : product.getId(),
+                                    priceGroupKeyOf(candidate));
+                        })
+                .toList();
+    }
+
+    /** 이름이 같고 브랜드가 다른 상품도 들어 있다. */
+    private Map<ProductCandidate, Product> findExisting(List<String> names) {
+        return productRepository.findByNameIn(names).stream()
+                .collect(
+                        Collectors.toMap(
+                                product ->
+                                        new ProductCandidate(product.getBrand(), product.getName()),
+                                Function.identity()));
     }
 
     // 배포로 버전이 바뀌는 동안 이전 버전 서버가 넣은 상품은 키가 비어 있다. 이미 있는 키는 지금 규칙과 달라도 두어,

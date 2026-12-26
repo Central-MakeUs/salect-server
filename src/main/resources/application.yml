@@ -75,6 +75,9 @@ salect:
     id: ${DEMO_LOGIN_ID:}                     # 12자 이상
     password: ${DEMO_LOGIN_PASSWORD:}         # 20자 이상
     items: ${DEMO_LOGIN_ITEMS:}               # 데모 회원에게 담아 줄 예시 상품 1~20개 (JSON 배열)
+  sample-combination:       # 로그인 없이 쓰는 예시 조합. 값이 틀리면 서버가 뜨지 않는다
+    budget: 100000          # 원
+    items: ${SAMPLE_COMBINATION_ITEMS:}       # 모자란 상품 수를 채울 예시 상품 (JSON 배열). 비어 있으면 예시 없이 계산한다
   musinsa-grade:
     discount-rates: [0, 0, 0.5, 1, 1.5, 2, 2.5, 3, 4]  # 1~9등급의 할인율(%). 잘못된 값이면 서버가 뜨지 않는다
   terms:                    # 현재 약관. 내용이 바뀌면 version을 올린다

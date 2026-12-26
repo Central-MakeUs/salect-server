@@ -375,6 +375,6 @@ class CombinationPickerTest {
     }
 
     private static List<Long> ids(Combination combination) {
-        return combination.items().stream().map(CombinationItem::wishlistItemId).toList();
+        return combination.items().stream().map(CombinationItem::id).toList();
     }
 }

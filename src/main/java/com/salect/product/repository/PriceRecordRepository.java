@@ -89,21 +89,26 @@ public interface PriceRecordRepository extends JpaRepository<PriceRecord, UUID> 
             Integer[] couponPrices,
             LocalDate[] capturedOns);
 
-    /** 배열의 같은 자리 값들이 상품과 지금 가격 하나다. 배열 순서대로 하나씩 돌려준다. 묶인 상품의 기록 중 날짜와 판매가가 같은 것은 한 건으로 센다. */
+    /**
+     * 배열의 같은 자리 값들이 상품과 지금 가격 하나다. 배열 순서대로 하나씩 돌려준다. 묶인 상품의 기록 중 날짜와 판매가가 같은 것은 한 건으로 센다.
+     *
+     * <p>아직 없는 상품이면 productId가 null이다. priceGroupKeys의 값은 상품이 없거나 저장된 키가 비어 있을 때만 쓴다.
+     */
     @Query(
             nativeQuery = true,
             value =
                     """
                     with target as (
                         select t.position, t.product_id, t.sale_price, t.priced_on,
-                            p.price_group_key
+                            coalesce(p.price_group_key, t.price_group_key) as price_group_key
                         from unnest(
                                 cast(:productIds as bigint[]),
+                                cast(:priceGroupKeys as varchar[]),
                                 cast(:salePrices as integer[]),
                                 cast(:pricedOns as date[]))
                             with ordinality
-                            as t (product_id, sale_price, priced_on, position)
-                        join products p on p.id = t.product_id
+                            as t (product_id, price_group_key, sale_price, priced_on, position)
+                        left join products p on p.id = t.product_id
                     ),
                     member as (
                         select position, product_id from target
@@ -142,7 +147,11 @@ public interface PriceRecordRepository extends JpaRepository<PriceRecord, UUID> 
                     order by t.position
                     """)
     List<PriceSummary> summarizeAll(
-            Long[] productIds, Integer[] salePrices, LocalDate[] pricedOns, LocalDate firstDay);
+            Long[] productIds,
+            String[] priceGroupKeys,
+            Integer[] salePrices,
+            LocalDate[] pricedOns,
+            LocalDate firstDay);
 
     /**
      * 보통 가격(최근 기록의 중간값)을 배열 순서대로 하나씩 돌려준다. 기록이 없으면 null이다. 짝수 건이면 가운데 두 값의 평균을 1원 단위로 반올림한다. 묶고 세는

@@ -52,6 +52,7 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | `DEMO_LOGIN_ENABLED` | Cloud Run 일반 환경변수 (`true`/`false`) | 데모 로그인이 꺼진다(C003) |
 | `DEMO_LOGIN_ID`, `DEMO_LOGIN_ITEMS` | Cloud Run 일반 환경변수 | 데모 로그인을 켰을 때만 필요하다. 비었거나 틀리면 서버가 뜨지 않아 배포가 실패한다 |
 | `DEMO_LOGIN_PASSWORD` | Secret Manager (20~100자) | 위와 같다 |
+| `SAMPLE_COMBINATION_ITEMS` | Cloud Run 일반 환경변수 (JSON 배열) | 예시 조합이 예시 상품 없이 계산된다. 값이 틀리면 서버가 뜨지 않아 배포가 실패한다 |
 
 `deploy.yml`은 이미지만 바꾸고 환경변수·Secret은 기존 서비스 설정을 이어받으므로 한 번만 연결하면 된다.
 `JWT_SECRET`은 개발·운영 모두 연결했다 (2026-12-22). 운영에는 아래 명령을 썼다.
