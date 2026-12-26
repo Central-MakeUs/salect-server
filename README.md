@@ -51,7 +51,7 @@ flowchart LR
 | `notification` | 알림 받을 기기 |
 | `global` | 보안, 에러 처리, 공통 설정 |
 
-테이블 구조는 [docs/erd.md](docs/erd.md)에 있다.
+테이블 구조는 [docs/erd.md](docs/erd.md)에, 주요 기술 결정과 이유는 [docs/adr](docs/adr/README.md)에 있다.
 
 ## 로컬 실행
 
