@@ -11,6 +11,48 @@
 
 Java 21 · Spring Boot 4.2 · Gradle (Kotlin DSL) · PostgreSQL 17 · Flyway · Spring Security · Testcontainers
 
+## 아키텍처
+
+```mermaid
+flowchart LR
+    app["iOS · Android 앱"]
+    social["카카오 · 애플"]
+    subgraph github["GitHub"]
+        actions["Actions<br/>검사 · 이미지 빌드 · 배포"]
+    end
+    subgraph gcp["Google Cloud"]
+        run["Cloud Run<br/>Spring Boot"]
+        sql[("Cloud SQL<br/>PostgreSQL 17")]
+        secret["Secret Manager"]
+        scheduler["Cloud Scheduler"]
+    end
+    app -->|"소셜 로그인"| social
+    app -->|"REST API · JWT"| run
+    run -->|"ID 토큰 검증 키 조회 · 연결 끊기"| social
+    run --> sql
+    secret -->|"비밀값 주입"| run
+    scheduler -->|"매일 만료 데이터 정리"| run
+    actions -->|"새 버전 배포"| run
+```
+
+- 개발 서버와 운영 서버는 Cloud Run 서비스와 DB가 따로다. 자세한 구성은 [deploy/README.md](deploy/README.md)에 있다.
+- 캡처 이미지 인식은 앱이 하고, 가격 비교와 조합 계산은 서버가 한다. 캡처 이미지는 서버로 보내지 않는다.
+- 서버는 도메인별 패키지로 나눈다.
+
+| 패키지 | 맡은 일 |
+|---|---|
+| `auth` | 소셜 로그인, 가입, 토큰 |
+| `user` | 내 정보와 설정, 탈퇴 |
+| `terms` | 약관과 동의 내역 |
+| `wishlist` | 위시리스트 담기와 관리 |
+| `product` | 상품, 가격 기록, 최저가 비교 |
+| `event` | 행사와 장바구니 쿠폰 등록 |
+| `combination` | 예산 안 추천 조합 계산 |
+| `notification` | 알림 받을 기기 |
+| `global` | 보안, 에러 처리, 공통 설정 |
+
+테이블 구조는 [docs/erd.md](docs/erd.md)에 있다.
+
 ## 로컬 실행
 
 ```bash

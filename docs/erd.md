@@ -1,0 +1,158 @@
+# ERD
+
+`src/main/resources/db/migration`의 V1~V13을 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
+
+- `created_at`, `updated_at`은 그림에서 뺐다.
+- 시각은 모두 `timestamptz`(UTC)다.
+- 정확한 제약과 인덱스는 마이그레이션 파일이 기준이다.
+
+## 회원 · 인증
+
+```mermaid
+erDiagram
+    users ||--o{ refresh_tokens : ""
+    users ||--o{ social_accounts : ""
+    users ||--o{ terms_agreements : ""
+    users ||--o{ user_devices : ""
+    users {
+        bigint id PK
+        boolean is_demo "심사용 데모 회원"
+        smallint musinsa_grade "무신사 등급 1~9. null 가능"
+        integer budget "예산(원). null 가능"
+        boolean is_recombination_notification_enabled
+        boolean is_coupon_deadline_notification_enabled
+        varchar(100) name "메뉴에 보여 줄 이름. null 가능"
+    }
+    social_accounts {
+        bigint id PK
+        bigint user_id FK
+        varchar(20) provider "KAKAO, APPLE"
+        varchar(255) provider_user_id "소셜 회원 번호"
+    }
+    terms_agreements {
+        bigint id PK
+        bigint user_id FK
+        varchar(30) type "약관 종류"
+        varchar(20) version "동의한 약관 버전"
+        timestamptz agreed_at
+    }
+    refresh_tokens {
+        bigint id PK
+        bigint user_id FK
+        uuid family_id "한 번의 로그인에서 이어진 토큰 묶음"
+        varchar(64) token_hash UK "원문은 저장하지 않음"
+        timestamptz expires_at
+        timestamptz used_at "재발급에 쓴 시각. null 가능"
+    }
+    user_devices {
+        bigint id PK
+        bigint user_id FK
+        varchar(200) fid UK "Firebase 설치 ID"
+    }
+```
+
+- 회원 한 명이 여러 소셜 계정, 약관 동의, 로그인 토큰, 알림 받을 기기를 가질 수 있는 구조다.
+- `social_accounts`는 (`provider`, `provider_user_id`), `terms_agreements`는 (`user_id`, `type`, `version`)이 유일하다.
+- 토큰은 원문 대신 해시만 저장한다.
+
+## 상품 · 위시리스트 · 가격 기록
+
+```mermaid
+erDiagram
+    products ||--o{ price_records : ""
+    products ||--o{ wishlist_items : ""
+    users ||--o{ wishlist_items : ""
+    wishlist_items {
+        bigint id PK
+        bigint user_id FK
+        bigint product_id FK
+        varchar(200) custom_name "회원이 고친 이름. null 가능"
+        varchar(20) category "1단계 분류"
+        varchar(30) sub_category "null 가능"
+        varchar(50) option_text "색상 메모. null 가능"
+        integer sale_price
+        integer coupon_price "null 가능"
+        timestamptz priced_at "지금 가격이 정해진 시각"
+        timestamptz added_at "처음 담은 시각"
+        boolean is_must_buy "고정 상품"
+        boolean is_price_check_needed "회원의 가격 확인을 기다림"
+        boolean is_added_price_recorded
+        boolean is_recordable_on_confirm
+    }
+    products {
+        bigint id PK
+        varchar(100) brand "null 가능"
+        varchar(200) name "캡처한 상품명"
+        varchar(500) price_group_key "가격 기록을 함께 쓰는 상품끼리 같은 값. null 가능"
+    }
+    price_records {
+        uuid id PK
+        bigint product_id FK
+        integer sale_price
+        integer coupon_price "null 가능"
+        varchar(20) source "USER_CAPTURE, USER_CONFIRMED, ADMIN"
+        date captured_on "시각 없이 날짜만 저장"
+    }
+```
+
+- `products`는 모든 회원이 함께 쓴다. 회원이 고친 이름과 가격, 메모는 `wishlist_items`에만 남는다.
+- `wishlist_items`는 (`user_id`, `product_id`), `products`는 (`name`, `brand`)가 유일하다.
+- `price_records`에는 누가 기록했는지 알 수 있는 값을 넣지 않는다.
+
+## 행사 · 장바구니 쿠폰
+
+```mermaid
+erDiagram
+    events ||--o{ cart_coupons : ""
+    events {
+        bigint id PK
+        varchar(50) code UK "운영진이 정한 행사 코드"
+        varchar(100) name
+        timestamptz starts_at
+        timestamptz ends_at
+    }
+    cart_coupons {
+        bigint id PK
+        bigint event_id FK
+        varchar(50) code "행사 안에서 쿠폰을 구분하는 코드"
+        integer min_amount "최소 주문 금액. null 가능"
+        integer min_count "최소 상품 수. null 가능"
+        integer discount_amount "할인액. 할인율과 둘 중 하나. null 가능"
+        integer discount_rate "할인율(%). null 가능"
+        integer max_discount_amount "null 가능"
+        boolean is_stackable "회원이 가진 쿠폰과 함께 쓸 수 있는지"
+        timestamptz valid_from
+        timestamptz valid_until
+        timestamptz collected_at "운영진이 마지막으로 확인한 시각"
+    }
+```
+
+- 운영진이 내부 API로 등록한다. `cart_coupons`는 (`event_id`, `code`)가 유일하다.
+- 할인액과 할인율 중 하나만 있고, 최대 할인액은 할인율 쿠폰에만 있다.
+
+## 다른 테이블과 이어지지 않는 테이블
+
+```mermaid
+erDiagram
+    signup_tickets {
+        bigint id PK
+        varchar(64) token_hash UK "signupToken의 해시"
+        varchar(20) provider
+        varchar(255) provider_user_id
+        timestamptz expires_at
+    }
+    social_unlink_tasks {
+        bigint id PK
+        varchar(20) provider
+        varchar(255) provider_user_id
+    }
+    demo_login_lock {
+        smallint id PK
+        integer failed_count
+        timestamptz locked_until "null 가능"
+    }
+```
+
+- `signup_tickets`: 소셜 로그인은 했지만 아직 약관에 동의하지 않은 사람의 가입 대기 정보.
+- `social_unlink_tasks`: 탈퇴할 때 끊지 못한 카카오 연결. 예약 정리 작업이 다시 시도한다.
+- `demo_login_lock`: 데모 로그인을 여러 번 틀렸을 때 잠그기 위한 한 줄짜리 테이블.
