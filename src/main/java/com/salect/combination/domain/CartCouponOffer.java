@@ -1,5 +1,8 @@
 package com.salect.combination.domain;
 
+import com.salect.coupon.domain.OwnedCoupon;
+import com.salect.event.domain.CartCoupon;
+import com.salect.global.util.KoreanDate;
 import java.time.Instant;
 
 /**
@@ -16,6 +19,32 @@ public record CartCouponOffer(
         Integer maxDiscountAmount,
         Instant validUntil,
         Instant collectedAt) {
+
+    public static CartCouponOffer from(CartCoupon coupon) {
+        return new CartCouponOffer(
+                CouponSource.EVENT,
+                null,
+                coupon.getMinAmount(),
+                coupon.getMinCount(),
+                coupon.getDiscountAmount(),
+                coupon.getDiscountRate(),
+                coupon.getMaxDiscountAmount(),
+                coupon.getValidUntil(),
+                coupon.getCollectedAt());
+    }
+
+    public static CartCouponOffer from(OwnedCoupon coupon) {
+        return new CartCouponOffer(
+                CouponSource.OWNED,
+                coupon.getName(),
+                coupon.getMinAmount(),
+                coupon.getMinCount(),
+                coupon.getDiscountAmount(),
+                coupon.getDiscountRate(),
+                coupon.getMaxDiscountAmount(),
+                KoreanDate.endOf(coupon.getValidUntil()),
+                null);
+    }
 
     /** 금액 조건은 등급 할인 전 합계로 본다. */
     boolean isUsable(CartTotals cart) {

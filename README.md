@@ -251,6 +251,7 @@ git 훅(`.githooks/`)은 클론 후 첫 빌드 때 자동으로 켜진다. 수�
 | `DEMO_LOGIN_ID` | 데모 계정 아이디. 추측하기 어려운 12~100자 | 꺼져 있으면 없어도 됨. 켰는데 없거나 12자보다 짧으면 서버가 뜨지 않음 |
 | `DEMO_LOGIN_PASSWORD` | 데모 계정 비밀번호(비밀값). 20~100자이고 dev·prod를 따로 쓴다 | 위와 같음. 20자보다 짧아도 뜨지 않음 |
 | `DEMO_LOGIN_ITEMS` | 데모 계정에 담아 둘 예시 상품 1~20개(JSON 배열). 형식은 [deploy/README.md](deploy/README.md#심사용-데모-로그인)에 있다 | 위와 같음. 형식이나 값이 틀려도 뜨지 않음 |
+| `SAMPLE_COMBINATION_ITEMS` | 예시 조합(`POST /api/v1/combinations/sample`)에서 모자란 상품 수를 채울 예시 상품 100개까지(JSON 배열). `brand`, `name`, `category`, `salePrice`, `couponPrice`를 쓰고 `name`과 `salePrice`는 필수다. 데모 로그인의 상품과는 다른 값이다 | 예시 상품 없이 보낸 상품만으로 계산. 값이 있는데 형식이나 값이 틀리면 서버가 뜨지 않음 |
 
 서버의 `JWT_SECRET`, `KAKAO_ADMIN_KEY`, `APPLE_PRIVATE_KEY`, `JOB_TOKEN`, `ADMIN_TOKEN`, `DEMO_LOGIN_PASSWORD`는 Secret Manager에서 주입한다(운영에는 아직 `JWT_SECRET`만 만들었고, `DEMO_LOGIN_PASSWORD`는 개발에도 아직 없다). Secret 이름과 연결 방법은 [deploy/README.md](deploy/README.md#인증-환경변수)에 있다.
 

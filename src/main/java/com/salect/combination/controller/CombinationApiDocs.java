@@ -3,9 +3,12 @@ package com.salect.combination.controller;
 import com.salect.combination.dto.CombinationPreviewRequest;
 import com.salect.combination.dto.CombinationPreviewResponse;
 import com.salect.combination.dto.CombinationRecommendationsResponse;
+import com.salect.combination.dto.SampleCombinationRequest;
+import com.salect.combination.dto.SampleCombinationsResponse;
 import com.salect.global.error.ErrorCode;
 import com.salect.global.swagger.ApiErrorCodes;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 /** 조합 API 문서. */
@@ -86,4 +89,36 @@ public interface CombinationApiDocs {
                     내 위시리스트에 없는 번호(삭제한 상품, 남의 상품 포함)가 하나라도 있으면 계산하지 않고 W001이다.""")
     @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE, ErrorCode.WISHLIST_ITEM_NOT_FOUND})
     CombinationPreviewResponse previewCombination(Long userId, CombinationPreviewRequest request);
+
+    @Operation(
+            summary = "예시 조합 계산",
+            description =
+                    """
+                    로그인하지 않은 사용자가 보낸 상품으로 예시 조합과 상품별 예상가를 계산한다. 아무것도 저장하지 않는다.
+                    Authorization 헤더는 보지 않는다. 만료된 토큰을 함께 보내도 되고, 결과도 달라지지 않는다.
+
+                    - items: 필수이고 100개까지 보낸다. 빈 목록도 된다. 상품 값의 규칙은 위시리스트 담기와 같다.
+                      brand와 name이 같은 상품이 여러 번 있으면 하나로 보고 뒤의 값을 쓴다. 뒤의 category가 ETC면
+                      앞의 category를 남긴다. 100개 제한은 보낸 개수로 센다.
+                    - 본문은 512KB까지 받는다. 이 크기나 100개를 넘으면 fieldErrors 없이 C001이다.
+                    - 합친 상품이 10개보다 적으면 서버의 예시 상품을 더해 10개를 채운다. 보낸 상품과 같은 예시 상품은
+                      건너뛴다. 준비된 예시 상품이 모자라면 10개보다 적을 수 있다.
+
+                    금액 계산과 조합을 고르는 방법은 추천 조합 조회와 같다. budget은 서버가 정한 값이고, 등급 할인과
+                    보유 쿠폰은 없으며 지금 유효한 행사 쿠폰만 쓴다. 고정 상품은 없다.
+
+                    status
+                    - EMPTY_WISHLIST: 보낸 상품도 예시 상품도 없다. combinations는 비어 있다.
+                    - NO_AFFORDABLE_COMBINATION: 예산 안에 드는 조합이 없다. combinations는 비어 있다.
+                    - RECOMMENDED: 추천했다. combinations는 MAX_DISCOUNT, MAX_COUNT, VARIETY 순서로 항상 3개다.
+                    추천 조합의 나머지 status와 kind는 나오지 않는다.
+
+                    combinations의 items
+                    - 보낸 상품이 보낸 순서대로 먼저 오고, 예시 상품이 그 뒤에 온다. 같은 상품을 여러 번 보냈으면
+                      처음 보낸 자리에 온다.
+                    - requestIndex: 보낸 items에서 몇 번째 상품인지다(0부터). 같은 상품을 여러 번 보냈으면 마지막 것의
+                      번호라서 오름차순이 아닐 수 있다. 예시 상품이면 null이고 isSample이 true다.""")
+    @SecurityRequirements
+    @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE})
+    SampleCombinationsResponse calculateSampleCombinations(SampleCombinationRequest request);
 }

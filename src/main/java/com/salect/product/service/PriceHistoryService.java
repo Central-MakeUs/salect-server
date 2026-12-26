@@ -47,6 +47,9 @@ public class PriceHistoryService {
         List<PriceSummary> summaries =
                 priceRecordRepository.summarizeAll(
                         currentPrices.stream().map(CurrentPrice::productId).toArray(Long[]::new),
+                        currentPrices.stream()
+                                .map(CurrentPrice::priceGroupKey)
+                                .toArray(String[]::new),
                         currentPrices.stream().map(CurrentPrice::salePrice).toArray(Integer[]::new),
                         currentPrices.stream()
                                 .map(price -> KoreanDate.of(price.pricedAt()))

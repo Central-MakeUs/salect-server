@@ -3,10 +3,8 @@ package com.salect.combination.service;
 import com.salect.combination.domain.CartDiscount;
 import com.salect.combination.domain.Combination;
 import com.salect.combination.domain.CombinationItem;
-import com.salect.combination.domain.CombinationKind;
-import com.salect.combination.domain.CombinationPicker;
-import com.salect.combination.domain.RecommendationStatus;
-import com.salect.combination.domain.RecommendedCombinations;
+import com.salect.combination.domain.PickedCombination;
+import com.salect.combination.domain.Recommendation;
 import com.salect.combination.dto.AppliedCartCouponResponse;
 import com.salect.combination.dto.CombinationRecommendationsResponse;
 import com.salect.combination.dto.CombinationResponse;
@@ -14,7 +12,6 @@ import com.salect.combination.dto.WishlistAmountResponse;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -29,91 +26,41 @@ public class CombinationService {
     public CombinationRecommendationsResponse recommend(Long userId) {
         Instant now = clock.instant();
         CombinationInput input = inputReader.read(userId, now);
-        return new Recommendation(input, now).toResponse();
+        Integer budget = input.budget();
+        CartDiscount discount = input.toCartDiscount();
+        List<CombinationItem> items = input.toCombinationItems(input.items());
+        Recommendation recommendation = Recommendation.of(budget, items, discount);
+        return new CombinationRecommendationsResponse(
+                recommendation.status(),
+                now,
+                budget,
+                toWishlistAmount(Combination.of(items, discount), budget),
+                items.stream().map(CombinationItem::salePrice).min(Integer::compare).orElse(null),
+                input.isCartCouponAvailable(),
+                recommendation.isSameForAllKinds(),
+                recommendation.combinations().stream()
+                        .map(picked -> toResponse(picked, input))
+                        .toList());
     }
 
-    /** 읽어 온 값 하나로 상태를 정하고 응답을 만든다. */
-    private static final class Recommendation {
+    private static WishlistAmountResponse toWishlistAmount(Combination wishlist, Integer budget) {
+        long paymentAmount = wishlist.price().paymentAmount();
+        return new WishlistAmountResponse(
+                wishlist.items().size(),
+                paymentAmount,
+                budget == null ? null : budget - paymentAmount);
+    }
 
-        private final Integer budget;
-        private final Instant calculatedAt;
-        private final CombinationInput input;
-        private final CartDiscount discount;
-        private final boolean isCartCouponAvailable;
-        private final Combination wishlist;
-
-        Recommendation(CombinationInput input, Instant calculatedAt) {
-            this.budget = input.budget();
-            this.calculatedAt = calculatedAt;
-            this.input = input;
-            this.discount = input.toCartDiscount();
-            this.isCartCouponAvailable = input.isCartCouponAvailable();
-            this.wishlist = Combination.of(input.toCombinationItems(input.items()), discount);
-        }
-
-        CombinationRecommendationsResponse toResponse() {
-            if (budget == null) {
-                return respond(RecommendationStatus.BUDGET_REQUIRED, false, List.of());
-            }
-            if (wishlist.items().isEmpty()) {
-                return respond(RecommendationStatus.EMPTY_WISHLIST, false, List.of());
-            }
-            Combination mustBuys =
-                    Combination.of(
-                            wishlist.items().stream().filter(CombinationItem::isMustBuy).toList(),
-                            discount);
-            if (mustBuys.price().paymentAmount() > budget) {
-                return respond(
-                        RecommendationStatus.MUST_BUY_OVER_BUDGET,
-                        false,
-                        List.of(toResponse(CombinationKind.MUST_BUY_ONLY, mustBuys)));
-            }
-            Optional<RecommendedCombinations> picked =
-                    new CombinationPicker(discount).pick(wishlist.items(), budget);
-            if (picked.isEmpty()) {
-                return respond(RecommendationStatus.NO_AFFORDABLE_COMBINATION, false, List.of());
-            }
-            RecommendedCombinations combinations = picked.get();
-            return respond(
-                    RecommendationStatus.RECOMMENDED,
-                    combinations.isAllSame(),
-                    List.of(
-                            toResponse(CombinationKind.MAX_DISCOUNT, combinations.maxDiscount()),
-                            toResponse(CombinationKind.MAX_COUNT, combinations.maxCount()),
-                            toResponse(CombinationKind.VARIETY, combinations.variety())));
-        }
-
-        private CombinationRecommendationsResponse respond(
-                RecommendationStatus status,
-                boolean isSameForAllKinds,
-                List<CombinationResponse> combinations) {
-            long paymentAmount = wishlist.price().paymentAmount();
-            return new CombinationRecommendationsResponse(
-                    status,
-                    calculatedAt,
-                    budget,
-                    new WishlistAmountResponse(
-                            wishlist.items().size(),
-                            paymentAmount,
-                            budget == null ? null : budget - paymentAmount),
-                    wishlist.items().stream()
-                            .map(CombinationItem::salePrice)
-                            .min(Integer::compare)
-                            .orElse(null),
-                    isCartCouponAvailable,
-                    isSameForAllKinds,
-                    combinations);
-        }
-
-        private CombinationResponse toResponse(CombinationKind kind, Combination combination) {
-            long paymentAmount = combination.price().paymentAmount();
-            return new CombinationResponse(
-                    kind,
-                    paymentAmount,
-                    combination.price().savedAmount(),
-                    budget - paymentAmount,
-                    AppliedCartCouponResponse.from(combination.price().coupon()),
-                    input.toItemResponses(combination));
-        }
+    private static CombinationResponse toResponse(
+            PickedCombination picked, CombinationInput input) {
+        Combination combination = picked.combination();
+        long paymentAmount = combination.price().paymentAmount();
+        return new CombinationResponse(
+                picked.kind(),
+                paymentAmount,
+                combination.price().savedAmount(),
+                input.budget() - paymentAmount,
+                AppliedCartCouponResponse.from(combination.price().coupon()),
+                input.toItemResponses(combination));
     }
 }

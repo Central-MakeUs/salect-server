@@ -1,5 +1,6 @@
 package com.salect.auth.service;
 
+import com.salect.global.common.json.JsonArraySetting;
 import com.salect.wishlist.domain.ProductCategory;
 import com.salect.wishlist.dto.WishlistAddItemRequest;
 import com.salect.wishlist.dto.WishlistAddRequest;
@@ -8,12 +9,8 @@ import jakarta.validation.Validator;
 import java.time.Clock;
 import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Collectors;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.json.JsonMapper;
 
 /** 데모 회원에게 담아 줄 예시 상품. 데모 로그인을 켰는데 DEMO_LOGIN_ITEMS가 틀리면 서버가 뜨지 않는다. */
 @Component
@@ -22,12 +19,7 @@ public class DemoWishlist {
 
     private static final int MAX_ITEMS = 20;
 
-    // 필드 이름의 오타와 소수점 가격을 조용히 넘기지 않게 한다
-    private static final JsonMapper STRICT_MAPPER =
-            JsonMapper.builder()
-                    .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-                    .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
-                    .build();
+    private static final JsonArraySetting SETTING = new JsonArraySetting("예시 상품(DEMO_LOGIN_ITEMS)");
 
     private final List<SampleItem> items;
     private final WishlistService wishlistService;
@@ -42,7 +34,8 @@ public class DemoWishlist {
         this.wishlistService = wishlistService;
         this.clock = clock;
         if (properties.enabled()) {
-            validate(validator);
+            // 담을 때와 같은 규칙으로 미리 검사해, 로그인할 때 실패하지 않게 한다
+            SETTING.validate(validator, toRequest());
         }
     }
 
@@ -53,41 +46,15 @@ public class DemoWishlist {
         }
     }
 
-    // 값을 로그에 남기지 않도록 원인 예외 대신 틀린 자리만 알린다
     private static List<SampleItem> parse(String json) {
-        SampleItem[] parsed;
-        try {
-            parsed = STRICT_MAPPER.readValue(json, SampleItem[].class);
-        } catch (JacksonException e) {
-            throw invalid(
-                    e.getLocation() == null
-                            ? "JSON 형식이 틀렸습니다"
-                            : "JSON의 %d번째 줄 %d번째 글자 근처가 틀렸습니다"
-                                    .formatted(
-                                            e.getLocation().getLineNr(),
-                                            e.getLocation().getColumnNr()));
-        }
+        SampleItem[] parsed = SETTING.parse(json, SampleItem[].class);
         if (parsed == null || parsed.length == 0 || parsed.length > MAX_ITEMS) {
-            throw invalid("상품은 1개 이상 %d개 이하여야 합니다".formatted(MAX_ITEMS));
+            throw SETTING.invalid("상품은 1개 이상 %d개 이하여야 합니다".formatted(MAX_ITEMS));
         }
         if (Arrays.asList(parsed).contains(null)) {
-            throw invalid("null인 상품이 있습니다");
+            throw SETTING.invalid("null인 상품이 있습니다");
         }
         return List.of(parsed);
-    }
-
-    /** 담을 때와 같은 규칙으로 미리 검사해, 로그인할 때 실패하지 않게 한다. */
-    private void validate(Validator validator) {
-        String violations =
-                validator.validate(toRequest()).stream()
-                        .map(
-                                violation ->
-                                        violation.getPropertyPath() + " " + violation.getMessage())
-                        .sorted()
-                        .collect(Collectors.joining(", "));
-        if (!violations.isEmpty()) {
-            throw invalid(violations);
-        }
     }
 
     private WishlistAddRequest toRequest() {
@@ -106,10 +73,6 @@ public class DemoWishlist {
                                                 false,
                                                 false))
                         .toList());
-    }
-
-    private static IllegalStateException invalid(String reason) {
-        return new IllegalStateException("예시 상품(DEMO_LOGIN_ITEMS)이 올바르지 않습니다: " + reason);
     }
 
     private record SampleItem(

@@ -4,12 +4,10 @@ import com.salect.combination.domain.CartCouponOffer;
 import com.salect.combination.domain.CartDiscount;
 import com.salect.combination.domain.Combination;
 import com.salect.combination.domain.CombinationItem;
-import com.salect.combination.domain.CouponSource;
 import com.salect.combination.domain.UnitPricing;
 import com.salect.combination.dto.CombinationItemResponse;
 import com.salect.coupon.domain.OwnedCoupon;
 import com.salect.event.domain.CartCoupon;
-import com.salect.global.util.KoreanDate;
 import com.salect.wishlist.dto.WishlistItemResponse;
 import java.util.List;
 import java.util.Map;
@@ -30,8 +28,8 @@ record CombinationInput(
     CartDiscount toCartDiscount() {
         return new CartDiscount(
                 Stream.concat(
-                                cartCoupons.stream().map(CombinationInput::toOffer),
-                                ownedCoupons.stream().map(CombinationInput::toOffer))
+                                cartCoupons.stream().map(CartCouponOffer::from),
+                                ownedCoupons.stream().map(CartCouponOffer::from))
                         .toList());
     }
 
@@ -53,46 +51,19 @@ record CombinationInput(
                 .mapToObj(
                         i ->
                                 CombinationItemResponse.from(
-                                        itemsById.get(combination.items().get(i).wishlistItemId()),
+                                        itemsById.get(combination.items().get(i).id()),
                                         expectedPrices.get(i)))
                 .toList();
     }
 
     private CombinationItem toCombinationItem(WishlistItemResponse item) {
-        Integer discountRate = item.priceComparison().discountRate();
-        return new CombinationItem(
+        return CombinationItem.of(
                 item.id(),
                 item.category(),
                 item.salePrice(),
-                unitPricing.priceBeforeGradeDiscount(item.salePrice(), item.couponPrice()),
-                unitPricing.unitPrice(item.salePrice(), item.couponPrice()),
-                discountRate == null ? 0 : discountRate,
-                item.isMustBuy());
-    }
-
-    private static CartCouponOffer toOffer(CartCoupon coupon) {
-        return new CartCouponOffer(
-                CouponSource.EVENT,
-                null,
-                coupon.getMinAmount(),
-                coupon.getMinCount(),
-                coupon.getDiscountAmount(),
-                coupon.getDiscountRate(),
-                coupon.getMaxDiscountAmount(),
-                coupon.getValidUntil(),
-                coupon.getCollectedAt());
-    }
-
-    private static CartCouponOffer toOffer(OwnedCoupon coupon) {
-        return new CartCouponOffer(
-                CouponSource.OWNED,
-                coupon.getName(),
-                coupon.getMinAmount(),
-                coupon.getMinCount(),
-                coupon.getDiscountAmount(),
-                coupon.getDiscountRate(),
-                coupon.getMaxDiscountAmount(),
-                KoreanDate.endOf(coupon.getValidUntil()),
-                null);
+                item.couponPrice(),
+                item.priceComparison().discountRate(),
+                item.isMustBuy(),
+                unitPricing);
     }
 }

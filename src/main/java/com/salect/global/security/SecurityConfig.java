@@ -2,6 +2,7 @@ package com.salect.global.security;
 
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,6 +25,7 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
  * 보안 필터 체인 설정.
@@ -45,7 +47,8 @@ public class SecurityConfig {
                     publicApi(HttpMethod.POST, "/api/v1/auth/social/login"),
                     publicApi(HttpMethod.POST, "/api/v1/auth/demo/login"),
                     publicApi(HttpMethod.POST, "/api/v1/auth/signup"),
-                    publicApi(HttpMethod.POST, "/api/v1/auth/refresh"));
+                    publicApi(HttpMethod.POST, "/api/v1/auth/refresh"),
+                    publicApi(HttpMethod.POST, "/api/v1/combinations/sample"));
     private static final String[] SWAGGER_PATHS = {
         "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**"
     };
@@ -57,6 +60,8 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtDecoder jwtDecoder,
+            // HandlerExceptionResolver 빈이 여러 개라 MVC 것을 지정한다
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver,
             @Value("${springdoc.api-docs.enabled:true}") boolean swaggerEnabled)
             throws Exception {
         http.csrf(AbstractHttpConfigurer::disable)
@@ -66,6 +71,9 @@ public class SecurityConfig {
                 .sessionManagement(
                         session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .addFilter(accessTokenFilter(jwtDecoder))
+                .addFilterBefore(
+                        new PublicApiBodyLimitFilter(PUBLIC_API, resolver),
+                        BearerTokenAuthenticationFilter.class)
                 .authorizeHttpRequests(
                         auth -> {
                             auth.requestMatchers(PUBLIC_PATHS).permitAll();

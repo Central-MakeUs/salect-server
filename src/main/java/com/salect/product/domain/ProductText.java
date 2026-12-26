@@ -10,12 +10,18 @@ public final class ProductText {
     private static final Pattern WHITESPACES =
             Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
 
+    // NFC로 바꾸는 시간은 결합 문자가 이어지면 길이의 제곱으로 늘어난다. 상품명 200자는 자모가 풀려도 600자라, 공백이 많이 섞여도 넉넉한 값이다
+    private static final int MAX_RAW_LENGTH = 2_000;
+
     private ProductText() {}
 
-    /** 앞뒤 공백을 떼고 이어진 공백을 하나로 줄이고 NFC로 맞춘다. null은 그대로 돌려준다. */
+    /**
+     * 앞뒤 공백을 떼고 이어진 공백을 하나로 줄이고 NFC로 맞춘다. null은 그대로 돌려준다. 원문이 지나치게 길면 정리하지 않으므로 길이 검사(@Size)와 함께
+     * 쓴다.
+     */
     public static String normalize(String text) {
-        if (text == null) {
-            return null;
+        if (text == null || text.length() > MAX_RAW_LENGTH) {
+            return text;
         }
         // 한글은 기기에 따라 자모가 풀린 채(NFD) 올 수 있다
         String composed = Normalizer.normalize(text, Normalizer.Form.NFC);
