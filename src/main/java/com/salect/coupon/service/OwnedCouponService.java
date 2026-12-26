@@ -10,6 +10,7 @@ import com.salect.global.error.ErrorCode;
 import com.salect.global.util.KoreanDate;
 import com.salect.user.repository.UserRepository;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
@@ -66,6 +67,11 @@ public class OwnedCouponService {
                         .sorted(Comparator.comparing(OwnedCoupon::getValidUntil).reversed())
                         .map(OwnedCouponResponse::from)
                         .toList());
+    }
+
+    /** 그 시각의 한국 날짜에 쓸 수 있는 쿠폰. 만료일이 가까운 순이고, 같으면 먼저 추가한 순이다. */
+    public List<OwnedCoupon> getUsableAt(Long userId, Instant now) {
+        return ownedCouponRepository.findUsableByUser(userId, KoreanDate.of(now));
     }
 
     /** 보낸 값으로 전체를 바꾼다. 없는 쿠폰과 남의 쿠폰은 구분하지 않는다. */

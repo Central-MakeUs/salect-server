@@ -13,7 +13,7 @@ public record CombinationRecommendationsResponse(
         WishlistAmountResponse wishlist,
         @Schema(nullable = true, description = "담은 상품 중 가장 싼 판매가(원). 담은 상품이 없으면 null이다.")
                 Integer cheapestSalePrice,
-        @Schema(description = "지금 유효한 장바구니 쿠폰이 하나라도 있는지. 조합에 적용했는지와는 관계없다.")
+        @Schema(description = "지금 유효한 행사 쿠폰이 하나라도 있는지. 보유 쿠폰은 세지 않고, 조합에 적용했는지와는 관계없다.")
                 boolean isCartCouponAvailable,
         @Schema(description = "추천 조합 3개의 상품이 모두 같은지. RECOMMENDED가 아니면 false다.")
                 boolean isSameForAllKinds,

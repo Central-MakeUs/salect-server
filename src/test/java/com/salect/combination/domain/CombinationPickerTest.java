@@ -38,6 +38,85 @@ class CombinationPickerTest {
     }
 
     @Test
+    @DisplayName("할인율이 같으면 단가가 비싸도 상품별로 많이 아낀 상품을 먼저 담는다")
+    void maxDiscount_sameRate_prefersItemSaved() {
+        addDiscounted(ProductCategory.TOP, 10_000, 9_000, 10);
+        long saved = addDiscounted(ProductCategory.TOP, 20_000, 15_000, 10);
+        addDiscounted(ProductCategory.TOP, 16_000, 11_001, 10);
+
+        assertThat(ids(pick(15_000).maxDiscount())).containsExactly(saved);
+    }
+
+    @Test
+    @DisplayName("상품별로 아낀 금액이 같으면 단가가 싼 상품을 먼저 담는다")
+    void maxDiscount_sameItemSaved_prefersCheaper() {
+        addDiscounted(ProductCategory.TOP, 20_000, 15_000, 10);
+        long cheaper = addDiscounted(ProductCategory.TOP, 17_000, 12_000, 10);
+
+        assertThat(ids(pick(15_000).maxDiscount())).containsExactly(cheaper);
+    }
+
+    @Test
+    @DisplayName("예산과 아낀 금액은 판매가가 아니라 단가와 주문 쿠폰으로 계산한다")
+    void pick_usesUnitPriceForBudgetAndSaved() {
+        addDiscounted(ProductCategory.TOP, 60_000, 50_000, 0);
+        addDiscounted(ProductCategory.SHOES, 45_000, 40_000, 0);
+        CartCouponOffer coupon = amountCoupon(90_000, null, 5_000);
+        coupons.add(coupon);
+
+        RecommendedCombinations picked = pick(85_000);
+
+        assertThat(picked.maxCount().price()).isEqualTo(new CartPrice(85_000, 20_000, coupon));
+        assertThat(picked.isAllSame()).isTrue();
+        assertThat(pick(84_999).maxCount().items()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("상품 수가 같으면 결제 금액이 더 커도 상품별 할인까지 합쳐 많이 아낀 쪽이다")
+    void maxCount_sameCount_countsItemSaved() {
+        add(ProductCategory.TOP, 10_000, 0);
+        long saved = addDiscounted(ProductCategory.TOP, 30_000, 20_000, 0);
+
+        assertThat(ids(pick(20_000).maxCount())).containsExactly(saved);
+        assertThat(ids(pick(20_000).variety())).containsExactly(saved);
+    }
+
+    @Test
+    @DisplayName("후보가 20개를 넘어도 상품 수가 같으면 상품별 할인까지 합쳐 많이 아낀 쪽이다")
+    void maxCount_manyCandidates_countsItemSaved() {
+        for (int i = 0; i < 25; i++) {
+            add(ProductCategory.TOP, 10_000, 0);
+        }
+        long first = addDiscounted(ProductCategory.TOP, 15_000, 10_000, 0);
+        long second = addDiscounted(ProductCategory.TOP, 18_000, 11_000, 0);
+
+        assertThat(ids(pick(21_000).maxCount())).containsExactly(first, second);
+    }
+
+    @Test
+    @DisplayName("후보가 20개를 넘고 단가가 100원 단위가 아니어도, 단가가 같은 상품끼리는 많이 아낀 상품을 담는다")
+    void maxCount_manyUnevenCandidates_prefersSavedAmongSamePrice() {
+        for (int i = 0; i < 25; i++) {
+            add(ProductCategory.TOP, 9_851, 0);
+        }
+        long saved = addDiscounted(ProductCategory.TOP, 12_000, 9_851, 0);
+
+        assertThat(ids(pick(9_851).maxCount())).containsExactly(saved);
+    }
+
+    @Test
+    @DisplayName("후보가 20개를 넘으면 종류 고르게는 분류마다 판매가가 아니라 단가가 가장 싼 상품을 남긴다")
+    void variety_manyCandidates_keepsCheapestUnitPrice() {
+        for (int i = 0; i < 20; i++) {
+            add(ProductCategory.TOP, 10_000, 50);
+        }
+        add(ProductCategory.SHOES, 9_000, 0);
+        long cheapest = addDiscounted(ProductCategory.SHOES, 12_000, 8_000, 0);
+
+        assertThat(ids(pick(18_000).variety())).hasSize(2).contains(cheapest);
+    }
+
+    @Test
     @DisplayName("하나씩은 넘어도 함께 사면 쿠폰으로 예산에 들 때, 최대 할인도 최다 구매와 같은 조합을 준다")
     void maxDiscount_nothingFitsAlone_usesMaxCount() {
         long first = add(ProductCategory.TOP, 30_000, 0);
@@ -234,8 +313,23 @@ class CombinationPickerTest {
     }
 
     private long add(ProductCategory category, int salePrice, int discountRate, boolean isMustBuy) {
+        return add(category, salePrice, salePrice, discountRate, isMustBuy);
+    }
+
+    /** 상품 쿠폰이나 등급 할인으로 단가가 판매가보다 싼 상품. */
+    private long addDiscounted(
+            ProductCategory category, int salePrice, int unitPrice, int discountRate) {
+        return add(category, salePrice, unitPrice, discountRate, false);
+    }
+
+    private long add(
+            ProductCategory category,
+            int salePrice,
+            int unitPrice,
+            int discountRate,
+            boolean isMustBuy) {
         long id = items.size() + 1L;
-        items.add(new CombinationItem(id, category, salePrice, discountRate, isMustBuy));
+        items.add(new CombinationItem(id, category, salePrice, unitPrice, discountRate, isMustBuy));
         return id;
     }
 

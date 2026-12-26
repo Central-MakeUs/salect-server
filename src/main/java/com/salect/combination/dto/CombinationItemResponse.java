@@ -10,16 +10,18 @@ public record CombinationItemResponse(
         @Schema(nullable = true) String brand,
         String name,
         ProductCategory category,
-        int salePrice,
+        @Schema(description = "판매가(원).") int salePrice,
+        @Schema(description = "추가 할인 예상가(원). 상품 쿠폰, 등급 할인, 주문 쿠폰 할인의 몫을 뺀 값이다.") int expectedPrice,
         boolean isMustBuy) {
 
-    public static CombinationItemResponse from(WishlistItemResponse item) {
+    public static CombinationItemResponse from(WishlistItemResponse item, int expectedPrice) {
         return new CombinationItemResponse(
                 item.id(),
                 item.brand(),
                 item.name(),
                 item.category(),
                 item.salePrice(),
+                expectedPrice,
                 item.isMustBuy());
     }
 }

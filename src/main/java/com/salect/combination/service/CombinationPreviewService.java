@@ -3,7 +3,6 @@ package com.salect.combination.service;
 import com.salect.combination.domain.CartPrice;
 import com.salect.combination.domain.Combination;
 import com.salect.combination.dto.AppliedCartCouponResponse;
-import com.salect.combination.dto.CombinationItemResponse;
 import com.salect.combination.dto.CombinationPreviewResponse;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
@@ -29,11 +28,9 @@ public class CombinationPreviewService {
         Instant now = clock.instant();
         CombinationInput input = inputReader.read(userId, now);
         List<WishlistItemResponse> selected = select(input.items(), new HashSet<>(wishlistItemIds));
-        CartPrice price =
-                Combination.of(
-                                CombinationInput.toCombinationItems(selected),
-                                input.toCartDiscount())
-                        .price();
+        Combination combination =
+                Combination.of(input.toCombinationItems(selected), input.toCartDiscount());
+        CartPrice price = combination.price();
         Integer budget = input.budget();
         return new CombinationPreviewResponse(
                 now,
@@ -43,7 +40,7 @@ public class CombinationPreviewService {
                 budget == null ? null : budget - price.paymentAmount(),
                 input.isCartCouponAvailable(),
                 AppliedCartCouponResponse.from(price.coupon()),
-                selected.stream().map(CombinationItemResponse::from).toList());
+                input.toItemResponses(combination));
     }
 
     // 없는 상품을 빼고 계산하면 틀린 금액을 맞는 것처럼 보여 주게 된다

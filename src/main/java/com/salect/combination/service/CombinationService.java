@@ -8,18 +8,13 @@ import com.salect.combination.domain.CombinationPicker;
 import com.salect.combination.domain.RecommendationStatus;
 import com.salect.combination.domain.RecommendedCombinations;
 import com.salect.combination.dto.AppliedCartCouponResponse;
-import com.salect.combination.dto.CombinationItemResponse;
 import com.salect.combination.dto.CombinationRecommendationsResponse;
 import com.salect.combination.dto.CombinationResponse;
 import com.salect.combination.dto.WishlistAmountResponse;
-import com.salect.wishlist.dto.WishlistItemResponse;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -42,7 +37,7 @@ public class CombinationService {
 
         private final Integer budget;
         private final Instant calculatedAt;
-        private final Map<Long, WishlistItemResponse> itemsById;
+        private final CombinationInput input;
         private final CartDiscount discount;
         private final boolean isCartCouponAvailable;
         private final Combination wishlist;
@@ -50,15 +45,10 @@ public class CombinationService {
         Recommendation(CombinationInput input, Instant calculatedAt) {
             this.budget = input.budget();
             this.calculatedAt = calculatedAt;
-            this.itemsById =
-                    input.items().stream()
-                            .collect(
-                                    Collectors.toMap(
-                                            WishlistItemResponse::id, Function.identity()));
+            this.input = input;
             this.discount = input.toCartDiscount();
             this.isCartCouponAvailable = input.isCartCouponAvailable();
-            this.wishlist =
-                    Combination.of(CombinationInput.toCombinationItems(input.items()), discount);
+            this.wishlist = Combination.of(input.toCombinationItems(input.items()), discount);
         }
 
         CombinationRecommendationsResponse toResponse() {
@@ -123,10 +113,7 @@ public class CombinationService {
                     combination.price().savedAmount(),
                     budget - paymentAmount,
                     AppliedCartCouponResponse.from(combination.price().coupon()),
-                    combination.items().stream()
-                            .map(item -> itemsById.get(item.wishlistItemId()))
-                            .map(CombinationItemResponse::from)
-                            .toList());
+                    input.toItemResponses(combination));
         }
     }
 }

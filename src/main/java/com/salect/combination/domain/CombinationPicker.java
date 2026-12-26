@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BinaryOperator;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 
@@ -16,11 +17,12 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class CombinationPicker {
 
-    /** 실제 할인율이 높은 순, 그다음 싼 순. 둘 다 같으면 원래 순서(최근에 담은 순)를 지킨다. */
+    /** 실제 할인율이 높은 순, 상품별로 많이 아낀 순, 단가가 싼 순. 모두 같으면 원래 순서(최근에 담은 순)를 지킨다. */
     private static final Comparator<CombinationItem> BY_DISCOUNT =
             Comparator.comparingInt(CombinationItem::discountRate)
+                    .thenComparingInt(CombinationItem::savedAmount)
                     .reversed()
-                    .thenComparingInt(CombinationItem::salePrice);
+                    .thenComparingInt(CombinationItem::unitPrice);
 
     /** 많이 아낀 쪽, 결제 금액이 작은 쪽 순으로 크다. */
     private static final Comparator<Combination> BY_PRICE =
@@ -88,7 +90,7 @@ public class CombinationPicker {
                 : MaxCountKnapsack.pick(discount, budget, mustBuys, candidates);
     }
 
-    /** 모든 조합을 볼 수 있는 수로 줄인다. 분류마다 가장 싼 상품을 먼저 남기고, 나머지는 할인율이 높은 순으로 채운다. */
+    /** 모든 조합을 볼 수 있는 수로 줄인다. 분류마다 단가가 가장 싼 상품을 먼저 남기고, 나머지는 할인율이 높은 순으로 채운다. */
     private static List<CombinationItem> narrowForVariety(List<CombinationItem> candidates) {
         if (candidates.size() <= ExhaustiveSearch.MAX_CANDIDATES) {
             return candidates;
@@ -98,7 +100,7 @@ public class CombinationPicker {
             cheapest.merge(
                     candidate.category(),
                     candidate,
-                    (best, other) -> other.salePrice() < best.salePrice() ? other : best);
+                    BinaryOperator.minBy(CombinationItem.CHEAPEST_FIRST));
         }
         return Stream.concat(cheapest.values().stream(), candidates.stream().sorted(BY_DISCOUNT))
                 .distinct()
@@ -112,7 +114,7 @@ public class CombinationPicker {
         int count = mustBuys.size();
         List<CombinationItem> chosen = new ArrayList<>();
         for (CombinationItem candidate : candidates.stream().sorted(BY_DISCOUNT).toList()) {
-            long nextTotal = total + candidate.salePrice();
+            long nextTotal = total + candidate.unitPrice();
             if (nextTotal - discount.discountAmount(nextTotal, count + 1) <= budget) {
                 chosen.add(candidate);
                 total = nextTotal;

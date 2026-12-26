@@ -57,7 +57,7 @@ class CombinationPreviewFlowTest {
     }
 
     @Test
-    @DisplayName("추천 조합의 상품을 그대로 보내면 추천 조합과 금액, 쿠폰, 상품이 모두 같다")
+    @DisplayName("추천 조합의 상품을 그대로 보내면 추천 조합과 금액, 쿠폰, 상품별 예상가가 모두 같고 예상가의 합은 결제 금액이다")
     void preview_recommendedItems_matchesRecommendation() throws Exception {
         addItem(userId, "BAG", 40_000, true);
         addItem(userId, "TOP", 50_000, false);
@@ -65,6 +65,9 @@ class CombinationPreviewFlowTest {
         addItem(userId, "ACCESSORY", 15_000, false);
         addCoupon("small", 3_000, null);
         addCoupon("three-items", 5_000, 3);
+        addOwnedCoupon("생일 할인", 5_001, 90_000);
+        jdbc.update("update users set musinsa_grade = 5 where id = ?", userId);
+        jdbc.update("update wishlist_items set coupon_price = 43210 where category = 'TOP'");
 
         String recommendations =
                 mockMvc.perform(
@@ -77,6 +80,11 @@ class CombinationPreviewFlowTest {
         List<Map<String, Object>> combinations = JsonPath.read(recommendations, "$.combinations");
         assertThat(combinations).hasSize(3);
         assertThat(combinations).anyMatch(combination -> combination.get("cartCoupon") != null);
+        assertThat(combinations)
+                .allSatisfy(
+                        combination ->
+                                assertThat(sumOfExpectedPrices(combination))
+                                        .isEqualTo(combination.get("paymentAmount")));
 
         for (int i = 0; i < combinations.size(); i++) {
             List<Integer> ids =
@@ -122,12 +130,16 @@ class CombinationPreviewFlowTest {
     }
 
     @Test
-    @DisplayName("상품 500개를 모두 보내도 1초 안에 끝난다")
+    @DisplayName("상품 500개를 모두 보내고 보유 쿠폰이 100장이어도 1초 안에 끝난다")
     void preview_fullWishlist_isFast() throws Exception {
         List<Long> ids = new ArrayList<>();
         for (int i = 0; i < 500; i++) {
             ids.add(addItem(userId, "TOP", 100_000_000 - i, false));
         }
+        for (int i = 1; i <= 100; i++) {
+            addOwnedCoupon("쿠폰 " + i, 500 * i, 10_000 * i);
+        }
+        jdbc.update("update users set musinsa_grade = 7 where id = ?", userId);
         // 첫 요청에만 드는 준비 시간은 재지 않는다
         preview(userId, List.of()).andExpect(status().isOk());
 
@@ -144,6 +156,7 @@ class CombinationPreviewFlowTest {
         long first = addItem(userId, "TOP", 10_000, true);
         long second = addItem(userId, "SHOES", 20_000, false);
         addCoupon("small", 3_000, null);
+        addOwnedCoupon("생일 할인", 4_000, 10_000);
         List<String> before = allRows();
 
         preview(userId, List.of(first, second)).andExpect(status().isOk());
@@ -175,6 +188,11 @@ class CombinationPreviewFlowTest {
                         jsonPath(response + ".remainingBudget.type")
                                 .value(containsInAnyOrder("integer", "null")))
                 .andExpect(jsonPath(response + ".cartCoupon.oneOf[1].type").value("null"));
+    }
+
+    private static Object sumOfExpectedPrices(Map<String, Object> combination) {
+        List<Integer> prices = JsonPath.read(combination, "$.items[*].expectedPrice");
+        return prices.stream().mapToInt(Integer::intValue).sum();
     }
 
     private static Map<String, Object> withoutKind(Map<String, Object> combination) {
@@ -259,5 +277,16 @@ class CombinationPreviewFlowTest {
                 code,
                 minCount,
                 discountAmount);
+    }
+
+    private void addOwnedCoupon(String name, int discountAmount, int minAmount) {
+        jdbc.update(
+                "insert into owned_coupons (user_id, name, discount_amount, min_amount,"
+                        + " valid_until, created_at, updated_at)"
+                        + " values (?, ?, ?, ?, current_date + 30, now(), now())",
+                userId,
+                name,
+                discountAmount,
+                minAmount);
     }
 }

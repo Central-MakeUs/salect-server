@@ -42,6 +42,11 @@ public class UserService {
         return orUnauthorized(userRepository.findById(userId)).getBudget();
     }
 
+    /** 정하지 않았으면 null이다. */
+    public Integer getMusinsaGrade(Long userId) {
+        return orUnauthorized(userRepository.findById(userId)).getMusinsaGrade();
+    }
+
     @Transactional
     public UserResponse changeBudget(Long userId, int budget) {
         User user = orUnauthorized(userRepository.findByIdForUpdate(userId));

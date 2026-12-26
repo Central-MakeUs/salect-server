@@ -13,6 +13,7 @@ import com.salect.TestcontainersConfiguration;
 import com.salect.auth.service.AccessTokenIssuer;
 import com.salect.combination.domain.CombinationKind;
 import com.salect.combination.domain.RecommendationStatus;
+import com.salect.global.util.KoreanDate;
 import com.salect.support.Concurrently;
 import java.time.Duration;
 import java.time.Instant;
@@ -111,7 +112,7 @@ class CombinationFlowTest {
     }
 
     @Test
-    @DisplayName("상품 500개와 쿠폰 50장을 동시에 10번 조회해도 모두 200이고, 하나는 3초 안에 끝난다")
+    @DisplayName("상품 500개, 행사 쿠폰 50장, 보유 쿠폰 100장을 동시에 10번 조회해도 모두 200이고, 하나는 1초 안에 끝난다")
     void recommendations_fullWishlist_handlesConcurrentRequests() throws Exception {
         jdbc.update("update users set budget = 100000000 where id = ?", userId);
         for (int i = 0; i < 500; i++) {
@@ -125,15 +126,54 @@ class CombinationFlowTest {
             addCoupon("coupon-" + i, 100_000 * i, i % 25 + 1);
         }
 
-        Instant start = Instant.now();
-        recommend(userId).andExpect(status().isOk());
-        assertThat(Duration.between(start, Instant.now())).isLessThan(Duration.ofSeconds(3));
+        addDistinctOwnedCoupons();
+        jdbc.update("update users set musinsa_grade = 7 where id = ?", userId);
+
+        assertFast();
 
         Callable<Object> request = () -> recommend(userId).andReturn().getResponse().getStatus();
         @SuppressWarnings("unchecked")
         Callable<Object>[] requests =
                 IntStream.range(0, 10).mapToObj(i -> request).toArray(Callable[]::new);
         assertThat(Concurrently.run(requests)).hasSize(10).containsOnly(200);
+    }
+
+    @Test
+    @DisplayName("모든 조합을 보는 상품 20개에 조건이 다른 보유 쿠폰 100장이 있어도 1초 안에 끝난다")
+    void recommendations_exhaustiveSearch_isFast() throws Exception {
+        jdbc.update("update users set musinsa_grade = 7 where id = ?", userId);
+        jdbc.update("update users set budget = 1000000 where id = ?", userId);
+        for (int i = 0; i < 20; i++) {
+            addItem(userId, "TOP", 20_100 + 3_700 * i, false);
+        }
+        for (int i = 1; i <= 10; i++) {
+            addCoupon("coupon-" + i, 600 * i, i);
+        }
+        addDistinctOwnedCoupons();
+
+        assertFast();
+    }
+
+    @Test
+    @DisplayName("만료된 보유 쿠폰과 남의 보유 쿠폰은 쓰지 않고, 만료일 당일의 쿠폰은 쓴다")
+    void recommendations_ownedCoupons_areOwnAndUsable() throws Exception {
+        addItem(userId, "TOP", 50_000, false);
+        addOwnedCoupon(userId, "지난 쿠폰", 9_000, -1);
+        addOwnedCoupon(createUser(100_000), "남의 쿠폰", 8_000, 1);
+
+        recommend(userId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.combinations[0].paymentAmount").value(50_000))
+                .andExpect(jsonPath("$.combinations[0].cartCoupon").isEmpty());
+
+        addOwnedCoupon(userId, "오늘까지 쿠폰", 1_000, 0);
+
+        recommend(userId)
+                .andExpect(jsonPath("$.combinations[0].paymentAmount").value(49_000))
+                .andExpect(jsonPath("$.combinations[0].cartCoupon.source").value("OWNED"))
+                .andExpect(jsonPath("$.combinations[0].cartCoupon.name").value("오늘까지 쿠폰"))
+                .andExpect(jsonPath("$.combinations[0].cartCoupon.collectedAt").isEmpty())
+                .andExpect(jsonPath("$.isCartCouponAvailable").value(false));
     }
 
     @Test
@@ -150,6 +190,17 @@ class CombinationFlowTest {
             docs.andExpect(
                     jsonPath(operation + ".description").value(containsString(value.name())));
         }
+        for (String property : new String[] {"name", "collectedAt"}) {
+            docs.andExpect(
+                    jsonPath(schemas + "AppliedCartCouponResponse.properties." + property + ".type")
+                            .value(containsInAnyOrder("string", "null")));
+        }
+        docs.andExpect(
+                        jsonPath(schemas + "AppliedCartCouponResponse.properties.source.enum")
+                                .value(contains("EVENT", "OWNED")))
+                .andExpect(
+                        jsonPath(schemas + "CombinationItemResponse.properties.expectedPrice")
+                                .exists());
         docs.andExpect(jsonPath(operation + ".parameters").doesNotExist())
                 .andExpect(
                         jsonPath(operation + ".responses['200'].content['application/json']")
@@ -170,6 +221,17 @@ class CombinationFlowTest {
                                                 + "CombinationResponse"
                                                 + ".properties.cartCoupon.oneOf[1].type")
                                 .value("null"));
+    }
+
+    /** 첫 요청에만 드는 준비 시간은 재지 않는다. */
+    private void assertFast() throws Exception {
+        recommend(createUser(1)).andExpect(status().isOk());
+
+        Instant start = Instant.now();
+        recommend(userId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RECOMMENDED"));
+        assertThat(Duration.between(start, Instant.now())).isLessThan(Duration.ofSeconds(1));
     }
 
     private static ResultMatcher ids(int index, long... ids) {
@@ -239,5 +301,26 @@ class CombinationFlowTest {
                 code,
                 minCount,
                 discountAmount);
+    }
+
+    /** 최소 주문 금액이 클수록 많이 깎아, 어느 것도 다른 쿠폰보다 항상 유리하지는 않은 보유 쿠폰 100장. */
+    private void addDistinctOwnedCoupons() {
+        jdbc.update(
+                "insert into owned_coupons (user_id, name, discount_amount, min_amount,"
+                        + " valid_until, created_at, updated_at)"
+                        + " select ?, '쿠폰 ' || i, 500 * i, 10000 * i, current_date + 30, now(), now()"
+                        + " from generate_series(1, 100) i",
+                userId);
+    }
+
+    /** 만료일은 한국 날짜로 오늘에서 daysLeft일 뒤다. */
+    private void addOwnedCoupon(Long ownerId, String name, int discountAmount, int daysLeft) {
+        jdbc.update(
+                "insert into owned_coupons (user_id, name, discount_amount, valid_until,"
+                        + " created_at, updated_at) values (?, ?, ?, ?, now(), now())",
+                ownerId,
+                name,
+                discountAmount,
+                KoreanDate.of(Instant.now()).plusDays(daysLeft));
     }
 }
