@@ -15,7 +15,11 @@ public record AppliedCartCouponResponse(
         @Schema(description = "이 시각까지 쓸 수 있다.") Instant validUntil,
         @Schema(description = "쿠폰 정보를 마지막으로 확인한 시각.") Instant collectedAt) {
 
+    /** 쿠폰을 쓰지 않아 coupon이 null이면 null을 준다. */
     public static AppliedCartCouponResponse from(CartCouponOffer coupon) {
+        if (coupon == null) {
+            return null;
+        }
         return new AppliedCartCouponResponse(
                 coupon.minAmount(),
                 coupon.minCount(),
