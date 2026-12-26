@@ -1,6 +1,5 @@
 package com.salect.combination.domain;
 
-import java.util.Comparator;
 import java.util.List;
 import java.util.stream.IntStream;
 
@@ -21,6 +20,7 @@ final class ExhaustiveSearch {
     private final List<CombinationItem> candidates;
 
     private final int[] prices;
+    private final int[] itemSaved;
     private final int[] categoryBits;
 
     /** i번째부터 끝까지의 후보에 있는 분류. */
@@ -39,11 +39,9 @@ final class ExhaustiveSearch {
         }
         this.best = new BestCart(discount, budget);
         this.isByCategory = isByCategory;
-        this.candidates =
-                candidates.stream()
-                        .sorted(Comparator.comparingInt(CombinationItem::salePrice))
-                        .toList();
-        this.prices = this.candidates.stream().mapToInt(CombinationItem::salePrice).toArray();
+        this.candidates = candidates.stream().sorted(CombinationItem.CHEAPEST_FIRST).toList();
+        this.prices = this.candidates.stream().mapToInt(CombinationItem::unitPrice).toArray();
+        this.itemSaved = this.candidates.stream().mapToInt(CombinationItem::savedAmount).toArray();
         this.categoryBits =
                 this.candidates.stream().mapToInt(ExhaustiveSearch::categoryBit).toArray();
         this.remainingCategoryBits = new int[prices.length + 1];
@@ -58,7 +56,13 @@ final class ExhaustiveSearch {
                 mustBuys.stream()
                         .mapToInt(ExhaustiveSearch::categoryBit)
                         .reduce(0, (left, right) -> left | right);
-        visit(0, 0, mustBuyTotal, mustBuys.size(), mustBuyCategoryBits);
+        visit(
+                0,
+                0,
+                mustBuyTotal,
+                Combination.savedAmountOf(mustBuys),
+                mustBuys.size(),
+                mustBuyCategoryBits);
     }
 
     /** 고정 상품과 함께 담을 후보를 고른다. 예산에 드는 조합이 없거나 고정 상품만 담는 것이 가장 좋으면 비어 있다. */
@@ -79,8 +83,8 @@ final class ExhaustiveSearch {
         return new ExhaustiveSearch(discount, budget, mustBuys, candidates, true).chosen();
     }
 
-    private void visit(int from, int chosen, long total, int count, int categories) {
-        if (best.offer(score(count, categories), total, count)) {
+    private void visit(int from, int chosen, long total, long saved, int count, int categories) {
+        if (best.offer(score(count, categories), total, saved, count)) {
             bestChosen = chosen;
         }
         for (int i = from; i < prices.length; i++) {
@@ -89,7 +93,13 @@ final class ExhaustiveSearch {
             if (nextTotal > maxTotal || !best.canBeat(maxScore)) {
                 return;
             }
-            visit(i + 1, chosen | 1 << i, nextTotal, count + 1, categories | categoryBits[i]);
+            visit(
+                    i + 1,
+                    chosen | 1 << i,
+                    nextTotal,
+                    saved + itemSaved[i],
+                    count + 1,
+                    categories | categoryBits[i]);
         }
     }
 

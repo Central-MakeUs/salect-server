@@ -12,12 +12,22 @@ final class Coupons {
 
     static CartCouponOffer amountCoupon(Integer minAmount, Integer minCount, int discountAmount) {
         return new CartCouponOffer(
-                minAmount, minCount, discountAmount, null, null, VALID_UNTIL, COLLECTED_AT);
+                CouponSource.EVENT,
+                null,
+                minAmount,
+                minCount,
+                discountAmount,
+                null,
+                null,
+                VALID_UNTIL,
+                COLLECTED_AT);
     }
 
     static CartCouponOffer rateCoupon(
             Integer minAmount, Integer minCount, int discountRate, Integer maxDiscountAmount) {
         return new CartCouponOffer(
+                CouponSource.EVENT,
+                null,
                 minAmount,
                 minCount,
                 null,

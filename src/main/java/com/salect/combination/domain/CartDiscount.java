@@ -2,16 +2,21 @@ package com.salect.combination.domain;
 
 import java.util.List;
 
-/** 장바구니에 가장 유리한 쿠폰 한 장을 골라 예상 결제 금액을 계산한다. 할인액이 같으면 목록에서 앞에 있는 쿠폰을 쓴다. */
+/** 주문 전체에 가장 유리한 쿠폰 한 장을 골라 예상 결제 금액을 계산한다. 합계는 단가의 합이고, 할인액이 같으면 목록에서 앞에 있는 쿠폰을 쓴다. */
 public class CartDiscount {
 
     private final List<CartCouponOffer> coupons;
 
+    /** 할인액만 비교할 때 보는 쿠폰이고 최대 할인이 큰 순서다. 어떤 쿠폰인지까지 정할 때는 순서를 지키려고 전체를 본다. */
+    private final List<CartCouponOffer> usefulCoupons;
+
     public CartDiscount(List<CartCouponOffer> coupons) {
         this.coupons = List.copyOf(coupons);
+        this.usefulCoupons = UsefulCoupons.of(coupons);
     }
 
-    public CartPrice price(long totalAmount, int itemCount) {
+    /** savedAmount는 쿠폰 할인액만이다. */
+    CartPrice price(long totalAmount, int itemCount) {
         long best = 0;
         CartCouponOffer bestCoupon = null;
         for (CartCouponOffer coupon : coupons) {
@@ -29,7 +34,11 @@ public class CartDiscount {
     /** {@link #price}의 할인액만 구한다. 조합을 수없이 비교할 때 객체를 만들지 않으려고 쓴다. */
     long discountAmount(long totalAmount, int itemCount) {
         long best = 0;
-        for (CartCouponOffer coupon : coupons) {
+        for (CartCouponOffer coupon : usefulCoupons) {
+            // 뒤의 쿠폰은 최대 할인이 더 작거나 같아 볼 필요가 없다
+            if (coupon.maxDiscount() <= best) {
+                break;
+            }
             if (coupon.isUsable(totalAmount, itemCount)) {
                 best = Math.max(best, coupon.discountOf(totalAmount));
             }
@@ -58,7 +67,7 @@ public class CartDiscount {
 
     private long maxDiscount(long totalAmount) {
         long max = 0;
-        for (CartCouponOffer coupon : coupons) {
+        for (CartCouponOffer coupon : usefulCoupons) {
             max = Math.max(max, coupon.discountOf(totalAmount));
         }
         return max;

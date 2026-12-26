@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.salect.auth.service.SocialAccountService;
+import com.salect.combination.domain.UnitPricing;
+import com.salect.coupon.domain.OwnedCoupon;
+import com.salect.coupon.service.OwnedCouponService;
 import com.salect.event.domain.CartCoupon;
 import com.salect.event.service.CartCouponService;
 import com.salect.global.error.BusinessException;
@@ -29,6 +32,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @Import({
     CombinationInputReader.class,
     CartCouponService.class,
+    OwnedCouponService.class,
     UserService.class,
     CombinationInputReaderTest.Services.class
 })
@@ -80,9 +84,39 @@ class CombinationInputReaderTest {
         addCoupon("ends-now", "2026-12-24T00:00:00Z", "2026-12-25T13:00:00Z");
         addCoupon("ended", "2026-12-24T00:00:00Z", "2026-12-25T12:59:59Z");
 
-        assertThat(inputReader.read(userId, NOW).coupons())
+        assertThat(inputReader.read(userId, NOW).cartCoupons())
                 .extracting(CartCoupon::getCode)
                 .containsExactly("starts-now", "ends-now");
+    }
+
+    @Test
+    @DisplayName("등급에 맞는 할인율을 읽고, 등급이 없으면 할인하지 않는다")
+    void read_unitPricing_followsGrade() {
+        assertThat(inputReader.read(userId, NOW).unitPricing()).isEqualTo(new UnitPricing(0));
+
+        jdbc.update("update users set musinsa_grade = 3 where id = ?", userId);
+
+        assertThat(inputReader.read(userId, NOW).unitPricing()).isEqualTo(new UnitPricing(50));
+    }
+
+    @Test
+    @DisplayName("본인의 보유 쿠폰 중 계산 시각의 한국 날짜에 쓸 수 있는 것만 만료일이 가까운 순, 추가한 순으로 읽는다")
+    void read_ownedCoupons_areUsableAtGivenTime() {
+        addOwnedCoupon(userId, "late", "2026-12-31");
+        addOwnedCoupon(userId, "today", "2026-12-25");
+        addOwnedCoupon(userId, "today-second", "2026-12-25");
+        addOwnedCoupon(userId, "expired", "2026-12-24");
+        addOwnedCoupon(createUser(null), "others", "2026-12-31");
+
+        assertThat(inputReader.read(userId, NOW).ownedCoupons())
+                .extracting(OwnedCoupon::getName)
+                .containsExactly("today", "today-second", "late");
+        // 한국 시각으로 26일 0시부터는 25일까지인 쿠폰을 쓸 수 없다
+        assertThat(inputReader.read(userId, Instant.parse("2026-12-25T14:59:59Z")).ownedCoupons())
+                .hasSize(3);
+        assertThat(inputReader.read(userId, Instant.parse("2026-12-25T15:00:00Z")).ownedCoupons())
+                .extracting(OwnedCoupon::getName)
+                .containsExactly("late");
     }
 
     @Test
@@ -117,6 +151,16 @@ class CombinationInputReaderTest {
                 ownerId,
                 productId,
                 isMustBuy);
+    }
+
+    private void addOwnedCoupon(Long ownerId, String name, String validUntil) {
+        jdbc.update(
+                "insert into owned_coupons (user_id, name, discount_amount, valid_until,"
+                        + " created_at, updated_at)"
+                        + " values (?, ?, 1000, ?::date, now(), now())",
+                ownerId,
+                name,
+                validUntil);
     }
 
     private void addCoupon(String code, String validFrom, String validUntil) {

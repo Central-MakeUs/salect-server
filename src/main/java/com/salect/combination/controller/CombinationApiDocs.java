@@ -17,8 +17,17 @@ public interface CombinationApiDocs {
             description =
                     """
                     저장된 예산과 위시리스트로 추천 조합을 계산한다. 부를 때마다 새로 계산하고 저장하지 않는다.
-                    금액은 판매가(salePrice)의 합계에 장바구니 쿠폰만 적용한 예상 금액이라 실제 결제 금액과 다를 수 있다.
-                    위시리스트의 couponPrice와 회원 등급, 회원이 가진 쿠폰은 반영하지 않는다.
+
+                    금액은 다음 순서로 계산한 예상 금액이라 실제 결제 금액과 다를 수 있다.
+                    1. 상품마다 위시리스트의 couponPrice에서 시작한다. couponPrice가 null이면 salePrice다.
+                    2. 상품마다 무신사 등급 할인을 뺀다. 등급을 선택하지 않았으면 빼지 않는다.
+                    3. 2의 합계와 상품 수가 조건을 채우는 행사 쿠폰과 보유 쿠폰 중 가장 많이 깎아 주는 한 장을 뺀다.
+                    할인액은 단계마다 1원 미만을 버린다.
+                    - paymentAmount: 3까지 뺀 예상 결제 금액이다.
+                    - savedAmount: salePrice의 합계에서 paymentAmount를 뺀 값이다.
+                    - items의 expectedPrice: 3의 쿠폰 할인을 상품에 나눠 뺀 추가 할인 예상가다.
+                      모두 더하면 항상 paymentAmount와 같다.
+                    - cheapestSalePrice: 할인을 빼지 않은 salePrice 중 가장 싼 값이다.
 
                     status는 위에서부터 먼저 맞는 값이다.
                     - BUDGET_REQUIRED: 예산을 정하지 않았다. budget과 wishlist.remainingBudget은 null이고
@@ -32,7 +41,7 @@ public interface CombinationApiDocs {
 
                     kind
                     - MAX_DISCOUNT(최대 할인): 위시리스트의 priceComparison.discountRate가 높은 상품부터 예산이 찰 때까지
-                      담는다. discountRate가 null이면 0으로 본다.
+                      담는다. discountRate가 null이면 0으로 본다. 같으면 상품 쿠폰과 등급 할인으로 많이 아낀 상품부터다.
                       고정 상품이 없고 하나도 담지 못하면 MAX_COUNT와 같은 조합이다.
                     - MAX_COUNT(최다 구매): 상품 수가 가장 많다.
                     - VARIETY(종류 고르게): 서로 다른 category가 가장 많다. ETC도 하나로 센다.
@@ -43,8 +52,10 @@ public interface CombinationApiDocs {
                     그래도 MAX_COUNT의 상품 수와 VARIETY의 분류 수는 함께 준 다른 조합보다 적지 않다.
                     같은 조합이어도 3개를 모두 주고, 셋의 상품이 모두 같으면 isSameForAllKinds가 true다.
 
-                    - cartCoupon: 조건을 채운 쿠폰 중 가장 많이 깎아 주는 하나다. 쓰지 않았으면 null이다.
-                    - isCartCouponAvailable: 지금 유효한 장바구니 쿠폰이 하나라도 있으면 true다.
+                    - cartCoupon: 3에서 쓴 쿠폰이다. 쓰지 않았으면 null이다. 할인액이 같으면 행사 쿠폰,
+                      그다음 만료일이 가까운 보유 쿠폰을 쓴다.
+                      source가 EVENT(행사 쿠폰)면 name이 null이고, OWNED(보유 쿠폰)면 collectedAt이 null이다.
+                    - isCartCouponAvailable: 지금 유효한 행사 쿠폰이 하나라도 있으면 true다. 보유 쿠폰은 세지 않는다.
                       false면 행사 할인이 반영되지 않은 금액이다.
                     - items: 위시리스트 조회와 같은 순서다.""")
     CombinationRecommendationsResponse getCombinationRecommendations(Long userId);
@@ -55,15 +66,18 @@ public interface CombinationApiDocs {
                     """
                     위시리스트에서 고른 상품들의 예상 결제 금액, 적용한 쿠폰, 남는 예산을 준다. 데이터를 바꾸거나 저장하지 않는다.
                     금액 계산 방법은 추천 조합 조회와 같다. 추천 조합의 items에 있는 wishlistItemId를 그대로 보내면,
-                    그 사이 상품과 쿠폰이 바뀌지 않았을 때 금액과 쿠폰이 추천 조합과 같다.
+                    그 사이 상품, 쿠폰, 등급이 바뀌지 않았을 때 금액, 쿠폰, expectedPrice가 추천 조합과 같다.
 
                     - wishlistItemIds: 필수이고 500개까지 보낸다. 빈 목록이면 0원이다.
                       같은 번호가 여러 번 있으면 한 번으로 계산하지만, 500개 제한은 보낸 개수로 센다.
                     - 고정 상품도 보내지 않으면 넣지 않는다.
                     - 예산을 넘어도 200이고 remainingBudget이 음수다. 예산을 정하지 않았으면 budget과
                       remainingBudget은 null이다.
-                    - cartCoupon: 조건을 채운 쿠폰 중 가장 많이 깎아 주는 하나다. 쓰지 않았으면 null이다.
-                    - isCartCouponAvailable: 지금 유효한 장바구니 쿠폰이 하나라도 있으면 true다.
+                    - cartCoupon: 조건을 채운 행사 쿠폰과 보유 쿠폰 중 가장 많이 깎아 주는 한 장이다.
+                      쓰지 않았으면 null이다. 할인액이 같으면 행사 쿠폰,
+                      그다음 만료일이 가까운 보유 쿠폰을 쓴다.
+                      source가 EVENT(행사 쿠폰)면 name이 null이고, OWNED(보유 쿠폰)면 collectedAt이 null이다.
+                    - isCartCouponAvailable: 지금 유효한 행사 쿠폰이 하나라도 있으면 true다. 보유 쿠폰은 세지 않는다.
                       false면 행사 할인이 반영되지 않은 금액이다.
                     - items: 보낸 순서가 아니라 위시리스트 조회와 같은 순서다.
 

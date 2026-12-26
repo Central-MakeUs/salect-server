@@ -14,4 +14,9 @@ public final class KoreanDate {
     public static LocalDate of(Instant instant) {
         return LocalDate.ofInstant(instant, KOREA);
     }
+
+    /** 그날의 마지막 초(한국 시각 23:59:59). */
+    public static Instant endOf(LocalDate date) {
+        return date.atTime(23, 59, 59).atZone(KOREA).toInstant();
+    }
 }

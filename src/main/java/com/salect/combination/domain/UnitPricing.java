@@ -1,0 +1,13 @@
+package com.salect.combination.domain;
+
+/** 상품 쿠폰과 등급 할인을 뺀 상품 하나의 단가를 계산한다. 등급 할인율은 0.01% 단위의 정수다(0.5%면 50). */
+public record UnitPricing(int gradeDiscountBasisPoints) {
+
+    private static final int BASIS_POINTS = 10_000;
+
+    /** 쿠폰 적용가가 없으면 couponPrice는 null이다. 등급 할인액의 1원 미만은 버린다. */
+    public int unitPrice(int salePrice, Integer couponPrice) {
+        int price = couponPrice == null ? salePrice : Math.min(couponPrice, salePrice);
+        return price - (int) ((long) price * gradeDiscountBasisPoints / BASIS_POINTS);
+    }
+}

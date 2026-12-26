@@ -4,9 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 
+import com.salect.combination.domain.CouponSource;
+import com.salect.combination.domain.UnitPricing;
 import com.salect.combination.dto.AppliedCartCouponResponse;
 import com.salect.combination.dto.CombinationItemResponse;
 import com.salect.combination.dto.CombinationPreviewResponse;
+import com.salect.coupon.domain.OwnedCoupon;
 import com.salect.event.domain.CartCoupon;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
@@ -16,6 +19,7 @@ import com.salect.wishlist.domain.ProductCategory;
 import com.salect.wishlist.dto.PriceComparisonResponse;
 import com.salect.wishlist.dto.WishlistItemResponse;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.LongStream;
@@ -31,12 +35,16 @@ class CombinationPreviewServiceTest {
     private static final Instant VALID_UNTIL = Instant.parse("2026-12-31T14:59:59Z");
     private static final Instant COLLECTED_AT = Instant.parse("2026-12-25T03:00:00Z");
 
+    private static final LocalDate LAST_DAY = LocalDate.of(2027, 1, 15);
+
     private final CombinationInputReader inputReader = Mockito.mock(CombinationInputReader.class);
     private final MutableClock clock = new MutableClock();
     private final CombinationPreviewService service =
             new CombinationPreviewService(inputReader, clock);
     private final List<WishlistItemResponse> items = new ArrayList<>();
     private final List<CartCoupon> coupons = new ArrayList<>();
+    private final List<OwnedCoupon> ownedCoupons = new ArrayList<>();
+    private UnitPricing unitPricing = new UnitPricing(0);
 
     @Test
     @DisplayName("고른 상품만으로 쿠폰을 적용한 금액과 남는 예산을 계산한다")
@@ -57,10 +65,97 @@ class CombinationPreviewServiceTest {
                                 49_000L,
                                 true,
                                 new AppliedCartCouponResponse(
-                                        50_000, 2, 4_000, null, null, VALID_UNTIL, COLLECTED_AT),
+                                        CouponSource.EVENT,
+                                        null,
+                                        50_000,
+                                        2,
+                                        4_000,
+                                        null,
+                                        null,
+                                        VALID_UNTIL,
+                                        COLLECTED_AT),
                                 List.of(
-                                        CombinationItemResponse.from(first),
-                                        CombinationItemResponse.from(third))));
+                                        CombinationItemResponse.from(first, 27_818),
+                                        CombinationItemResponse.from(third, 23_182))));
+    }
+
+    @Test
+    @DisplayName("쿠폰 적용가, 등급 할인, 주문 쿠폰을 차례로 빼고, 아낀 금액은 판매가에서 뺀 전체 금액이다")
+    void preview_allDiscounts_areAppliedInOrder() {
+        WishlistItemResponse item = addItem(100_000, 90_000, false);
+        unitPricing = new UnitPricing(200);
+        addCoupon(50_000, null, 5_000);
+
+        CombinationPreviewResponse response = preview(100_000, 1);
+
+        assertThat(response.paymentAmount()).isEqualTo(83_200);
+        assertThat(response.savedAmount()).isEqualTo(16_800);
+        assertThat(response.remainingBudget()).isEqualTo(16_800);
+        assertThat(response.items()).containsExactly(CombinationItemResponse.from(item, 83_200));
+    }
+
+    @Test
+    @DisplayName("쿠폰의 최소 금액은 등급 할인을 뺀 합계로 본다")
+    void preview_couponMinimum_usesDiscountedTotal() {
+        addItem(100_000, 90_000, false);
+        unitPricing = new UnitPricing(200);
+        addOwnedCoupon("생일 할인", 88_201, 5_000, LAST_DAY);
+
+        assertThat(preview(null, 1).cartCoupon()).isNull();
+
+        addOwnedCoupon("첫 구매 할인", 88_200, 4_000, LAST_DAY);
+
+        assertThat(preview(null, 1).paymentAmount()).isEqualTo(84_200);
+    }
+
+    @Test
+    @DisplayName("보유 쿠폰이 더 많이 깎으면 보유 쿠폰만 쓰고 이름과 만료일의 마지막 시각을 준다")
+    void preview_ownedCouponIsBetter_usesIt() {
+        addItem(30_000, false);
+        addCoupon(null, null, 3_000);
+        addOwnedCoupon("생일 할인", 10_000, 3_001, LAST_DAY);
+
+        CombinationPreviewResponse response = preview(null, 1);
+
+        assertThat(response.paymentAmount()).isEqualTo(26_999);
+        assertThat(response.cartCoupon())
+                .isEqualTo(
+                        new AppliedCartCouponResponse(
+                                CouponSource.OWNED,
+                                "생일 할인",
+                                10_000,
+                                null,
+                                3_001,
+                                null,
+                                null,
+                                Instant.parse("2027-01-15T14:59:59Z"),
+                                null));
+    }
+
+    @Test
+    @DisplayName("할인액이 같으면 행사 쿠폰을 먼저 쓰고, 보유 쿠폰끼리는 읽은 순서를 지킨다")
+    void preview_sameDiscount_prefersEventThenOrder() {
+        addItem(30_000, false);
+        addOwnedCoupon("생일 할인", null, 3_000, LAST_DAY);
+        addOwnedCoupon("첫 구매 할인", null, 3_000, LAST_DAY);
+
+        assertThat(preview(null, 1).cartCoupon().name()).isEqualTo("생일 할인");
+
+        addCoupon(null, null, 3_000);
+
+        assertThat(preview(null, 1).cartCoupon().source()).isEqualTo(CouponSource.EVENT);
+    }
+
+    @Test
+    @DisplayName("보유 쿠폰만 있으면 적용은 하지만 isCartCouponAvailable은 false다")
+    void preview_ownedCouponOnly_isNotEventCoupon() {
+        addItem(30_000, false);
+        addOwnedCoupon("생일 할인", null, 3_000, LAST_DAY);
+
+        CombinationPreviewResponse response = preview(null, 1);
+
+        assertThat(response.isCartCouponAvailable()).isFalse();
+        assertThat(response.cartCoupon().source()).isEqualTo(CouponSource.OWNED);
     }
 
     @Test
@@ -159,7 +254,8 @@ class CombinationPreviewServiceTest {
     private CombinationPreviewResponse preview(Integer budget, long... itemIds) {
         clock.set(NOW);
         given(inputReader.read(USER_ID, NOW))
-                .willReturn(new CombinationInput(budget, items, coupons));
+                .willReturn(
+                        new CombinationInput(budget, unitPricing, items, coupons, ownedCoupons));
         return service.preview(USER_ID, LongStream.of(itemIds).boxed().toList());
     }
 
@@ -168,6 +264,10 @@ class CombinationPreviewServiceTest {
     }
 
     private WishlistItemResponse addItem(int salePrice, boolean isMustBuy) {
+        return addItem(salePrice, null, isMustBuy);
+    }
+
+    private WishlistItemResponse addItem(int salePrice, Integer couponPrice, boolean isMustBuy) {
         long id = items.size() + 1L;
         WishlistItemResponse item =
                 new WishlistItemResponse(
@@ -177,7 +277,7 @@ class CombinationPreviewServiceTest {
                         ProductCategory.TOP,
                         null,
                         salePrice,
-                        1,
+                        couponPrice,
                         null,
                         isMustBuy,
                         NOW,
@@ -200,5 +300,12 @@ class CombinationPreviewServiceTest {
                 VALID_UNTIL,
                 COLLECTED_AT);
         coupons.add(coupon);
+    }
+
+    private void addOwnedCoupon(
+            String name, Integer minAmount, int discountAmount, LocalDate validUntil) {
+        ownedCoupons.add(
+                new OwnedCoupon(
+                        USER_ID, name, discountAmount, null, minAmount, null, null, validUntil));
     }
 }

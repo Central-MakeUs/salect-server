@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 
 import com.salect.combination.domain.CombinationKind;
+import com.salect.combination.domain.CouponSource;
 import com.salect.combination.domain.RecommendationStatus;
+import com.salect.combination.domain.UnitPricing;
 import com.salect.combination.dto.AppliedCartCouponResponse;
 import com.salect.combination.dto.CombinationItemResponse;
 import com.salect.combination.dto.CombinationRecommendationsResponse;
 import com.salect.combination.dto.CombinationResponse;
 import com.salect.combination.dto.WishlistAmountResponse;
+import com.salect.coupon.domain.OwnedCoupon;
 import com.salect.event.domain.CartCoupon;
 import com.salect.product.domain.PriceReliability;
 import com.salect.support.MutableClock;
@@ -17,6 +20,7 @@ import com.salect.wishlist.domain.ProductCategory;
 import com.salect.wishlist.dto.PriceComparisonResponse;
 import com.salect.wishlist.dto.WishlistItemResponse;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -36,6 +40,8 @@ class CombinationServiceTest {
     private final CombinationService service = new CombinationService(inputReader, clock);
     private final List<WishlistItemResponse> items = new ArrayList<>();
     private final List<CartCoupon> coupons = new ArrayList<>();
+    private final List<OwnedCoupon> ownedCoupons = new ArrayList<>();
+    private UnitPricing unitPricing = new UnitPricing(0);
 
     @Test
     @DisplayName("예산이 없으면 상품이 있어도 BUDGET_REQUIRED이고, 담은 전체 금액은 준다")
@@ -99,10 +105,18 @@ class CombinationServiceTest {
                                 4_000,
                                 -1_000,
                                 new AppliedCartCouponResponse(
-                                        50_000, 2, 4_000, null, null, VALID_UNTIL, COLLECTED_AT),
+                                        CouponSource.EVENT,
+                                        null,
+                                        50_000,
+                                        2,
+                                        4_000,
+                                        null,
+                                        null,
+                                        VALID_UNTIL,
+                                        COLLECTED_AT),
                                 List.of(
-                                        CombinationItemResponse.from(first),
-                                        CombinationItemResponse.from(second))));
+                                        CombinationItemResponse.from(first, 27_818),
+                                        CombinationItemResponse.from(second, 23_182))));
     }
 
     @Test
@@ -183,6 +197,44 @@ class CombinationServiceTest {
     }
 
     @Test
+    @DisplayName("쿠폰 적용가, 등급 할인, 보유 쿠폰을 모두 뺀 금액으로 추천하고 전체 금액을 계산한다")
+    void recommend_allDiscounts_areApplied() {
+        WishlistItemResponse first = addItem(ProductCategory.TOP, 100_000, 90_000, null, true);
+        addItem(ProductCategory.SHOES, 60_000, null, null, false);
+        unitPricing = new UnitPricing(200);
+        ownedCoupons.add(
+                new OwnedCoupon(
+                        USER_ID,
+                        "생일 할인",
+                        5_000,
+                        null,
+                        50_000,
+                        null,
+                        null,
+                        LocalDate.of(2027, 1, 15)));
+
+        // 단가는 88,200원과 58,800원이다
+        CombinationRecommendationsResponse response = recommend(83_200);
+
+        assertThat(response.status()).isEqualTo(RecommendationStatus.RECOMMENDED);
+        assertThat(response.wishlist()).isEqualTo(new WishlistAmountResponse(2, 142_000, -58_800L));
+        assertThat(response.cheapestSalePrice()).isEqualTo(60_000);
+        assertThat(response.isCartCouponAvailable()).isFalse();
+        assertThat(response.combinations())
+                .hasSize(3)
+                .allSatisfy(
+                        combination -> {
+                            assertThat(combination.paymentAmount()).isEqualTo(83_200);
+                            assertThat(combination.savedAmount()).isEqualTo(16_800);
+                            assertThat(combination.remainingBudget()).isZero();
+                            assertThat(combination.cartCoupon().name()).isEqualTo("생일 할인");
+                            assertThat(combination.items())
+                                    .containsExactly(CombinationItemResponse.from(first, 83_200));
+                        });
+        assertThat(recommend(83_199).status()).isEqualTo(RecommendationStatus.MUST_BUY_OVER_BUDGET);
+    }
+
+    @Test
     @DisplayName("500개가 모두 1억 원이어도 전체 금액이 넘치지 않는다")
     void recommend_hugeWishlist_doesNotOverflow() {
         for (int i = 0; i < 500; i++) {
@@ -196,7 +248,8 @@ class CombinationServiceTest {
     private CombinationRecommendationsResponse recommend(Integer budget) {
         clock.set(NOW);
         given(inputReader.read(USER_ID, NOW))
-                .willReturn(new CombinationInput(budget, items, coupons));
+                .willReturn(
+                        new CombinationInput(budget, unitPricing, items, coupons, ownedCoupons));
         return service.recommend(USER_ID);
     }
 
@@ -211,11 +264,22 @@ class CombinationServiceTest {
                 0,
                 remainingBudget,
                 null,
-                List.of(items).stream().map(CombinationItemResponse::from).toList());
+                List.of(items).stream()
+                        .map(item -> CombinationItemResponse.from(item, item.salePrice()))
+                        .toList());
     }
 
     private WishlistItemResponse addItem(
             ProductCategory category, int salePrice, Integer discountRate, boolean isMustBuy) {
+        return addItem(category, salePrice, null, discountRate, isMustBuy);
+    }
+
+    private WishlistItemResponse addItem(
+            ProductCategory category,
+            int salePrice,
+            Integer couponPrice,
+            Integer discountRate,
+            boolean isMustBuy) {
         long id = items.size() + 1L;
         PriceComparisonResponse comparison =
                 discountRate == null
@@ -231,7 +295,7 @@ class CombinationServiceTest {
                         category,
                         null,
                         salePrice,
-                        1,
+                        couponPrice,
                         null,
                         isMustBuy,
                         NOW,

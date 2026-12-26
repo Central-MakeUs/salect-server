@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.salect.auth.service.AccessTokenIssuer;
+import com.salect.combination.domain.CouponSource;
 import com.salect.combination.dto.AppliedCartCouponResponse;
 import com.salect.combination.dto.CombinationItemResponse;
 import com.salect.combination.dto.CombinationPreviewResponse;
@@ -65,13 +66,15 @@ class CombinationPreviewControllerTest {
                                 -49_999_700_000L,
                                 true,
                                 new AppliedCartCouponResponse(
+                                        CouponSource.OWNED,
+                                        "생일 할인",
                                         50_000,
                                         null,
                                         null,
                                         10,
                                         10_000,
                                         Instant.parse("2026-12-31T14:59:59Z"),
-                                        Instant.parse("2026-12-25T03:00:00Z")),
+                                        null),
                                 List.of(
                                         new CombinationItemResponse(
                                                 1L,
@@ -79,6 +82,7 @@ class CombinationPreviewControllerTest {
                                                 "상품",
                                                 ProductCategory.OUTER,
                                                 159_000,
+                                                149_000,
                                                 true))));
 
         preview("{\"wishlistItemIds\": [1, 5]}")
@@ -93,14 +97,15 @@ class CombinationPreviewControllerTest {
                                          "savedAmount": 10000,
                                          "remainingBudget": -49999700000,
                                          "isCartCouponAvailable": true,
-                                         "cartCoupon": {"minAmount": 50000, "minCount": null,
+                                         "cartCoupon": {"source": "OWNED", "name": "생일 할인",
+   "minAmount": 50000, "minCount": null,
                                            "discountAmount": null, "discountRate": 10,
                                            "maxDiscountAmount": 10000,
                                            "validUntil": "2026-12-31T14:59:59Z",
-                                           "collectedAt": "2026-12-25T03:00:00Z"},
+                                           "collectedAt": null},
                                          "items": [{"wishlistItemId": 1, "brand": null,
                                            "name": "상품", "category": "OUTER",
-                                           "salePrice": 159000, "isMustBuy": true}]}
+                                           "salePrice": 159000, "expectedPrice": 149000, "isMustBuy": true}]}
                                         """,
                                         JsonCompareMode.STRICT));
     }
