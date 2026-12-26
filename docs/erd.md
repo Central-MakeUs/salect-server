@@ -1,6 +1,6 @@
 # ERD
 
-`src/main/resources/db/migration`의 V1~V13을 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
+`src/main/resources/db/migration`의 V1~V14를 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
 
 - 시각은 모두 `timestamptz`(UTC)다.
 - 정확한 제약과 인덱스는 마이그레이션 파일이 기준이다.
@@ -108,6 +108,30 @@ erDiagram
 - `products`는 모든 회원이 함께 쓴다. 회원이 고친 이름과 가격, 메모는 `wishlist_items`에만 남는다.
 - `wishlist_items`는 (`user_id`, `product_id`), `products`는 (`name`, `brand`)가 유일하다.
 - `price_records`에는 누가 기록했는지 알 수 있는 값을 넣지 않는다.
+
+## 보유 쿠폰
+
+```mermaid
+erDiagram
+    users ||--o{ owned_coupons : ""
+    owned_coupons {
+        bigint id PK
+        bigint user_id FK
+        varchar(50) name
+        integer discount_amount "할인액. 할인율과 둘 중 하나. null 가능"
+        integer discount_rate "할인율(%). null 가능"
+        integer min_amount "최소 주문 금액. null 가능"
+        integer min_count "최소 상품 수. null 가능"
+        integer max_discount_amount "null 가능"
+        date valid_until "이날(한국 날짜)까지 쓸 수 있음"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+```
+
+- 회원이 따로 가진 쿠폰이다. 운영진이 등록하는 `cart_coupons`와 이어지지 않는다.
+- 할인액과 할인율 중 하나만 있고, 최대 할인액은 할인율 쿠폰에만 있다.
+- 회원을 지우면 함께 지워진다(`on delete cascade`).
 
 ## 행사 · 장바구니 쿠폰
 

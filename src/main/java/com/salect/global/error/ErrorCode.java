@@ -36,6 +36,10 @@ public enum ErrorCode {
     // ===== 위시리스트 (W) =====
     WISHLIST_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "W001", "위시리스트 상품을 찾을 수 없습니다."),
     WISHLIST_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "W002", "위시리스트에는 500개까지 담을 수 있습니다."),
+
+    // ===== 보유 쿠폰 (P) =====
+    OWNED_COUPON_NOT_FOUND(HttpStatus.NOT_FOUND, "P001", "쿠폰을 찾을 수 없습니다."),
+    OWNED_COUPON_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "P002", "쿠폰은 100개까지 추가할 수 있습니다."),
     ;
 
     private final HttpStatus status;

@@ -17,6 +17,8 @@ import com.salect.auth.dto.TokenResponse;
 import com.salect.auth.service.SignupService;
 import com.salect.auth.service.SocialLoginService;
 import com.salect.auth.service.TokenService;
+import com.salect.coupon.dto.OwnedCouponRequest;
+import com.salect.coupon.service.OwnedCouponService;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
 import com.salect.global.security.JwtConfig;
@@ -34,6 +36,7 @@ import com.salect.wishlist.dto.WishlistAddItemRequest;
 import com.salect.wishlist.dto.WishlistAddRequest;
 import com.salect.wishlist.service.WishlistService;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -69,6 +72,7 @@ class WithdrawalServiceTest {
     @Autowired private SignupService signupService;
     @Autowired private TokenService tokenService;
     @Autowired private WishlistService wishlistService;
+    @Autowired private OwnedCouponService ownedCouponService;
     @Autowired private UserDeviceService userDeviceService;
     @Autowired private JwtDecoder jwtDecoder;
     @Autowired private JdbcTemplate jdbc;
@@ -147,6 +151,22 @@ class WithdrawalServiceTest {
 
         assertThat(jdbc.queryForList("select fid from user_devices", String.class))
                 .containsExactly("others-phone");
+    }
+
+    @Test
+    @DisplayName("탈퇴하면 내 쿠폰만 만료된 것까지 모두 지워진다")
+    void withdraw_withOwnedCoupons_deletesOwnOnly() {
+        Long userId = signUp(KAKAO_USER_ID);
+        Long otherUserId = signUp(OTHER_KAKAO_USER_ID);
+        LocalDate today = LocalDate.now();
+        addCoupon(userId, today.plusDays(7));
+        addCoupon(userId, today.minusDays(7));
+        addCoupon(otherUserId, today.plusDays(7));
+
+        withdrawalService.withdraw(userId, null);
+
+        assertThat(jdbc.queryForList("select user_id from owned_coupons", Long.class))
+                .containsExactly(otherUserId);
     }
 
     @Test
@@ -350,6 +370,11 @@ class WithdrawalServiceTest {
                                         false))));
     }
 
+    private void addCoupon(Long userId, LocalDate validUntil) {
+        ownedCouponService.add(
+                userId, new OwnedCouponRequest("카드 할인", 5_000, null, null, null, null, validUntil));
+    }
+
     private Integer count(String table) {
         return jdbc.queryForObject("select count(*) from " + table, Integer.class);
     }
@@ -361,6 +386,7 @@ class WithdrawalServiceTest {
                 TermsService.class,
                 WithdrawalService.class,
                 WishlistService.class,
+                OwnedCouponService.class,
                 ProductService.class,
                 UserDeviceService.class
             })

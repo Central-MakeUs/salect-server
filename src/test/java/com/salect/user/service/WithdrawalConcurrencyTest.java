@@ -14,6 +14,9 @@ import com.salect.auth.service.LogoutService;
 import com.salect.auth.service.SignupService;
 import com.salect.auth.service.SocialLoginService;
 import com.salect.auth.service.TokenService;
+import com.salect.coupon.dto.OwnedCouponRequest;
+import com.salect.coupon.dto.OwnedCouponResponse;
+import com.salect.coupon.service.OwnedCouponService;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
 import com.salect.global.security.JwtConfig;
@@ -27,6 +30,7 @@ import com.salect.wishlist.dto.WishlistAddItemRequest;
 import com.salect.wishlist.dto.WishlistAddRequest;
 import com.salect.wishlist.service.WishlistService;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -51,6 +55,9 @@ class WithdrawalConcurrencyTest {
 
     private static final String KAKAO_USER_ID = "1001";
     private static final String FID = "phone";
+    private static final OwnedCouponRequest COUPON =
+            new OwnedCouponRequest(
+                    "카드 할인", 5_000, null, null, null, null, LocalDate.of(2027, 1, 15));
 
     /** 다른 요청이 들어온 때의 탈퇴 진행 상태. */
     enum Progress {
@@ -64,6 +71,7 @@ class WithdrawalConcurrencyTest {
     @Autowired private SignupService signupService;
     @Autowired private TokenService tokenService;
     @Autowired private WishlistService wishlistService;
+    @Autowired private OwnedCouponService ownedCouponService;
     @Autowired private UserService userService;
     @Autowired private LogoutService logoutService;
     @Autowired private UserDeviceService userDeviceService;
@@ -351,6 +359,56 @@ class WithdrawalConcurrencyTest {
         assertNothingLeft();
     }
 
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 쿠폰 추가는 기다렸다가 A001로 끝난다")
+    void addCoupon_duringWithdrawal_isUnauthorized(Progress progress) throws Exception {
+        Object result = runDuringDeletion(progress, this::addCoupon);
+
+        assertErrorCode(result, ErrorCode.UNAUTHORIZED);
+        assertNothingLeft();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 쿠폰 수정은 기다렸다가 P001로 끝난다")
+    void updateCoupon_duringWithdrawal_isNotFound(Progress progress) throws Exception {
+        Long couponId = addCoupon().id();
+
+        Object result =
+                runDuringDeletion(
+                        progress, () -> ownedCouponService.update(userId, couponId, COUPON));
+
+        assertErrorCode(result, ErrorCode.OWNED_COUPON_NOT_FOUND);
+        assertNothingLeft();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 쿠폰 삭제는 기다렸다가 오류 없이 끝난다")
+    void deleteCoupons_duringWithdrawal_succeeds(Progress progress) throws Exception {
+        Long couponId = addCoupon().id();
+
+        Object result =
+                runDuringDeletion(
+                        progress,
+                        () -> {
+                            ownedCouponService.delete(userId, List.of(couponId));
+                            return "done";
+                        });
+
+        assertThat(result).isEqualTo("done");
+        assertNothingLeft();
+    }
+
+    @Test
+    @DisplayName("쿠폰 추가가 커밋되기 전에 탈퇴하면, 막 추가된 쿠폰까지 지워진다")
+    void withdraw_duringAddCoupon_leavesNoCoupon() throws Exception {
+        withdrawBeforeCommitOf(this::addCoupon);
+
+        assertNothingLeft();
+    }
+
     @RepeatedTest(10)
     @DisplayName("탈퇴 두 건, 재발급, 로그인이 한꺼번에 와도 오류와 남는 토큰이 없다")
     void withdraw_manyConcurrentRequests_leavesNothing() throws Exception {
@@ -461,6 +519,10 @@ class WithdrawalConcurrencyTest {
                                         false))));
     }
 
+    private OwnedCouponResponse addCoupon() {
+        return ownedCouponService.add(userId, COUPON);
+    }
+
     /** 담은 가격이 아직 기록되지 않고 확인을 기다리는 상황을 만든다. */
     private Long addWaitingItem() {
         addToWishlist();
@@ -491,7 +553,8 @@ class WithdrawalConcurrencyTest {
                                 "social_accounts",
                                 "refresh_tokens",
                                 "wishlist_items",
-                                "user_devices"))
+                                "user_devices",
+                                "owned_coupons"))
                 .allSatisfy(table -> assertThat(count(table)).as(table).isZero());
     }
 
