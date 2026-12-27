@@ -6,10 +6,10 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 
 import com.salect.combination.domain.RecommendationStatus;
-import com.salect.combination.domain.UnitPricing;
 import com.salect.combination.dto.SampleCombinationItemRequest;
 import com.salect.combination.dto.SampleCombinationItemResponse;
 import com.salect.combination.dto.SampleCombinationsResponse;
+import com.salect.pricing.domain.UnitPricing;
 import com.salect.product.domain.PriceReliability;
 import com.salect.product.service.PriceComparison;
 import com.salect.support.MutableClock;

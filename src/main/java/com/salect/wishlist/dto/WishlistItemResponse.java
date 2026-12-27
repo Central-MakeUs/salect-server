@@ -1,5 +1,6 @@
 package com.salect.wishlist.dto;
 
+import com.salect.pricing.domain.UnitPricing;
 import com.salect.product.domain.Product;
 import com.salect.product.service.PriceComparison;
 import com.salect.wishlist.domain.ProductCategory;
@@ -16,6 +17,8 @@ public record WishlistItemResponse(
         @Schema(nullable = true) String subCategory,
         int salePrice,
         @Schema(nullable = true) Integer couponPrice,
+        @Schema(description = "등급 할인액(원). 등급을 정하지 않았거나 할인율이 0%면 0이다.") int gradeDiscountAmount,
+        @Schema(description = "추가 할인 예상가(원). 상품 쿠폰과 등급 할인만 뺀 값이고 주문 쿠폰은 넣지 않는다.") int expectedPrice,
         @Schema(nullable = true) String optionText,
         boolean isMustBuy,
         Instant addedAt,
@@ -30,6 +33,8 @@ public record WishlistItemResponse(
                 subCategory,
                 salePrice,
                 couponPrice,
+                gradeDiscountAmount,
+                expectedPrice,
                 optionText,
                 isMustBuy,
                 addedAt,
@@ -37,7 +42,7 @@ public record WishlistItemResponse(
     }
 
     /** 가격 비교는 여러 상품을 한 번에 조회하므로 비워 두고, withPriceComparison으로 채운다. */
-    public static WishlistItemResponse from(WishlistItem item) {
+    public static WishlistItemResponse from(WishlistItem item, UnitPricing unitPricing) {
         Product product = item.getProduct();
         return new WishlistItemResponse(
                 item.getId(),
@@ -47,6 +52,8 @@ public record WishlistItemResponse(
                 item.getSubCategory(),
                 item.getSalePrice(),
                 item.getCouponPrice(),
+                unitPricing.gradeDiscountAmount(item.getSalePrice(), item.getCouponPrice()),
+                unitPricing.unitPrice(item.getSalePrice(), item.getCouponPrice()),
                 item.getOptionText(),
                 item.isMustBuy(),
                 item.getAddedAt(),

@@ -6,7 +6,6 @@ import static org.mockito.BDDMockito.given;
 import com.salect.combination.domain.CombinationKind;
 import com.salect.combination.domain.CouponSource;
 import com.salect.combination.domain.RecommendationStatus;
-import com.salect.combination.domain.UnitPricing;
 import com.salect.combination.dto.AppliedCartCouponResponse;
 import com.salect.combination.dto.CombinationItemResponse;
 import com.salect.combination.dto.CombinationRecommendationsResponse;
@@ -14,6 +13,7 @@ import com.salect.combination.dto.CombinationResponse;
 import com.salect.combination.dto.WishlistAmountResponse;
 import com.salect.coupon.domain.OwnedCoupon;
 import com.salect.event.domain.CartCoupon;
+import com.salect.pricing.domain.UnitPricing;
 import com.salect.product.domain.PriceReliability;
 import com.salect.support.MutableClock;
 import com.salect.wishlist.domain.ProductCategory;
@@ -317,6 +317,8 @@ class CombinationServiceTest {
                         null,
                         salePrice,
                         couponPrice,
+                        unitPricing.gradeDiscountAmount(salePrice, couponPrice),
+                        unitPricing.unitPrice(salePrice, couponPrice),
                         null,
                         isMustBuy,
                         NOW,

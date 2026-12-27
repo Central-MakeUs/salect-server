@@ -1,5 +1,6 @@
 package com.salect.combination.domain;
 
+import com.salect.pricing.domain.UnitPricing;
 import com.salect.wishlist.domain.ProductCategory;
 import java.util.Comparator;
 

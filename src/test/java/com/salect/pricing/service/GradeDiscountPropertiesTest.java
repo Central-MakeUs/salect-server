@@ -1,8 +1,8 @@
-package com.salect.combination.service;
+package com.salect.pricing.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.salect.combination.domain.UnitPricing;
+import com.salect.pricing.domain.UnitPricing;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
