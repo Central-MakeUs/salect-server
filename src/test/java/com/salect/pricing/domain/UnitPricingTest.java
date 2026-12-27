@@ -1,4 +1,4 @@
-package com.salect.combination.domain;
+package com.salect.pricing.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -42,6 +42,23 @@ class UnitPricingTest {
     @DisplayName("등급 할인은 쿠폰 적용가에서 뺀다")
     void unitPrice_couponAndGrade_areCombined() {
         assertThat(new UnitPricing(200).unitPrice(100_000, 90_000)).isEqualTo(88_200);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "0, 60000, , 0",
+        "50, 199, , 0",
+        "50, 200, , 1",
+        "400, 60000, , 2400",
+        "400, 60000, 50000, 2000",
+        "400, 60000, 70000, 2400",
+        "400, 100000000, , 4000000"
+    })
+    @DisplayName("등급 할인액은 쿠폰 적용가와 판매가 중 작은 값에 할인율을 곱하고 1원 미만을 버린 값이다")
+    void gradeDiscountAmount_isFlooredFromCheaperPrice(
+            int basisPoints, int salePrice, Integer couponPrice, int discountAmount) {
+        assertThat(new UnitPricing(basisPoints).gradeDiscountAmount(salePrice, couponPrice))
+                .isEqualTo(discountAmount);
     }
 
     @ParameterizedTest

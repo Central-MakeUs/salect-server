@@ -32,7 +32,8 @@ public interface WishlistApiDocs {
                     찍은 날짜를 모르면 capturedAt을 보내지 않거나 null로 보낸다. 서버 시각에 캡처한 것으로 보고 담는다.
                     캡처를 편집한 흔적이 있으면 isEdited를 true로 보낸다. 보내지 않거나 null이면 false다.
                     상품명이나 가격을 사용자가 직접 입력했으면 isManualInput을 true로 보낸다.
-                    item.priceComparison의 뜻은 위시리스트 조회와 같다.
+                    item의 priceComparison, gradeDiscountAmount, expectedPrice의 뜻은 위시리스트 조회와 같다.
+                    한 요청에 같은 상품이 또 있으면 각 결과의 salePrice와 couponPrice로 계산한다.
 
                     다음 캡처의 가격은 내 위시리스트에만 담고, 모두가 함께 쓰는 가격 기록에는 넣지 않는다. 응답 형식은 같다.
                     - 서버가 요청을 받은 때를 기준으로 찍은 지 7일이 넘었다. (정확히 7일이면 넣는다)
@@ -82,7 +83,17 @@ public interface WishlistApiDocs {
                       같은 가격이면 최근 날짜다.
                     - discountRate: (최저가 - 지금 판매가) / 최저가의 퍼센트를 반올림한 정수.
                       양수면 최저가보다 낮고, 음수면 비싸고, 반올림해서 0이면 거의 같다.
-                    - INSUFFICIENT면 lowestPrice, lowestRecordedOn, discountRate는 모두 null이다.""")
+                    - INSUFFICIENT면 lowestPrice, lowestRecordedOn, discountRate는 모두 null이다.
+
+                    gradeDiscountAmount와 expectedPrice는 내 무신사 등급으로 계산한 값(원)이고 항상 있다.
+                    등급을 바꾸면 다음 조회부터 바뀐다.
+
+                    - gradeDiscountAmount: 등급 할인액. couponPrice와 salePrice 중 작은 값에 등급 할인율을 곱하고
+                      1원 미만은 버린다. 등급을 정하지 않았거나 할인율이 0%면 0이다.
+                    - expectedPrice: 추가 할인 예상가. couponPrice와 salePrice 중 작은 값에서 gradeDiscountAmount를 뺀다.
+                      couponPrice가 없으면 salePrice에서 뺀다.
+                    - 주문 쿠폰(행사 쿠폰과 보유 쿠폰)은 넣지 않는다. 조합 API의 expectedPrice는 주문 쿠폰 할인의
+                      몫까지 뺀 값이라 같은 상품이라도 다를 수 있다.""")
     WishlistResponse getItems(Long userId);
 
     @Operation(
@@ -116,8 +127,9 @@ public interface WishlistApiDocs {
             description =
                     """
                     보낸 값만 바꾸고 바뀐 상품을 준다. 고친 이름과 가격은 본인에게만 보인다.
-                    salePrice를 고치면 couponPrice는 비운다. 담을 때 priceCheck를 받은 상품은 salePrice를 다른 값으로 고치면
-                    더 확인하지 않아도 된다. 지금과 같은 salePrice를 보내면 고친 것으로 보지 않는다.
+                    salePrice를 고치면 couponPrice는 비우고, gradeDiscountAmount와 expectedPrice는 새 salePrice로 계산한다.
+                    담을 때 priceCheck를 받은 상품은 salePrice를 다른 값으로 고치면 더 확인하지 않아도 된다.
+                    지금과 같은 salePrice를 보내면 고친 것으로 보지 않는다.
                     optionText는 빈 문자열을 보내면 지운다.
                     없는 상품과 남의 상품은 똑같이 W001이다.""")
     @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE, ErrorCode.WISHLIST_ITEM_NOT_FOUND})

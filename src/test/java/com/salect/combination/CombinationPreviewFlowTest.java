@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -99,6 +100,29 @@ class CombinationPreviewFlowTest {
                     .containsEntry("budget", 100_000)
                     .containsEntry("isCartCouponAvailable", true);
         }
+    }
+
+    @Test
+    @DisplayName("주문 쿠폰이 없으면 상품별 예상가가 위시리스트와 같고, 주문 쿠폰이 생겨도 위시리스트의 값은 그대로다")
+    void preview_withoutOrderCoupon_matchesWishlist() throws Exception {
+        long top = addItem(userId, "TOP", 60_000, false);
+        long shoes = addItem(userId, "SHOES", 33_333, false);
+        jdbc.update("update wishlist_items set coupon_price = 50000 where id = ?", top);
+        jdbc.update("update users set musinsa_grade = 9 where id = ?", userId);
+        Map<Integer, Integer> expected = Map.of((int) top, 48_000, (int) shoes, 32_000);
+
+        String preview = previewed(userId, List.of(top, shoes));
+
+        assertThat(expectedPrices(preview, "wishlistItemId")).isEqualTo(expected);
+        assertThat(expectedPrices(wishlist(), "id")).isEqualTo(expected);
+
+        addCoupon("small", 3_000, null);
+        assertThat(expectedPrices(previewed(userId, List.of(top, shoes)), "wishlistItemId"))
+                .isNotEqualTo(expected);
+        assertThat(expectedPrices(wishlist(), "id")).isEqualTo(expected);
+
+        addOwnedCoupon("생일 할인", 5_000, 10_000);
+        assertThat(expectedPrices(wishlist(), "id")).isEqualTo(expected);
     }
 
     @Test
@@ -190,6 +214,24 @@ class CombinationPreviewFlowTest {
                         jsonPath(response + ".remainingBudget.type")
                                 .value(containsInAnyOrder("integer", "null")))
                 .andExpect(jsonPath(response + ".cartCoupon.oneOf[1].type").value("null"));
+    }
+
+    private String wishlist() throws Exception {
+        return mockMvc.perform(
+                        get("/api/v1/wishlist-items")
+                                .header(HttpHeaders.AUTHORIZATION, bearer(userId)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+    }
+
+    private static Map<Integer, Integer> expectedPrices(String response, String idField) {
+        List<Map<String, Integer>> items = JsonPath.read(response, "$.items");
+        return items.stream()
+                .collect(
+                        Collectors.toMap(
+                                item -> item.get(idField), item -> item.get("expectedPrice")));
     }
 
     private static Object sumOfExpectedPrices(Map<String, Object> combination) {

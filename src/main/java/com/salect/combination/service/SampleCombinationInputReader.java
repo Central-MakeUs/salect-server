@@ -1,6 +1,7 @@
 package com.salect.combination.service;
 
 import com.salect.event.service.CartCouponService;
+import com.salect.pricing.service.GradeDiscountProperties;
 import com.salect.product.service.CurrentPrice;
 import com.salect.product.service.PriceComparison;
 import com.salect.product.service.PriceHistoryKey;

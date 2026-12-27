@@ -2,6 +2,8 @@ package com.salect.wishlist.service;
 
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
+import com.salect.pricing.domain.UnitPricing;
+import com.salect.pricing.service.GradeDiscountProperties;
 import com.salect.product.domain.Product;
 import com.salect.product.service.CapturedPrice;
 import com.salect.product.service.CurrentPrice;
@@ -38,6 +40,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,6 +52,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @RequiredArgsConstructor
+@EnableConfigurationProperties(GradeDiscountProperties.class)
 @Transactional(readOnly = true)
 public class WishlistService {
 
@@ -64,6 +68,7 @@ public class WishlistService {
     private final PriceCheckService priceCheckService;
     private final PriceRecordService priceRecordService;
     private final PriceHistoryService priceHistoryService;
+    private final GradeDiscountProperties gradeDiscountProperties;
     private final Clock clock;
 
     /** 하나라도 담을 수 없으면 전부 되돌린다. */
@@ -84,11 +89,12 @@ public class WishlistService {
             recordPrices(captures, itemsByProduct);
         }
 
+        UnitPricing unitPricing = gradeDiscountProperties.unitPricingOf(user.getMusinsaGrade());
         List<AddedItem> added = new ArrayList<>();
         for (Capture capture : captures) {
             WishlistItem existing = itemsByProduct.get(capture.product().getId());
             if (existing != null) {
-                added.add(recapture(existing, capture));
+                added.add(recapture(existing, capture, unitPricing));
                 continue;
             }
             if (itemsByProduct.size() >= MAX_ITEMS) {
@@ -96,13 +102,16 @@ public class WishlistService {
             }
             WishlistItem newItem = wishlistItemRepository.save(capture.toItem(user));
             itemsByProduct.put(capture.product().getId(), newItem);
-            added.add(AddedItem.of(WishlistAddStatus.ADDED, null, newItem, capture));
+            added.add(AddedItem.of(WishlistAddStatus.ADDED, null, newItem, capture, unitPricing));
         }
         return new WishlistAddResponse(toResults(added));
     }
 
     public WishlistResponse getItems(Long userId) {
-        return new WishlistResponse(toResponses(wishlistItemRepository.findAllByUser(userId)));
+        // 등급을 먼저 읽으면, 읽는 사이 탈퇴해도 상품이 등급 할인 없는 금액으로 나가지 않는다
+        Integer grade = userRepository.findMusinsaGradeById(userId).orElse(null);
+        return new WishlistResponse(
+                toResponses(wishlistItemRepository.findAllByUser(userId), grade));
     }
 
     public boolean isEmpty(Long userId) {
@@ -112,7 +121,8 @@ public class WishlistService {
     /** 보낸 값만 바꾼다. 없는 상품과 남의 상품은 구분하지 않는다. */
     @Transactional
     public WishlistItemResponse update(Long userId, Long itemId, WishlistUpdateRequest request) {
-        userRepository.findByIdForUpdate(userId);
+        Integer grade =
+                userRepository.findByIdForUpdate(userId).map(User::getMusinsaGrade).orElse(null);
         WishlistItem item = findOwned(userId, itemId);
         if (request.name() != null) {
             item.rename(request.name());
@@ -126,7 +136,7 @@ public class WishlistService {
         if (request.isMustBuy() != null) {
             item.changeMustBuy(request.isMustBuy());
         }
-        return toResponses(List.of(item)).getFirst();
+        return toResponses(List.of(item), grade).getFirst();
     }
 
     /**
@@ -153,7 +163,7 @@ public class WishlistService {
             }
             item.confirmPrice(isRecordable);
         }
-        return toResponses(List.of(item)).getFirst();
+        return toResponses(List.of(item), user.getMusinsaGrade()).getFirst();
     }
 
     /** 없는 상품과 남의 상품은 조용히 건너뛴다. */
@@ -224,7 +234,8 @@ public class WishlistService {
                         .toList());
     }
 
-    private static AddedItem recapture(WishlistItem item, Capture capture) {
+    private static AddedItem recapture(
+            WishlistItem item, Capture capture, UnitPricing unitPricing) {
         int before = item.getSalePrice();
         item.recapture(
                 capture.category(),
@@ -235,7 +246,8 @@ public class WishlistService {
                 capture.isPriceCheckNeeded(),
                 capture.isTrusted());
         Integer previousSalePrice = item.getSalePrice() == before ? null : before;
-        return AddedItem.of(WishlistAddStatus.ALREADY_IN, previousSalePrice, item, capture);
+        return AddedItem.of(
+                WishlistAddStatus.ALREADY_IN, previousSalePrice, item, capture, unitPricing);
     }
 
     private List<WishlistAddResult> toResults(List<AddedItem> added) {
@@ -247,14 +259,15 @@ public class WishlistService {
                 .toList();
     }
 
-    private List<WishlistItemResponse> toResponses(List<WishlistItem> items) {
+    private List<WishlistItemResponse> toResponses(List<WishlistItem> items, Integer grade) {
+        UnitPricing unitPricing = gradeDiscountProperties.unitPricingOf(grade);
         List<PriceComparison> comparisons =
                 priceHistoryService.compareAll(
                         items.stream().map(WishlistService::currentPriceOf).toList());
         return IntStream.range(0, items.size())
                 .mapToObj(
                         i ->
-                                WishlistItemResponse.from(items.get(i))
+                                WishlistItemResponse.from(items.get(i), unitPricing)
                                         .withPriceComparison(comparisons.get(i)))
                 .toList();
     }
@@ -276,12 +289,13 @@ public class WishlistService {
                 WishlistAddStatus status,
                 Integer previousSalePrice,
                 WishlistItem item,
-                Capture capture) {
+                Capture capture,
+                UnitPricing unitPricing) {
             return new AddedItem(
                     status,
                     previousSalePrice,
                     currentPriceOf(item),
-                    WishlistItemResponse.from(item),
+                    WishlistItemResponse.from(item, unitPricing),
                     item,
                     capture);
         }

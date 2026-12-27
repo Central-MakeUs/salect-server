@@ -212,6 +212,8 @@ class WishlistFlowTest {
                                                 "subCategory",
                                                 "salePrice",
                                                 "couponPrice",
+                                                "gradeDiscountAmount",
+                                                "expectedPrice",
                                                 "optionText",
                                                 "isMustBuy",
                                                 "addedAt",

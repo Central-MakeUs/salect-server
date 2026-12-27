@@ -2,15 +2,16 @@ package com.salect.combination.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.willAnswer;
 
 import com.salect.auth.service.SocialAccountService;
-import com.salect.combination.domain.UnitPricing;
 import com.salect.coupon.domain.OwnedCoupon;
 import com.salect.coupon.service.OwnedCouponService;
 import com.salect.event.domain.CartCoupon;
 import com.salect.event.service.CartCouponService;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
+import com.salect.pricing.domain.UnitPricing;
 import com.salect.product.service.ProductService;
 import com.salect.support.ServiceDbTest;
 import com.salect.terms.service.TermsService;
@@ -18,6 +19,8 @@ import com.salect.user.service.UserService;
 import com.salect.wishlist.dto.WishlistItemResponse;
 import com.salect.wishlist.service.WishlistService;
 import java.time.Instant;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,6 +29,7 @@ import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /** 추천에 쓰는 예산, 상품, 쿠폰을 실제 PostgreSQL에서 읽는다. */
 @ServiceDbTest
@@ -45,6 +49,8 @@ class CombinationInputReaderTest {
     // UserService의 다른 기능에만 쓰인다
     @MockitoBean private SocialAccountService socialAccountService;
     @MockitoBean private TermsService termsService;
+
+    @MockitoSpyBean private CartCouponService cartCouponService;
 
     private Long userId;
 
@@ -126,6 +132,30 @@ class CombinationInputReaderTest {
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNAUTHORIZED));
+    }
+
+    @Test
+    @DisplayName("상품을 읽은 뒤 탈퇴하면, 빠진 쿠폰으로 계산하지 않고 A001이다")
+    void read_withdrawnAfterItemsRead_isUnauthorized() {
+        addItem(userId, "Hoodie", false);
+        willAnswer(
+                        invocation -> {
+                            // 읽고 있는 트랜잭션과 다른 커넥션으로 탈퇴를 커밋한다
+                            CompletableFuture.runAsync(this::withdraw).get(10, TimeUnit.SECONDS);
+                            return invocation.callRealMethod();
+                        })
+                .given(cartCouponService)
+                .getValidAt(NOW);
+
+        assertThatThrownBy(() -> inputReader.read(userId, NOW))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNAUTHORIZED));
+    }
+
+    private void withdraw() {
+        jdbc.update("delete from wishlist_items where user_id = ?", userId);
+        jdbc.update("delete from users where id = ?", userId);
     }
 
     private Long createUser(Integer budget) {

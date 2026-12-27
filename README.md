@@ -48,6 +48,7 @@ flowchart LR
 | `product` | 상품, 가격 기록, 최저가 비교 |
 | `coupon` | 회원이 가진 쿠폰 관리 |
 | `event` | 행사와 장바구니 쿠폰 등록 |
+| `pricing` | 상품 쿠폰과 등급 할인을 뺀 상품 단가 계산 |
 | `combination` | 예산 안 추천 조합과 직접 고른 상품의 금액 계산 |
 | `notification` | 알림 받을 기기 |
 | `global` | 보안, 에러 처리, 공통 설정 |

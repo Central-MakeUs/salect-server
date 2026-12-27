@@ -479,8 +479,8 @@ class WishlistPriceRecordServiceTest {
     }
 
     @Test
-    @DisplayName("상품이 500개여도 목록은 SQL 두 번으로 끝난다")
-    void getItems_500Items_usesTwoStatements() {
+    @DisplayName("상품이 500개여도 목록은 등급, 상품, 가격 기록을 읽는 SQL 세 번으로 끝난다")
+    void getItems_500Items_usesThreeStatements() {
         jdbc.update(
                 "insert into products (brand, name, price_group_key, created_at, updated_at)"
                         + " select '브랜드', '상품 ' || n, 'key ' || n, now(), now()"
@@ -504,7 +504,7 @@ class WishlistPriceRecordServiceTest {
                     .extracting(PriceComparisonResponse::discountRate)
                     .containsOnly(10);
 
-            assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
+            assertThat(statistics.getPrepareStatementCount()).isEqualTo(3);
         } finally {
             statistics.setStatisticsEnabled(false);
         }

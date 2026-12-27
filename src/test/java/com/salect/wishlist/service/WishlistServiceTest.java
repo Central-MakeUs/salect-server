@@ -33,6 +33,8 @@ import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
@@ -86,6 +88,8 @@ class WishlistServiceTest {
                         ProductCategory.TOP,
                         "후드·맨투맨",
                         76_300,
+                        68_670,
+                        0,
                         68_670,
                         null,
                         false,
@@ -177,6 +181,8 @@ class WishlistServiceTest {
                                 ProductCategory.ETC,
                                 null,
                                 49_000,
+                                47_000,
+                                0,
                                 47_000,
                                 "네이비",
                                 true,
@@ -567,6 +573,8 @@ class WishlistServiceTest {
                                 null,
                                 50_000,
                                 45_000,
+                                0,
+                                45_000,
                                 null,
                                 false,
                                 CAPTURED_AT,
@@ -646,6 +654,120 @@ class WishlistServiceTest {
         wishlistService.delete(userId, List.of());
 
         assertThat(items(userId)).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        ", 60000, , 0, 60000",
+        "1, 60000, , 0, 60000",
+        "3, 60000, , 300, 59700",
+        "9, 60000, , 2400, 57600",
+        ", 60000, 50000, 0, 50000",
+        "1, 60000, 50000, 0, 50000",
+        "3, 60000, 50000, 250, 49750",
+        "9, 60000, 50000, 2000, 48000",
+        ", 60000, 70000, 0, 60000",
+        "1, 60000, 70000, 0, 60000",
+        "3, 60000, 70000, 300, 59700",
+        "9, 60000, 70000, 2400, 57600",
+        "3, 199, , 0, 199"
+    })
+    @DisplayName("등급 할인액과 예상가는 쿠폰가와 판매가 중 작은 값에서 등급 할인율로 계산하고 1원 미만은 버린다")
+    void getItems_expectedPrice_followsGradeAndCouponPrice(
+            Integer grade,
+            int salePrice,
+            Integer couponPrice,
+            int gradeDiscountAmount,
+            int expectedPrice) {
+        add(item("브랜드", "Hoodie", salePrice, CAPTURED_AT));
+        // 판매가보다 비싼 쿠폰가는 담을 수 없으므로 직접 넣는다
+        jdbc.update("update wishlist_items set coupon_price = ?", couponPrice);
+        changeGrade(grade);
+
+        assertExpectedPrice(items(userId).getFirst(), gradeDiscountAmount, expectedPrice);
+    }
+
+    @Test
+    @DisplayName("등급을 바꾼 뒤 목록을 다시 읽으면 예상가가 바뀐다")
+    void getItems_gradeChanged_recalculates() {
+        add(item("브랜드", "Hoodie", 60_000, CAPTURED_AT));
+        changeGrade(9);
+        assertExpectedPrice(items(userId).getFirst(), 2_400, 57_600);
+
+        changeGrade(3);
+
+        assertExpectedPrice(items(userId).getFirst(), 300, 59_700);
+    }
+
+    @Test
+    @DisplayName("담기 응답의 예상가는 목록 조회와 같다")
+    void add_expectedPrice_matchesList() {
+        changeGrade(9);
+
+        WishlistItemResponse added = add(item("브랜드", "Hoodie", 60_000, 50_000, CAPTURED_AT)).item();
+
+        assertExpectedPrice(added, 2_000, 48_000);
+        assertThat(items(userId)).containsExactly(added);
+    }
+
+    @Test
+    @DisplayName("한 요청에 같은 상품이 또 있으면 예상가는 각 결과의 판매가와 쿠폰가로 계산한다")
+    void add_sameProductTwice_usesPriceOfEachResult() {
+        changeGrade(9);
+
+        List<WishlistAddResult> results =
+                add(
+                        userId,
+                        item("브랜드", "Hoodie", 60_000, 50_000, CAPTURED_AT),
+                        item("브랜드", "Hoodie", 40_000, CAPTURED_AT.plusSeconds(1)));
+
+        assertExpectedPrice(results.get(0).item(), 2_000, 48_000);
+        assertExpectedPrice(results.get(1).item(), 1_600, 38_400);
+    }
+
+    @Test
+    @DisplayName("판매가를 고치면 쿠폰가 없이 새 판매가로 예상가를 계산하고 목록 조회와 같다")
+    void update_salePrice_recalculatesExpectedPrice() {
+        changeGrade(9);
+        Long itemId = add(item("브랜드", "Hoodie", 60_000, 50_000, CAPTURED_AT)).item().id();
+
+        WishlistItemResponse updated =
+                wishlistService.update(
+                        userId, itemId, new WishlistUpdateRequest(null, 55_000, null, null));
+
+        assertExpectedPrice(updated, 2_200, 52_800);
+        assertThat(items(userId)).containsExactly(updated);
+    }
+
+    @Test
+    @DisplayName("가격 확인 응답의 예상가는 목록 조회와 같다")
+    void confirmPrice_expectedPrice_matchesList() {
+        changeGrade(9);
+        Long itemId = add(item("브랜드", "Hoodie", 60_000, 50_000, CAPTURED_AT)).item().id();
+
+        WishlistItemResponse confirmed = wishlistService.confirmPrice(userId, itemId, 60_000);
+
+        assertExpectedPrice(confirmed, 2_000, 48_000);
+        assertThat(items(userId)).containsExactly(confirmed);
+    }
+
+    @Test
+    @DisplayName("탈퇴한 회원의 목록은 오류 없이 비어 있다")
+    void getItems_withdrawnUser_isEmpty() {
+        assertThat(items(999L)).isEmpty();
+    }
+
+    private void changeGrade(Integer grade) {
+        jdbc.update("update users set musinsa_grade = ? where id = ?", grade, userId);
+    }
+
+    private static void assertExpectedPrice(
+            WishlistItemResponse item, int gradeDiscountAmount, int expectedPrice) {
+        assertThat(item)
+                .extracting(
+                        WishlistItemResponse::gradeDiscountAmount,
+                        WishlistItemResponse::expectedPrice)
+                .containsExactly(gradeDiscountAmount, expectedPrice);
     }
 
     private Long createUser() {

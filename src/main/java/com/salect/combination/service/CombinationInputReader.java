@@ -4,20 +4,19 @@ import com.salect.coupon.domain.OwnedCoupon;
 import com.salect.coupon.service.OwnedCouponService;
 import com.salect.event.domain.CartCoupon;
 import com.salect.event.service.CartCouponService;
+import com.salect.pricing.service.GradeDiscountProperties;
 import com.salect.user.service.UserService;
 import com.salect.wishlist.dto.WishlistItemResponse;
 import com.salect.wishlist.service.WishlistService;
 import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 조합 계산에 필요한 값을 트랜잭션 하나로 읽는다. 계산하는 동안 커넥션을 붙잡지 않도록 계산하는 서비스와 나눴다. */
 @Service
 @RequiredArgsConstructor
-@EnableConfigurationProperties(GradeDiscountProperties.class)
 class CombinationInputReader {
 
     private final WishlistService wishlistService;
