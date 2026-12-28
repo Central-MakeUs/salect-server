@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
+import com.salect.product.domain.PriceLevel;
 import com.salect.product.domain.PriceReliability;
 import com.salect.product.repository.PriceRecordRepository;
 import com.salect.product.service.PriceHistoryService;
@@ -87,6 +88,7 @@ class WishlistPriceRecordServiceTest {
                                 LocalDate.parse("2026-10-14"),
                                 "블랙",
                                 -54,
+                                PriceLevel.EXPENSIVE,
                                 new WishlistPriceRangeResponse(39_000, "네이비", 66_000, "블랙"),
                                 true,
                                 List.of(
@@ -135,6 +137,7 @@ class WishlistPriceRecordServiceTest {
                         new WishlistPriceRecordsResponse(
                                 PriceReliability.INSUFFICIENT,
                                 1,
+                                null,
                                 null,
                                 null,
                                 null,
@@ -272,16 +275,8 @@ class WishlistPriceRecordServiceTest {
         clock.set(Instant.parse("2026-12-23T14:59:59Z"));
         add(otherUserId, "니트", 51_000, "2026-06-26");
         Long itemId = add(userId, "니트", 60_000, "2026-12-23").id();
-        // 읽을 때마다 1초씩 간다
-        Clock passing = mock(Clock.class);
-        given(passing.instant())
-                .willReturn(clock.instant(), clock.instant().plus(Duration.ofSeconds(1)));
 
-        WishlistPriceRecordsResponse response =
-                new WishlistPriceRecordService(
-                                wishlistItemRepository,
-                                new PriceHistoryService(priceRecordRepository, passing))
-                        .getPriceRecords(userId, itemId);
+        WishlistPriceRecordsResponse response = getPriceRecordsWhileMidnightPasses(itemId);
 
         assertThat(response.recordCount()).isEqualTo(2);
         assertThat(response.records()).hasSize(2);
@@ -448,16 +443,117 @@ class WishlistPriceRecordServiceTest {
     void getPriceRecords_usesThreeStatements() {
         add(otherUserId, "니트 네이비", 62_500, "2026-12-01");
         Long itemId = add(userId, "니트 블랙", 60_000, "2026-12-05").id();
-        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
-        statistics.setStatisticsEnabled(true);
-        statistics.clear();
-        try {
-            priceRecordService.getPriceRecords(userId, itemId);
 
-            assertThat(statistics.getPrepareStatementCount()).isEqualTo(3);
-        } finally {
-            statistics.setStatisticsEnabled(false);
-        }
+        assertThat(countStatements(itemId)).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("기록이 1건이라 INSUFFICIENT면 SQL 세 번으로 끝난다")
+    void getPriceRecords_insufficient_usesThreeStatements() {
+        Long itemId = add(userId, "니트", 60_000, "2026-12-05").id();
+
+        assertThat(countStatements(itemId)).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("SUFFICIENT면 보통 가격을 읽는 SQL이 한 번 더 나간다")
+    void getPriceRecords_sufficient_usesFourStatements() {
+        addUsually60000();
+        Long itemId = addManual("니트", 60_000);
+
+        assertThat(countStatements(itemId)).isEqualTo(4);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "54000, CHEAP",
+        "54001, AVERAGE",
+        "65999, AVERAGE",
+        "66000, EXPENSIVE",
+        "40000, CHEAP",
+        "39999, CHEAP"
+    })
+    @DisplayName("직접 입력해 기록에 없는 가격도 보통 가격과 견줘 어느 편인지 준다")
+    void getPriceRecords_manualInput_hasPriceLevel(int salePrice, PriceLevel expected) {
+        addUsually60000();
+        Long itemId = addManual("니트", salePrice);
+
+        assertThat(priceLevel(itemId)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"57999, CHEAP", "58000, AVERAGE"})
+    @DisplayName("최저가보다 싸면 보통 가격과 10% 미만 차이여도 저렴한 편이고, 최저가와 같으면 보통 가격과 견준다")
+    void getPriceRecords_belowLowest_isCheap(int salePrice, PriceLevel expected) {
+        add(otherUserId, "니트", 58_000, "2026-12-01");
+        add(otherUserId, "니트", 60_000, "2026-12-08");
+        add(otherUserId, "니트", 62_000, "2026-12-15");
+        Long itemId = addManual("니트", salePrice);
+
+        assertThat(priceLevel(itemId)).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("지금 가격의 기록도 보통 가격에 들어간다")
+    void getPriceRecords_currentRecord_isCountedInUsualPrice() {
+        addUsually60000();
+        // 40,000, 60,000, 66,000, 80,000원의 중간값은 63,000원이다
+        Long itemId = add(userId, "니트", 66_000, "2026-12-20").id();
+
+        assertThat(priceLevel(itemId)).isEqualTo(PriceLevel.AVERAGE);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"30000, CHEAP", "120000, EXPENSIVE"})
+    @DisplayName("확인을 기다리는 가격도 어느 편인지 준다")
+    void getPriceRecords_waitingForConfirmation_hasPriceLevel(int salePrice, PriceLevel expected) {
+        addUsually60000();
+        WishlistItemResponse item = add(userId, "니트", salePrice, "2026-12-20");
+
+        assertThat(item.priceCheck()).isNotNull();
+        assertThat(priceLevel(item.id())).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("기록한 기간이 짧아 OBSERVED면 최저가보다 싸도 어느 편인지 주지 않는다")
+    void getPriceRecords_observed_hasNoPriceLevel() {
+        add(otherUserId, "니트", 60_000, "2026-12-01");
+        add(otherUserId, "니트", 60_000, "2026-12-08");
+        Long itemId = addManual("니트", 50_000);
+
+        WishlistPriceRecordsResponse response = priceRecordService.getPriceRecords(userId, itemId);
+
+        assertThat(response.reliability()).isEqualTo(PriceReliability.OBSERVED);
+        assertThat(response.priceLevel()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"39999, CHEAP", "40000,", "60000,"})
+    @DisplayName("한 번씩만 확인한 기록뿐이라 보통 가격이 없으면, 최저가보다 쌀 때만 저렴한 편이고 아니면 null이다")
+    void getPriceRecords_noUsualPrice_isCheapOnlyBelowLowest(int salePrice, PriceLevel expected) {
+        Long itemId = addManual("니트", salePrice);
+        recordConfirmed(40_000, "2026-12-01");
+        recordConfirmed(60_000, "2026-12-08");
+        recordConfirmed(80_000, "2026-12-15");
+
+        WishlistPriceRecordsResponse response = priceRecordService.getPriceRecords(userId, itemId);
+
+        assertThat(response.reliability()).isEqualTo(PriceReliability.SUFFICIENT);
+        assertThat(response.priceLevel()).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("조회하는 도중에 한국 자정이 지나도 보통 가격은 비교와 같은 기준일로 구한다")
+    void getPriceRecords_midnightPasses_usesSameFirstDayForUsualPrice() {
+        clock.set(Instant.parse("2026-12-23T14:59:59Z"));
+        add(otherUserId, "니트", 50_000, "2026-06-26");
+        add(otherUserId, "니트", 50_000, "2026-12-01");
+        add(otherUserId, "니트", 62_000, "2026-12-10");
+        Long itemId = add(userId, "니트", 66_000, "2026-12-23").id();
+
+        // 보통 가격은 6월 26일 기록을 넣으면 56,000원이라 비싼 편이고, 빼면 62,000원이라 평이한 편이다
+        assertThat(getPriceRecordsWhileMidnightPasses(itemId).priceLevel())
+                .isEqualTo(PriceLevel.EXPENSIVE);
     }
 
     @Test
@@ -678,6 +774,53 @@ class WishlistPriceRecordServiceTest {
         return jdbc.queryForObject(
                 "insert into users (created_at, updated_at) values (now(), now()) returning id",
                 Long.class);
+    }
+
+    /** 중간값이 60,000원이고 최저가가 40,000원인 기록. SUFFICIENT다. */
+    private void addUsually60000() {
+        add(otherUserId, "니트", 40_000, "2026-12-01");
+        add(otherUserId, "니트", 60_000, "2026-12-08");
+        add(otherUserId, "니트", 80_000, "2026-12-15");
+    }
+
+    private Long addManual(String name, int salePrice) {
+        return add(userId, item("브랜드", name, salePrice, null, "2026-12-20", true)).id();
+    }
+
+    private void recordConfirmed(int salePrice, String day) {
+        jdbc.update(
+                "insert into price_records (id, product_id, sale_price, source, captured_on)"
+                        + " select gen_random_uuid(), id, ?, 'USER_CONFIRMED', cast(? as date)"
+                        + " from products",
+                salePrice,
+                day);
+    }
+
+    private PriceLevel priceLevel(Long itemId) {
+        return priceRecordService.getPriceRecords(userId, itemId).priceLevel();
+    }
+
+    /** 시계를 읽을 때마다 1초씩 간다. */
+    private WishlistPriceRecordsResponse getPriceRecordsWhileMidnightPasses(Long itemId) {
+        Clock passing = mock(Clock.class);
+        given(passing.instant())
+                .willReturn(clock.instant(), clock.instant().plus(Duration.ofSeconds(1)));
+        return new WishlistPriceRecordService(
+                        wishlistItemRepository,
+                        new PriceHistoryService(priceRecordRepository, passing))
+                .getPriceRecords(userId, itemId);
+    }
+
+    private long countStatements(Long itemId) {
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        try {
+            priceRecordService.getPriceRecords(userId, itemId);
+            return statistics.getPrepareStatementCount();
+        } finally {
+            statistics.setStatisticsEnabled(false);
+        }
     }
 
     private WishlistItemResponse add(Long owner, String name, int salePrice, String day) {
