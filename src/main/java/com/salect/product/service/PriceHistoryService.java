@@ -2,6 +2,7 @@ package com.salect.product.service;
 
 import com.salect.global.util.KoreanDate;
 import com.salect.product.domain.ColorRule;
+import com.salect.product.domain.PriceLevel;
 import com.salect.product.domain.PriceReliability;
 import com.salect.product.repository.PriceRecordRepository;
 import com.salect.product.repository.PriceSummary;
@@ -31,12 +32,14 @@ public class PriceHistoryService {
         return compareAll(currentPrices, firstDay(clock));
     }
 
-    /** 상품 하나의 비교 결과와 기록을 함께 돌려준다. */
+    /** 상품 하나의 비교 결과, 보통 가격에 견준 편, 기록을 함께 돌려준다. */
     public PriceHistory getHistory(CurrentPrice currentPrice) {
-        // 두 조회 사이에 한국 자정이 지나도 같은 기록을 보도록 기준일을 한 번만 구한다
+        // 조회 사이에 한국 자정이 지나도 같은 기록을 보도록 기준일을 한 번만 구한다
         LocalDate firstDay = firstDay(clock);
+        PriceComparison comparison = compareAll(List.of(currentPrice), firstDay).getFirst();
         return new PriceHistory(
-                compareAll(List.of(currentPrice), firstDay).getFirst(),
+                comparison,
+                findPriceLevel(currentPrice, comparison, firstDay),
                 getRecords(currentPrice.productId(), firstDay));
     }
 
@@ -58,6 +61,18 @@ public class PriceHistoryService {
         return IntStream.range(0, currentPrices.size())
                 .mapToObj(i -> compare(currentPrices.get(i).salePrice(), summaries.get(i)))
                 .toList();
+    }
+
+    private PriceLevel findPriceLevel(
+            CurrentPrice currentPrice, PriceComparison comparison, LocalDate firstDay) {
+        if (comparison.reliability() != PriceReliability.SUFFICIENT) {
+            return null;
+        }
+        Integer usualPrice =
+                priceRecordRepository
+                        .findUsualPrices(new Long[] {currentPrice.productId()}, firstDay)
+                        .getFirst();
+        return PriceLevel.of(currentPrice.salePrice(), comparison.lowestPrice(), usualPrice);
     }
 
     private List<RecordedPrice> getRecords(Long productId, LocalDate firstDay) {

@@ -119,6 +119,7 @@ class WishlistFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lowestPrice").value(62_500))
                 .andExpect(jsonPath("$.discountRate").value(4))
+                .andExpect(jsonPath("$.priceLevel").value(nullValue()))
                 .andExpect(jsonPath("$.priceRange.lowestPrice").value(60_000))
                 .andExpect(jsonPath("$.priceRange.highestPrice").value(62_500))
                 .andExpect(jsonPath("$.records.length()").value(2))
@@ -276,6 +277,7 @@ class WishlistFlowTest {
                                                 "highestRecordedOn",
                                                 "highestColorName",
                                                 "discountRate",
+                                                "priceLevel",
                                                 "priceRange",
                                                 "isOtherColorIncluded",
                                                 "records")))
@@ -284,6 +286,21 @@ class WishlistFlowTest {
                                         SCHEMAS
                                                 + "WishlistPriceRecordsResponse.properties.priceRange.oneOf[1].type")
                                 .value("null"))
+                .andExpect(
+                        jsonPath(
+                                        SCHEMAS
+                                                + "WishlistPriceRecordsResponse.properties.priceLevel.type")
+                                .value(containsInAnyOrder("string", "null")))
+                .andExpect(
+                        jsonPath(
+                                        SCHEMAS
+                                                + "WishlistPriceRecordsResponse.properties.priceLevel.enum")
+                                .value(containsInAnyOrder("CHEAP", "AVERAGE", "EXPENSIVE")))
+                .andExpect(
+                        jsonPath(
+                                        SCHEMAS
+                                                + "WishlistPriceRecordsResponse.properties.priceLevel.description")
+                                .isNotEmpty())
                 .andExpect(
                         jsonPath(SCHEMAS + "WishlistPriceRangeResponse.properties.keys()")
                                 .value(

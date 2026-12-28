@@ -71,6 +71,7 @@ public class WishlistPriceRecordService {
                 comparison.highestRecordedOn(),
                 comparedHighest == null ? null : comparedHighest.colorName(),
                 comparison.discountRate(),
+                history.priceLevel(),
                 isComparable ? toPriceRange(item, lowest, highest) : null,
                 isOtherColorIncluded(records, item),
                 IntStream.range(0, records.size())

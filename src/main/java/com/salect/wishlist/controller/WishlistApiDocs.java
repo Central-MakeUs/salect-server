@@ -127,6 +127,15 @@ public interface WishlistApiDocs {
                     reliability, lowestPrice, lowestRecordedOn, discountRate는 목록의 priceComparison과 같은 값이다.
 
                     - discountRate: 양수면 최저가보다 낮고, 음수면 비싸다.
+                    - priceLevel: 지금 판매가가 보통 가격(최근 180일 가격 기록의 중간값)에 견줘 어느 편인지. 위에서부터 먼저 맞는 것을 준다.
+                      - null: reliability가 SUFFICIENT가 아니다.
+                      - CHEAP(저렴한 편): lowestPrice보다 싸다.
+                      - null: 보통 가격이 없다. 기록이 모두 회원이 확인한 가격이고, 그중 날짜가 다른 비슷한 가격(10% 이내)이 없을 때다.
+                      - CHEAP: 보통 가격의 90% 이하다.
+                      - EXPENSIVE(비싼 편): 보통 가격의 110% 이상이다.
+                      - AVERAGE(평이한 편): 나머지.
+                    - 직접 입력한 가격과 회원의 확인을 기다리는 가격에도 discountRate와 priceLevel이 나온다.
+                      확인을 기다리는 동안 숨기려면 위시리스트 조회의 priceCheck가 null이 아닌지 본다.
                     - lowestPrice, highestPrice와 그 날짜·색: 비교용 값이다. 지금 가격과 날짜와 판매가가 같은 기록을 빼고 고른다.
                       "최저가보다 N% 낮아요"처럼 지금 가격을 이전 기록과 견줄 때 쓴다.
                     - priceRange: 지금 판매가까지 넣은 최저가와 최고가다. 가격 막대의 양 끝에 쓴다.
@@ -134,7 +143,7 @@ public interface WishlistApiDocs {
                       예: 지금 40,000원이고 이전 기록이 50,000원과 60,000원이면 lowestPrice는 50000, discountRate는 20,
                       priceRange는 40000~60000이다.
                       색은 그 가격의 기록 중 가장 최근 것의 색이고, 그 가격의 기록이 없으면 내 상품의 색이다.
-                    - INSUFFICIENT면 lowest로 시작하는 값, highest로 시작하는 값, discountRate, priceRange는 모두 null이고
+                    - INSUFFICIENT면 lowest로 시작하는 값, highest로 시작하는 값, discountRate, priceLevel, priceRange는 모두 null이고
                       records는 0~1건이다.
                     - lowestColorName, highestColorName(priceRange 안의 값도), records의 colorName: 상품명에 적힌 색이다.
                       여러 색을 묶은 상품은 "5 COLOR"처럼 적힌 그대로고, 색이 없으면 null이다.

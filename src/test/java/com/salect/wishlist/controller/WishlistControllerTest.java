@@ -20,6 +20,7 @@ import com.salect.global.error.ErrorCode;
 import com.salect.global.security.RestAccessDeniedHandler;
 import com.salect.global.security.RestAuthEntryPoint;
 import com.salect.global.security.SecurityConfig;
+import com.salect.product.domain.PriceLevel;
 import com.salect.product.domain.PriceReliability;
 import com.salect.wishlist.domain.ProductCategory;
 import com.salect.wishlist.dto.PriceCheckResponse;
@@ -491,6 +492,7 @@ class WishlistControllerTest {
                                 LocalDate.parse("2026-10-14"),
                                 "블랙",
                                 -54,
+                                PriceLevel.EXPENSIVE,
                                 new WishlistPriceRangeResponse(39_000, "네이비", 66_000, "블랙"),
                                 true,
                                 List.of(
@@ -515,6 +517,7 @@ class WishlistControllerTest {
                                          "highestPrice": 66000, "highestRecordedOn": "2026-10-14",
                                          "highestColorName": "블랙",
                                          "discountRate": -54,
+                                         "priceLevel": "EXPENSIVE",
                                          "priceRange": {
                                            "lowestPrice": 39000, "lowestColorName": "네이비",
                                            "highestPrice": 66000, "highestColorName": "블랙"},
