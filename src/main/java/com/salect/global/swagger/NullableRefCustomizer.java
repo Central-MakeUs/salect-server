@@ -39,6 +39,8 @@ public class NullableRefCustomizer implements OpenApiCustomizer {
         }
         Schema<?> reference = new Schema<>().$ref(property.get$ref());
         Schema<?> nullType = new Schema<>().types(Set.of(NULL_TYPE));
-        return new Schema<>().oneOf(List.of(reference, nullType));
+        return new Schema<>()
+                .oneOf(List.of(reference, nullType))
+                .description(property.getDescription());
     }
 }

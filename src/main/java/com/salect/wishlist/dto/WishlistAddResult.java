@@ -7,4 +7,9 @@ public record WishlistAddResult(
         WishlistAddStatus status,
         @Schema(nullable = true) Integer previousSalePrice,
         WishlistItemResponse item,
-        @Schema(nullable = true) PriceCheckResponse priceCheck) {}
+        @Schema(
+                        nullable = true,
+                        description =
+                                "이번에 보낸 캡처의 가격을 회원에게 물어봐야 할 때만 있다."
+                                        + " 상품의 지금 가격이 확인을 기다리는지는 item.priceCheck로 본다.")
+                PriceCheckResponse priceCheck) {}

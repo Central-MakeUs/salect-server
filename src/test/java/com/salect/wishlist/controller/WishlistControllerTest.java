@@ -85,7 +85,9 @@ class WishlistControllerTest {
                     true,
                     CAPTURED_AT,
                     new PriceComparisonResponse(
-                            PriceReliability.OBSERVED, 51_000, LocalDate.parse("2026-12-02"), 4));
+                            PriceReliability.OBSERVED, 51_000, LocalDate.parse("2026-12-02"), 4),
+                    new PriceCheckResponse(98_000),
+                    "Navy");
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtEncoder jwtEncoder;
@@ -139,7 +141,9 @@ class WishlistControllerTest {
                                             "priceComparison": {"reliability": "OBSERVED",
                                               "lowestPrice": 51000,
                                               "lowestRecordedOn": "2026-12-02",
-                                              "discountRate": 4}},
+                                              "discountRate": 4},
+                                            "priceCheck": {"usualPrice": 98000},
+                                            "colorName": "Navy"},
                                           "priceCheck": {"usualPrice": 100000}}]}""",
                                         JsonCompareMode.STRICT));
     }

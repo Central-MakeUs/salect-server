@@ -322,7 +322,9 @@ class CombinationServiceTest {
                         null,
                         isMustBuy,
                         NOW,
-                        comparison);
+                        comparison,
+                        null,
+                        null);
         items.add(item);
         return item;
     }
