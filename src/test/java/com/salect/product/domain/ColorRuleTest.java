@@ -130,6 +130,26 @@ class ColorRuleTest {
     }
 
     @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "검은색", "하얀색", "흑색", "백색", "먹색", "쥐색", "그레이지", "곤색", "소라색", "코발트", "터콰이즈",
+                "청록", "청록색", "연두", "연두색", "자주색", "살구색", "마젠타", "마룬", "테라코타", "노랑색", "빨강색",
+                "파랑색", "베이지색", "카키색", "Teal", "Turquoise", "Cobalt", "Maroon", "코발트 블루", "다크 청록색"
+            })
+    @DisplayName("덜 쓰이는 색 이름과 \"색\"을 붙인 표기도 이름 어디에 있든 색으로 본다")
+    void split_otherColorWords_areColors(String color) {
+        assertThat(ColorRule.split("니트 " + color)).isEqualTo(new ColorlessName("니트", color));
+        assertThat(ColorRule.split(color + " 니트")).isEqualTo(new ColorlessName("니트", color));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"데님", "버터", "바닐라", "체리", "루비", "모스", "스카이", "아이스", "하늘", "소라"})
+    @DisplayName("소재나 무늬로도 쓰는 말은 색으로 보지 않는다")
+    void split_ambiguousWords_areNotColors(String word) {
+        assertThat(ColorRule.split("니트 " + word)).isEqualTo(new ColorlessName("니트" + word, null));
+    }
+
+    @ParameterizedTest
     @CsvSource({
         "블랙, 화이트",
         "A 블랙, A 화이트",
