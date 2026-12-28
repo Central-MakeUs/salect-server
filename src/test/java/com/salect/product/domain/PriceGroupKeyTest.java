@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 class PriceGroupKeyTest {
 
     private static final String RULE_HASH =
-            "ddc9e6545d319c19c8ba022f82af88efab53704137eed34ed42f19fae4c303a7";
+            "59b9d34498fdba7e7d996d72b854963d7deb65ff8cbb6c4b24e921c22331001f";
 
     @Test
     @DisplayName("브랜드가 같고 색만 다르면 같다. 영문 대소문자와 전각·반각은 구분하지 않는다")
@@ -41,6 +41,13 @@ class PriceGroupKeyTest {
     }
 
     @Test
+    @DisplayName("잘린 이름은 어느 상품인지 몰라 null이다")
+    void of_truncatedName_isNull() {
+        assertThat(PriceGroupKey.of("브랜드", "후드 집...")).isNull();
+        assertThat(PriceGroupKey.of("브랜드", "후드 집…")).isNull();
+    }
+
+    @Test
     @DisplayName("글자를 풀어 쓴 키가 500자를 넘으면 null이고, 가장 긴 보통 이름은 키가 있다")
     void of_tooLong_isNull() {
         // 한 글자가 18자로 풀린다
@@ -54,7 +61,9 @@ class PriceGroupKeyTest {
         MessageDigest hash = MessageDigest.getInstance("SHA-256");
         // 새로 생긴 상수도 빠지지 않도록 클래스에 있는 상수를 모두 읽는다
         for (Class<?> rule :
-                new Class<?>[] {ColorRule.class, ColorWords.class, PriceGroupKey.class}) {
+                new Class<?>[] {
+                    ColorRule.class, ColorWords.class, PriceGroupKey.class, TruncatedName.class
+                }) {
             for (Field constant : constantsOf(rule)) {
                 constant.setAccessible(true);
                 hash.update(

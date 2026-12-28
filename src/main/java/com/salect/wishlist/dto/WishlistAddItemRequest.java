@@ -3,6 +3,7 @@ package com.salect.wishlist.dto;
 import com.salect.global.common.validation.StorableText;
 import com.salect.product.domain.PriceRecord;
 import com.salect.product.domain.ProductText;
+import com.salect.product.domain.TruncatedName;
 import com.salect.product.dto.CouponPriceWithinSalePrice;
 import com.salect.product.dto.PricedItem;
 import com.salect.wishlist.domain.ProductCategory;
@@ -30,7 +31,7 @@ public record WishlistAddItemRequest(
     // 검증과 저장이 모두 정리된 값을 보도록 여기서 정리한다
     public WishlistAddItemRequest {
         brand = ProductText.normalizeBrand(brand);
-        name = ProductText.normalize(name);
+        name = TruncatedName.normalize(ProductText.normalize(name));
         category = category == null ? ProductCategory.ETC : category;
         subCategory = subCategory == null || subCategory.isBlank() ? null : subCategory;
         isManualInput = isManualInput != null && isManualInput;

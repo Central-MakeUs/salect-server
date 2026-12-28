@@ -128,6 +128,56 @@ class ProductPriceHistoryKeyTest {
                 .hasSize(100);
     }
 
+    @Test
+    @DisplayName("잘린 이름은 맞는 상품이 하나면 그 상품의 기록과 비교하고, 아무것도 만들지 않는다")
+    void compare_truncatedWithOneMatch_usesItsRecords() {
+        Long match = create(new ProductCandidate("브랜드", "레더 자켓 블랙"));
+        record(match, 50_000, "2026-12-20");
+        record(match, 60_000, "2026-12-21");
+        record(create(new ProductCandidate("다른 브랜드", "레더 자켓")), 10_000, "2026-12-21");
+
+        PriceComparison comparison = compareWithoutCreating(new ProductCandidate("브랜드", "레더 자..."));
+
+        assertThat(comparison.lowestPrice()).isEqualTo(50_000);
+        assertThat(productCount()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("잘린 이름에 맞는 상품이 여럿이면 색만 다를 때만 그 상품들의 기록과 비교한다")
+    void compare_truncatedWithSeveralMatches_usesGroupOnlyWhenColorDiffers() {
+        ProductCandidate truncated = new ProductCandidate("브랜드", "레더 자...");
+        record(create(new ProductCandidate("브랜드", "레더 자켓 블랙")), 50_000, "2026-12-20");
+        record(create(new ProductCandidate("브랜드", "레더 자켓 화이트")), 60_000, "2026-12-21");
+        assertThat(compareWithoutCreating(truncated).recordCount()).isEqualTo(2);
+
+        create(new ProductCandidate("브랜드", "레더 자수 셔츠"));
+
+        assertThat(compareWithoutCreating(truncated).recordCount()).isZero();
+        assertThat(compareWithoutCreating(new ProductCandidate(null, "레더 자...")).recordCount())
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("잘린 이름이 섞여 있으면 개수와 관계없이 조회가 한 번만 는다")
+    void compare_manyTruncatedNames_queriesOnceMore() {
+        record(create(new ProductCandidate("브랜드", "상품 99번")), 50_000, "2026-12-20");
+        List<ProductCandidate> candidates =
+                IntStream.range(0, 100)
+                        .mapToObj(
+                                i ->
+                                        new ProductCandidate(
+                                                "브랜드", "상품 " + i + (i % 2 == 0 ? "번" : "번...")))
+                        .toList();
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+
+        List<PriceComparison> comparisons = compareAllWithoutCreating(candidates);
+
+        assertThat(statistics.getPrepareStatementCount()).isEqualTo(3);
+        assertThat(comparisons).extracting(PriceComparison::recordCount).endsWith(0, 1);
+    }
+
     private PriceComparison compareWithoutCreating(ProductCandidate candidate) {
         return compareAllWithoutCreating(List.of(candidate)).getFirst();
     }

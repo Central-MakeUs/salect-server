@@ -43,6 +43,10 @@ OBSERVED_AT_FORMAT = re.compile(
 )
 
 
+# 서버가 잘린 이름으로 보는 끝 표기 (TruncatedName)
+ELLIPSIS = re.compile(r"(?:\.\.|[…⋯]\.?)\Z")
+
+
 class ImportFailure(Exception):
     """사용자에게 그대로 보여 줄 실패 이유. 토큰을 넣지 않는다."""
 
@@ -131,6 +135,8 @@ def parse_item(columns, cells):
     problems = []
     brand = parse_text(BRAND, value(BRAND), MAX_BRAND_LENGTH, problems)
     name = parse_text(NAME, value(NAME), MAX_NAME_LENGTH, problems)
+    if ELLIPSIS.search(name) and any(character.isalnum() for character in name):
+        problems.append(f"{NAME} 끝이 잘려 있습니다. 전체 이름을 적으세요")
     day = parse_day(value(OBSERVED_AT), problems)
     sale_price = parse_price(SALE_PRICE, value(SALE_PRICE), problems)
     coupon_price = None

@@ -10,10 +10,12 @@ final class ColorWords {
     static final List<String> KOREAN =
             words(
                     """
-                    블랙, 검정, 검정색, 화이트, 흰색, 하양, 그레이, 회색, 차콜, 네이비, 남색, 블루, 파랑, 파란색, 스카이블루,
+                    블랙, 검정, 검정색, 화이트, 흰색, 하양, 그레이, 회색, 차콜, 챠콜, 네이비, 남색, 블루, 파랑, 파란색, 스카이블루,
                     스카이 블루, 하늘색, 인디고, 레드, 빨강, 빨간색, 버건디, 와인, 핑크, 분홍, 분홍색, 오렌지, 주황, 주황색, 옐로우,
                     옐로, 노랑, 노란색, 그린, 초록, 초록색, 카키, 올리브, 민트, 퍼플, 보라, 보라색, 라벤더, 라일락, 브라운, 갈색,
-                    베이지, 아이보리, 에크루, 오트밀, 멜란지, 멜란지그레이, 멜란지 그레이, 체스넛, 플럼, 누아르, 생지""");
+                    베이지, 아이보리, 에크루, 오트밀, 멜란지, 멜란지그레이, 멜란지 그레이, 체스넛, 플럼, 누아르, 생지,
+                    검은색, 하얀색, 흑색, 백색, 먹색, 쥐색, 그레이지, 곤색, 소라색, 파랑색, 코발트, 터콰이즈, 청록, 청록색,
+                    연두, 연두색, 카키색, 빨강색, 자주색, 마젠타, 마룬, 테라코타, 살구색, 노랑색, 베이지색""");
 
     static final List<String> ENGLISH =
             words(
@@ -21,7 +23,7 @@ final class ColorWords {
                     black, white, grey, gray, charcoal, navy, blue, skyblue, sky blue, indigo,
                     red, burgundy, wine, pink, orange, yellow, green, khaki, olive, mint,
                     purple, lavender, lilac, brown, beige, ivory, ecru, oatmeal, oat meal,
-                    melange, chestnut, plum""");
+                    melange, chestnut, plum, teal, turquoise, cobalt, maroon""");
 
     /** 색이 아닌 뜻으로도 쓰여, 괄호 안이나 이름 끝 또는 다른 색 바로 앞에서만 색으로 보는 말. */
     static final List<String> POSITIONAL_KOREAN =

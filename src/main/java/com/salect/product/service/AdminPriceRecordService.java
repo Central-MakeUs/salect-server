@@ -4,6 +4,7 @@ import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
 import com.salect.global.util.KoreanDate;
 import com.salect.product.domain.Product;
+import com.salect.product.domain.TruncatedName;
 import com.salect.product.dto.AdminPriceRecordItemRequest;
 import com.salect.product.dto.AdminPriceRecordRequest;
 import com.salect.product.dto.AdminPriceRecordResponse;
@@ -67,8 +68,13 @@ public class AdminPriceRecordService {
                 items.stream()
                         .map(AdminPriceRecordItemRequest::observedOn)
                         .anyMatch(day -> day.isBefore(FIRST_DAY) || day.isAfter(today));
+        // 어느 상품의 가격인지 알 수 없는 기록은 남기지 않는다
+        boolean hasTruncatedName =
+                items.stream()
+                        .map(AdminPriceRecordItemRequest::name)
+                        .anyMatch(TruncatedName::isTruncated);
         long distinctCount = items.stream().map(ProductDay::from).distinct().count();
-        if (hasInvalidDate || distinctCount < items.size()) {
+        if (hasInvalidDate || hasTruncatedName || distinctCount < items.size()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
         }
     }

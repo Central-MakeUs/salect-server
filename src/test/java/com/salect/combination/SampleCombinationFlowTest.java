@@ -145,6 +145,23 @@ class SampleCombinationFlowTest {
     }
 
     @Test
+    @DisplayName("끝의 말줄임 표기만 다른 잘린 이름은 같은 상품이고, 보낸 이름 그대로 돌려준다")
+    void sample_truncatedNames_areMergedAndReturnedAsSent() throws Exception {
+        List<ObjectNode> requested =
+                List.of(
+                        item("브랜드", "레더 자…", "TOP", 3_000),
+                        item("브랜드", "레더 자...", "TOP", 2_000),
+                        item("브랜드", "니트 크…", "TOP", 1_000));
+
+        JsonNode maxCount = read(sample(requested)).get("combinations").get(1);
+
+        assertThat(maxCount.get("items"))
+                .extracting(item -> item.get("name").asString())
+                .contains("레더 자...", "니트 크…")
+                .doesNotContain("레더 자…");
+    }
+
+    @Test
     @DisplayName("예산에 드는 상품이 없으면 NO_AFFORDABLE_COMBINATION이고 조합은 비어 있다")
     void sample_allTooExpensive_isNoAffordable() throws Exception {
         List<ObjectNode> expensive =

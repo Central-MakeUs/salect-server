@@ -37,6 +37,9 @@ public class WishlistItem extends BaseTimeEntity {
     @JoinColumn(name = "product_id", nullable = false)
     private Product product;
 
+    /** 잘린 이름으로 담았으면 그때의 이름. 전체 이름의 상품으로 이어진 뒤에도 남는다. 전체 이름으로 담았으면 null이다. */
+    private String truncatedName;
+
     private String customName;
 
     @Enumerated(EnumType.STRING)
@@ -78,6 +81,7 @@ public class WishlistItem extends BaseTimeEntity {
     public WishlistItem(
             Long userId,
             Product product,
+            String truncatedName,
             ProductCategory category,
             String subCategory,
             int salePrice,
@@ -88,6 +92,7 @@ public class WishlistItem extends BaseTimeEntity {
             boolean isAddedPriceRecorded) {
         this.userId = userId;
         this.product = product;
+        this.truncatedName = truncatedName;
         this.category = category;
         this.subCategory = subCategory;
         this.salePrice = salePrice;
@@ -102,6 +107,16 @@ public class WishlistItem extends BaseTimeEntity {
     /** 회원에게 보여 줄 이름. 고친 이름이 있으면 그 이름이다. */
     public String getDisplayName() {
         return customName != null ? customName : product.getName();
+    }
+
+    /** 잘린 이름으로 담았고 아직 어느 상품인지 모르는지. */
+    public boolean isUnlinked() {
+        return truncatedName != null && product.isNameTruncated();
+    }
+
+    /** 잘린 이름으로 담은 상품이 어느 상품인지 알게 됐다. */
+    public void linkTo(Product product) {
+        this.product = product;
     }
 
     /**

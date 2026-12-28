@@ -101,11 +101,52 @@ class ColorRuleTest {
                 "블랙 라벨 후디, 블랙라벨후디, null",
                 "화이트 블랙라벨 후디, 블랙라벨후디, 화이트",
                 "화이트 블랙 라벨 후디, 블랙라벨후디, 화이트",
-                "[기모추가] 니트 블랙, 기모추가니트, 블랙"
+                "[기모추가] 니트 블랙, 기모추가니트, 블랙",
+                // 차콜의 다른 표기
+                "니트 챠콜, 니트, 챠콜",
+                "니트 다크 챠콜, 니트, 다크 챠콜",
+                // 에디션
+                "블랙 에디션 후디, 블랙에디션후디, null",
+                "후디 블랙에디션, 후디블랙에디션, null",
+                "Hoodie Black Edition, hoodieblackedition, null",
+                "블랙 에디션 후디 화이트, 블랙에디션후디, 화이트",
+                "티셔츠 - 블랙 에디션: 원피스, 티셔츠블랙에디션원피스, null",
+                // 잘린 이름의 마지막 낱말은 색인지 알 수 없다
+                "레더 블루..., 레더블루, null",
+                "레더 블루…, 레더블루, null",
+                "레더 스카이 블루..., 레더스카이블루, null",
+                "레더 (블루..., 레더블루, null",
+                "레더 블랙/블루..., 레더블루, 블랙",
+                "블랙 레더 자..., 레더자, 블랙",
+                "블랙 레더 크림..., 레더크림, 블랙",
+                "레더 크림 버..., 레더크림버, null",
+                "니트 5 COLOR..., 니트5color, null",
+                "팬츠 A017BLACK..., 팬츠a017black, null",
+                "에어 - 블랙:화..., 에어화, 블랙"
             })
     @DisplayName("비교용 이름과 색 이름을 나눈다")
     void split_name_returnsKeyAndColorName(String name, String key, String colorName) {
         assertThat(ColorRule.split(name)).isEqualTo(new ColorlessName(key, colorName));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "검은색", "하얀색", "흑색", "백색", "먹색", "쥐색", "그레이지", "곤색", "소라색", "코발트", "터콰이즈",
+                "청록", "청록색", "연두", "연두색", "자주색", "살구색", "마젠타", "마룬", "테라코타", "노랑색", "빨강색",
+                "파랑색", "베이지색", "카키색", "Teal", "Turquoise", "Cobalt", "Maroon", "코발트 블루", "다크 청록색"
+            })
+    @DisplayName("덜 쓰이는 색 이름과 \"색\"을 붙인 표기도 이름 어디에 있든 색으로 본다")
+    void split_otherColorWords_areColors(String color) {
+        assertThat(ColorRule.split("니트 " + color)).isEqualTo(new ColorlessName("니트", color));
+        assertThat(ColorRule.split(color + " 니트")).isEqualTo(new ColorlessName("니트", color));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"데님", "버터", "바닐라", "체리", "루비", "모스", "스카이", "아이스", "하늘", "소라"})
+    @DisplayName("소재나 무늬로도 쓰는 말은 색으로 보지 않는다")
+    void split_ambiguousWords_areNotColors(String word) {
+        assertThat(ColorRule.split("니트 " + word)).isEqualTo(new ColorlessName("니트" + word, null));
     }
 
     @ParameterizedTest
@@ -165,7 +206,7 @@ class ColorRuleTest {
                         "⑴")
                 .flatMap(
                         part ->
-                                Stream.of("", "니", "블랙", "크림", "라벨")
+                                Stream.of("", "니", "블랙", "크림", "라벨", "...", "블랙...")
                                         .map(tail -> fill(part, 200 - tail.length()) + tail));
     }
 

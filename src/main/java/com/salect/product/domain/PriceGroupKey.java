@@ -11,9 +11,9 @@ public final class PriceGroupKey {
 
     private PriceGroupKey() {}
 
-    /** 브랜드와 상품명은 정리한 값이다. 브랜드를 모르거나 키가 너무 길면 null이고, 그 상품은 자기 기록만 쓴다. */
+    /** 브랜드와 상품명은 정리한 값이다. 브랜드를 모르거나 이름이 잘렸거나 키가 너무 길면 null이고, 그 상품은 자기 기록만 쓴다. */
     public static String of(String brand, String name) {
-        if (brand == null) {
+        if (brand == null || TruncatedName.isTruncated(name)) {
             return null;
         }
         // 정리한 값에는 줄바꿈이 없어 브랜드와 이름의 경계가 섞이지 않는다

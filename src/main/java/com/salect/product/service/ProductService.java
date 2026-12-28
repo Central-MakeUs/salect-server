@@ -5,7 +5,6 @@ import com.salect.product.domain.Product;
 import com.salect.product.repository.ProductRepository;
 import java.time.Clock;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -19,20 +18,18 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ProductService {
 
-    private static final Comparator<ProductCandidate> LOCK_ORDER =
-            Comparator.comparing(
-                            ProductCandidate::brand,
-                            Comparator.nullsFirst(Comparator.naturalOrder()))
-                    .thenComparing(ProductCandidate::name);
-
     private final ProductRepository productRepository;
+    private final TruncatedProductService truncatedProductService;
     private final Clock clock;
 
     /** 상품은 candidates와 같은 순서로 돌려준다. */
     @Transactional
     public FoundProducts findOrCreate(List<ProductCandidate> candidates) {
-        // 여러 회원이 같은 상품들을 동시에 담아도 서로 기다리지 않도록 항상 같은 순서로 넣는다
-        List<ProductCandidate> ordered = candidates.stream().distinct().sorted(LOCK_ORDER).toList();
+        if (candidates.isEmpty()) {
+            return new FoundProducts(List.of(), 0);
+        }
+        List<ProductCandidate> ordered =
+                candidates.stream().distinct().sorted(ProductCandidate.LOCK_ORDER).toList();
         String[] names = ordered.stream().map(ProductCandidate::name).toArray(String[]::new);
         int createdCount =
                 productRepository.insertAllIfAbsent(
@@ -51,11 +48,23 @@ public class ProductService {
     /** 상품을 만들거나 바꾸지 않고, 담았을 때와 같은 가격 기록을 찾을 값을 candidates와 같은 순서로 돌려준다. */
     @Transactional(readOnly = true)
     public List<PriceHistoryKey> findPriceHistoryKeys(List<ProductCandidate> candidates) {
+        Map<ProductCandidate, PriceHistoryKey> truncatedKeys =
+                truncatedProductService.findPriceHistoryKeys(
+                        candidates.stream().filter(ProductCandidate::isTruncated).toList());
+        List<String> fullNames =
+                candidates.stream()
+                        .filter(candidate -> !candidate.isTruncated())
+                        .map(ProductCandidate::name)
+                        .distinct()
+                        .toList();
         Map<ProductCandidate, Product> products =
-                findExisting(candidates.stream().map(ProductCandidate::name).distinct().toList());
+                fullNames.isEmpty() ? Map.of() : findExisting(fullNames);
         return candidates.stream()
                 .map(
                         candidate -> {
+                            if (candidate.isTruncated()) {
+                                return truncatedKeys.get(candidate);
+                            }
                             Product product = products.get(candidate);
                             return new PriceHistoryKey(
                                     product == null ? null : product.getId(),
@@ -67,11 +76,7 @@ public class ProductService {
     /** 이름이 같고 브랜드가 다른 상품도 들어 있다. */
     private Map<ProductCandidate, Product> findExisting(List<String> names) {
         return productRepository.findByNameIn(names).stream()
-                .collect(
-                        Collectors.toMap(
-                                product ->
-                                        new ProductCandidate(product.getBrand(), product.getName()),
-                                Function.identity()));
+                .collect(Collectors.toMap(ProductCandidate::of, Function.identity()));
     }
 
     // 배포로 버전이 바뀌는 동안 이전 버전 서버가 넣은 상품은 키가 비어 있다. 이미 있는 키는 지금 규칙과 달라도 두어,

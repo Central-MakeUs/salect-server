@@ -1,6 +1,7 @@
 package com.salect.combination.service;
 
 import com.salect.combination.dto.SampleCombinationItemRequest;
+import com.salect.product.domain.TruncatedName;
 import com.salect.product.service.ProductCandidate;
 import com.salect.wishlist.domain.ProductCategory;
 
@@ -9,7 +10,7 @@ record SampleItem(Integer requestIndex, SampleCombinationItemRequest product) {
 
     /** 값이 같으면 같은 상품이다. */
     ProductCandidate candidate() {
-        return new ProductCandidate(product.brand(), product.name());
+        return new ProductCandidate(product.brand(), TruncatedName.normalize(product.name()));
     }
 
     boolean isSample() {
