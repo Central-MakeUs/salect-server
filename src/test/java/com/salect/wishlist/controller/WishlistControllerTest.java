@@ -30,6 +30,7 @@ import com.salect.wishlist.dto.WishlistAddResponse;
 import com.salect.wishlist.dto.WishlistAddResult;
 import com.salect.wishlist.dto.WishlistAddStatus;
 import com.salect.wishlist.dto.WishlistItemResponse;
+import com.salect.wishlist.dto.WishlistPriceRangeResponse;
 import com.salect.wishlist.dto.WishlistPriceRecordResponse;
 import com.salect.wishlist.dto.WishlistPriceRecordsResponse;
 import com.salect.wishlist.dto.WishlistResponse;
@@ -490,6 +491,7 @@ class WishlistControllerTest {
                                 LocalDate.parse("2026-10-14"),
                                 "블랙",
                                 -54,
+                                new WishlistPriceRangeResponse(39_000, "네이비", 66_000, "블랙"),
                                 true,
                                 List.of(
                                         new WishlistPriceRecordResponse(
@@ -512,7 +514,11 @@ class WishlistControllerTest {
                                          "lowestColorName": "네이비",
                                          "highestPrice": 66000, "highestRecordedOn": "2026-10-14",
                                          "highestColorName": "블랙",
-                                         "discountRate": -54, "isOtherColorIncluded": true,
+                                         "discountRate": -54,
+                                         "priceRange": {
+                                           "lowestPrice": 39000, "lowestColorName": "네이비",
+                                           "highestPrice": 66000, "highestColorName": "블랙"},
+                                         "isOtherColorIncluded": true,
                                          "records": [{"recordedOn": "2026-12-16",
                                            "salePrice": 60000, "colorName": "블랙",
                                            "changeAmount": 11000, "isAddedDay": true,

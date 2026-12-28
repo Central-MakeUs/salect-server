@@ -18,6 +18,7 @@ import com.salect.wishlist.dto.WishlistAddItemRequest;
 import com.salect.wishlist.dto.WishlistAddRequest;
 import com.salect.wishlist.dto.WishlistAddResult;
 import com.salect.wishlist.dto.WishlistItemResponse;
+import com.salect.wishlist.dto.WishlistPriceRangeResponse;
 import com.salect.wishlist.dto.WishlistPriceRecordResponse;
 import com.salect.wishlist.dto.WishlistPriceRecordsResponse;
 import com.salect.wishlist.dto.WishlistUpdateRequest;
@@ -86,6 +87,7 @@ class WishlistPriceRecordServiceTest {
                                 LocalDate.parse("2026-10-14"),
                                 "블랙",
                                 -54,
+                                new WishlistPriceRangeResponse(39_000, "네이비", 66_000, "블랙"),
                                 true,
                                 List.of(
                                         new WishlistPriceRecordResponse(
@@ -133,6 +135,7 @@ class WishlistPriceRecordServiceTest {
                         new WishlistPriceRecordsResponse(
                                 PriceReliability.INSUFFICIENT,
                                 1,
+                                null,
                                 null,
                                 null,
                                 null,
@@ -348,6 +351,116 @@ class WishlistPriceRecordServiceTest {
     }
 
     @Test
+    @DisplayName("지금 가격이 가장 싸면 비교는 이전 기록과 하고, 최저 표시와 범위에는 지금 가격이 나온다")
+    void getPriceRecords_currentIsCheapest_marksCurrentAsLowest() {
+        add(otherUserId, "니트 네이비", 70_000, "2026-12-01");
+        add(otherUserId, "니트 네이비", 62_500, "2026-12-02");
+        Long itemId = add(userId, "니트 블랙", 60_000, "2026-12-05").id();
+
+        WishlistPriceRecordsResponse response = priceRecordService.getPriceRecords(userId, itemId);
+
+        assertThat(response.lowestPrice()).isEqualTo(62_500);
+        assertThat(response.lowestRecordedOn()).isEqualTo("2026-12-02");
+        assertThat(response.lowestColorName()).isEqualTo("네이비");
+        assertThat(response.discountRate()).isEqualTo(4);
+        assertThat(response.priceRange())
+                .isEqualTo(new WishlistPriceRangeResponse(60_000, "블랙", 70_000, "네이비"));
+        assertThat(lowestDays(response)).containsExactly("2026-12-05");
+        assertThat(highestDays(response)).containsExactly("2026-12-01");
+    }
+
+    @Test
+    @DisplayName("지금 가격이 가장 비싸면 비교용 최고가는 이전 기록이고, 최고 표시와 범위에는 지금 가격이 나온다")
+    void getPriceRecords_currentIsMostExpensive_marksCurrentAsHighest() {
+        add(otherUserId, "니트 네이비", 50_000, "2026-12-01");
+        add(otherUserId, "니트 네이비", 62_500, "2026-12-02");
+        Long itemId = add(userId, "니트 블랙", 70_000, "2026-12-05").id();
+
+        WishlistPriceRecordsResponse response = priceRecordService.getPriceRecords(userId, itemId);
+
+        assertThat(response.highestPrice()).isEqualTo(62_500);
+        assertThat(response.highestRecordedOn()).isEqualTo("2026-12-02");
+        assertThat(response.highestColorName()).isEqualTo("네이비");
+        assertThat(response.discountRate()).isEqualTo(-40);
+        assertThat(response.priceRange())
+                .isEqualTo(new WishlistPriceRangeResponse(50_000, "네이비", 70_000, "블랙"));
+        assertThat(lowestDays(response)).containsExactly("2026-12-01");
+        assertThat(highestDays(response)).containsExactly("2026-12-05");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "30000, 30000, 블랙, 60000, 그린",
+        "90000, 50000, 네이비, 90000, 블랙",
+        "50000, 50000, 네이비, 60000, 그린",
+        "60000, 50000, 네이비, 60000, 그린"
+    })
+    @DisplayName("지금 가격이 기록에 없으면 범위에만 내 색으로 넣고, 기록과 같은 가격이면 기록의 색을 쓴다. 표시는 기록 중에서 고른다")
+    void getPriceRecords_currentIsNotRecorded_isOnlyInRange(
+            int salePrice, int lowest, String lowestColor, int highest, String highestColor) {
+        add(otherUserId, "니트 네이비", 50_000, "2026-12-01");
+        add(otherUserId, "니트 그린", 60_000, "2026-12-02");
+        Long itemId = add(userId, item("브랜드", "니트 블랙", salePrice, null, "2026-12-05", true)).id();
+        wishlistService.update(
+                userId, itemId, new WishlistUpdateRequest("내 옷 레드", null, null, null));
+
+        WishlistPriceRecordsResponse response = priceRecordService.getPriceRecords(userId, itemId);
+
+        assertThat(response.priceRange())
+                .isEqualTo(
+                        new WishlistPriceRangeResponse(lowest, lowestColor, highest, highestColor));
+        assertThat(lowestDays(response)).containsExactly("2026-12-01");
+        assertThat(highestDays(response)).containsExactly("2026-12-02");
+    }
+
+    @Test
+    @DisplayName("지금 가격과 같은 가격의 기록이 더 최근에 있으면 그 기록에 표시하고 그 기록의 색을 쓴다")
+    void getPriceRecords_newerRecordOfCurrentPrice_isMarked() {
+        Long itemId = add(userId, "니트 블랙", 50_000, "2026-12-01").id();
+        add(otherUserId, "니트 네이비", 50_000, "2026-12-05");
+        add(otherUserId, "니트 그린", 50_000, "2026-12-03");
+
+        WishlistPriceRecordsResponse response = priceRecordService.getPriceRecords(userId, itemId);
+
+        assertThat(response.priceRange())
+                .isEqualTo(new WishlistPriceRangeResponse(50_000, "네이비", 50_000, "네이비"));
+        assertThat(lowestDays(response)).containsExactly("2026-12-05");
+        assertThat(highestDays(response)).containsExactly("2026-12-05");
+    }
+
+    @Test
+    @DisplayName("지금 가격의 기록이 같은 가격 중 가장 최근이면 그 기록에 표시하고 내 색을 쓴다")
+    void getPriceRecords_currentIsNewestOfTiedPrices_isMarked() {
+        add(otherUserId, "니트 네이비", 50_000, "2026-12-01");
+        add(otherUserId, "니트 네이비", 60_000, "2026-12-02");
+        Long itemId = add(userId, "니트 블랙", 50_000, "2026-12-05").id();
+
+        WishlistPriceRecordsResponse response = priceRecordService.getPriceRecords(userId, itemId);
+
+        assertThat(response.lowestRecordedOn()).isEqualTo("2026-12-01");
+        assertThat(response.priceRange())
+                .isEqualTo(new WishlistPriceRangeResponse(50_000, "블랙", 60_000, "네이비"));
+        assertThat(lowestDays(response)).containsExactly("2026-12-05");
+    }
+
+    @Test
+    @DisplayName("상세는 상품, 비교, 가격 기록을 읽는 SQL 세 번으로 끝난다")
+    void getPriceRecords_usesThreeStatements() {
+        add(otherUserId, "니트 네이비", 62_500, "2026-12-01");
+        Long itemId = add(userId, "니트 블랙", 60_000, "2026-12-05").id();
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        try {
+            priceRecordService.getPriceRecords(userId, itemId);
+
+            assertThat(statistics.getPrepareStatementCount()).isEqualTo(3);
+        } finally {
+            statistics.setStatisticsEnabled(false);
+        }
+    }
+
+    @Test
     @DisplayName("담은 날 기록이 여럿이면 지금 판매가와 같은 기록에만 담은 날을 표시하고, 없으면 표시하지 않는다")
     void getPriceRecords_severalRecordsOnAddedDay_marksCurrentPriceOnly() {
         add(otherUserId, "니트", 40_000, "2026-12-20");
@@ -374,7 +487,12 @@ class WishlistPriceRecordServiceTest {
                 add(userId, item("브랜드", "니트", 40_000, null, "2026-12-21", true));
 
         assertThat(item.priceComparison()).isEqualTo(INSUFFICIENT);
-        assertThat(priceRecordService.getPriceRecords(userId, item.id()).records()).hasSize(1);
+        WishlistPriceRecordsResponse response =
+                priceRecordService.getPriceRecords(userId, item.id());
+        assertThat(response.records()).hasSize(1);
+        assertThat(response.priceRange()).isNull();
+        assertThat(lowestDays(response)).isEmpty();
+        assertThat(highestDays(response)).isEmpty();
     }
 
     @Test
@@ -608,6 +726,20 @@ class WishlistPriceRecordServiceTest {
     private List<PriceComparisonResponse> comparisons(Long owner) {
         return wishlistService.getItems(owner).items().stream()
                 .map(WishlistItemResponse::priceComparison)
+                .toList();
+    }
+
+    private static List<String> lowestDays(WishlistPriceRecordsResponse response) {
+        return response.records().stream()
+                .filter(WishlistPriceRecordResponse::isLowest)
+                .map(record -> record.recordedOn().toString())
+                .toList();
+    }
+
+    private static List<String> highestDays(WishlistPriceRecordsResponse response) {
+        return response.records().stream()
+                .filter(WishlistPriceRecordResponse::isHighest)
+                .map(record -> record.recordedOn().toString())
                 .toList();
     }
 

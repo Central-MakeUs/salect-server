@@ -127,9 +127,16 @@ public interface WishlistApiDocs {
                     reliability, lowestPrice, lowestRecordedOn, discountRate는 목록의 priceComparison과 같은 값이다.
 
                     - discountRate: 양수면 최저가보다 낮고, 음수면 비싸다.
-                    - INSUFFICIENT면 lowest로 시작하는 값, highest로 시작하는 값, discountRate는 모두 null이고
+                    - lowestPrice, highestPrice와 그 날짜·색: 비교용 값이다. 지금 가격과 날짜와 판매가가 같은 기록을 빼고 고른다.
+                      "최저가보다 N% 낮아요"처럼 지금 가격을 이전 기록과 견줄 때 쓴다.
+                    - priceRange: 지금 판매가까지 넣은 최저가와 최고가다. 가격 막대의 양 끝에 쓴다.
+                      지금 가격이 가장 싸면 priceRange.lowestPrice는 지금 가격이고, 바깥의 lowestPrice는 이전 기록의 최저가다.
+                      예: 지금 40,000원이고 이전 기록이 50,000원과 60,000원이면 lowestPrice는 50000, discountRate는 20,
+                      priceRange는 40000~60000이다.
+                      색은 그 가격의 기록 중 가장 최근 것의 색이고, 그 가격의 기록이 없으면 내 상품의 색이다.
+                    - INSUFFICIENT면 lowest로 시작하는 값, highest로 시작하는 값, discountRate, priceRange는 모두 null이고
                       records는 0~1건이다.
-                    - lowestColorName, highestColorName, records의 colorName: 상품명에 적힌 색이다.
+                    - lowestColorName, highestColorName(priceRange 안의 값도), records의 colorName: 상품명에 적힌 색이다.
                       여러 색을 묶은 상품은 "5 COLOR"처럼 적힌 그대로고, 색이 없으면 null이다.
                     - isOtherColorIncluded: records에 내 상품과 색 이름이 다른 기록이 있으면 true다.
                     - records: 최근 날짜부터, 같은 날은 낮은 가격부터 준다.
@@ -138,7 +145,10 @@ public interface WishlistApiDocs {
                         처음 담은 가격이 가격 기록에 들어가지 않았으면(직접 입력했거나, 가격 기록에 넣지 않는
                         캡처거나, priceCheck를 받고 확인하지 않음)
                         날짜와 판매가가 처음 담은 가격과 같은 기록만 true고, 가격을 고치거나 다시 캡처한 뒤에는 모두 false다.
-                      - isLowest, isHighest: 최저가와 최고가로 고른 기록 하나씩만 true다.
+                      - isLowest, isHighest: records 전체에서 가장 싼 기록과 가장 비싼 기록 하나씩만 true다.
+                        지금 가격의 기록도 넣어 고르므로 lowestRecordedOn, highestRecordedOn의 기록과 다를 수 있다.
+                        같은 가격이면 가장 최근 기록이고, INSUFFICIENT면 모두 false다.
+                        지금 가격이 records에 없으면(직접 입력했거나 확인을 기다리는 가격 등) priceRange에만 들어간다.
 
                     없는 상품과 남의 상품은 똑같이 W001이다.""")
     @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE, ErrorCode.WISHLIST_ITEM_NOT_FOUND})
