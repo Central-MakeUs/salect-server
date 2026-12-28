@@ -1,6 +1,7 @@
 package com.salect.wishlist.dto;
 
 import com.salect.pricing.domain.UnitPricing;
+import com.salect.product.domain.ColorRule;
 import com.salect.product.domain.Product;
 import com.salect.product.service.PriceComparison;
 import com.salect.wishlist.domain.ProductCategory;
@@ -22,9 +23,23 @@ public record WishlistItemResponse(
         @Schema(nullable = true) String optionText,
         boolean isMustBuy,
         Instant addedAt,
-        PriceComparisonResponse priceComparison) {
+        PriceComparisonResponse priceComparison,
+        @Schema(
+                        nullable = true,
+                        description =
+                                "이 상품의 지금 가격(salePrice)이 회원의 확인을 기다릴 때만 있다."
+                                        + " 확인했거나 가격을 고쳤거나 견줄 최근 180일 기록이 없으면 null이다.")
+                PriceCheckResponse priceCheck,
+        @Schema(
+                        nullable = true,
+                        description =
+                                "캡처한 상품명에 적힌 색 그대로. 여러 색 묶음은 \"5 COLOR\"처럼 적힌 그대로고, 색이 없으면 null이다."
+                                        + " 회원이 이름을 고쳐도 바뀌지 않는다.")
+                String colorName) {
 
-    public WishlistItemResponse withPriceComparison(PriceComparison comparison) {
+    /** priceCheck는 확인을 기다리는 가격이 아니면 null이다. */
+    public WishlistItemResponse withPriceRecords(
+            PriceComparison comparison, PriceCheckResponse priceCheck) {
         return new WishlistItemResponse(
                 id,
                 brand,
@@ -38,10 +53,12 @@ public record WishlistItemResponse(
                 optionText,
                 isMustBuy,
                 addedAt,
-                PriceComparisonResponse.from(comparison));
+                PriceComparisonResponse.from(comparison),
+                priceCheck,
+                colorName);
     }
 
-    /** 가격 비교는 여러 상품을 한 번에 조회하므로 비워 두고, withPriceComparison으로 채운다. */
+    /** 가격 비교와 보통 가격은 여러 상품을 한 번에 조회하므로 비워 두고, withPriceRecords로 채운다. */
     public static WishlistItemResponse from(WishlistItem item, UnitPricing unitPricing) {
         Product product = item.getProduct();
         return new WishlistItemResponse(
@@ -57,6 +74,8 @@ public record WishlistItemResponse(
                 item.getOptionText(),
                 item.isMustBuy(),
                 item.getAddedAt(),
-                null);
+                null,
+                null,
+                ColorRule.split(product.getName()).colorName());
     }
 }

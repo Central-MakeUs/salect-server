@@ -217,7 +217,23 @@ class WishlistFlowTest {
                                                 "optionText",
                                                 "isMustBuy",
                                                 "addedAt",
-                                                "priceComparison")))
+                                                "priceComparison",
+                                                "priceCheck",
+                                                "colorName")))
+                .andExpect(
+                        jsonPath(SCHEMAS + "WishlistItemResponse.properties.priceCheck.description")
+                                .isNotEmpty())
+                .andExpect(
+                        jsonPath(
+                                        SCHEMAS
+                                                + "WishlistItemResponse.properties.priceCheck.oneOf[1].type")
+                                .value("null"))
+                .andExpect(
+                        jsonPath(SCHEMAS + "WishlistAddResult.properties.priceCheck.description")
+                                .isNotEmpty())
+                .andExpect(
+                        jsonPath(SCHEMAS + "WishlistItemResponse.properties.colorName.description")
+                                .isNotEmpty())
                 .andExpect(
                         jsonPath(SCHEMAS + "WishlistAddResult.properties.keys()")
                                 .value(

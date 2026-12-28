@@ -41,6 +41,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class WishlistPriceCheckTest {
 
     private static final PriceCheckResponse USUALLY_60000 = new PriceCheckResponse(60_000);
+
+    /** 9등급이 30,000원에서 할인받는 금액. */
+    private static final int GRADE_DISCOUNT = 1_200;
+
     private static final String USUAL_RECORD = "2026-12-01 60000 null USER_CAPTURE";
 
     @Autowired private WishlistService wishlistService;
@@ -583,11 +587,179 @@ class WishlistPriceCheckTest {
     void add_200Outliers_checksInBulk() {
         add(otherUserId, items200(60_000));
 
-        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(200 + 7);
-        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(7);
+        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(200 + 8);
+        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(8);
 
         assertThat(priceChecks(items200(30_000))).hasSize(200).containsOnly(USUALLY_60000);
         assertThat(records()).hasSize(200);
+    }
+
+    @Test
+    @DisplayName("담은 뒤 목록을 다시 조회해도 담기 응답과 같은 보통 가격을 주고, 다른 회원의 상품에는 주지 않는다")
+    void getItems_waitingPrice_hasUsualPrice() {
+        recordUsualPrice();
+
+        WishlistAddResult added = add(item("니트 블랙", 30_000, "2026-12-20"));
+
+        assertThat(added.priceCheck()).isEqualTo(USUALLY_60000);
+        assertThat(added.item().priceCheck()).isEqualTo(USUALLY_60000);
+        assertThat(items(userId)).containsExactly(added.item());
+        assertThat(items(otherUserId).getFirst().priceCheck()).isNull();
+    }
+
+    @Test
+    @DisplayName("기다리는 상품과 아닌 상품이 섞여 있으면 기다리는 상품에만 자기 보통 가격을 준다")
+    void getItems_mixedItems_onlyWaitingHaveUsualPrice() {
+        recordUsualPrice();
+        addWhenCaptured(otherUserId, item("바지", 100_000, "2026-12-01"));
+        add(item("니트", 30_000, "2026-12-20"));
+        add(item("니트 블랙", 59_000, "2026-12-19"));
+        add(manualItem("니트 네이비", 30_000, "2026-12-18"));
+        add(item("모자", 10_000, "2026-12-17"));
+        add(item("바지", 10_000, "2026-12-16"));
+
+        // 니트 블랙은 찍은 지 7일이 안 돼 기록됐으므로 니트의 보통 가격은 두 기록의 가운데다
+        assertThat(items(userId))
+                .extracting(WishlistItemResponse::name, WishlistItemResponse::priceCheck)
+                .containsExactly(
+                        tuple("니트", new PriceCheckResponse(59_500)),
+                        tuple("니트 블랙", null),
+                        tuple("니트 네이비", null),
+                        tuple("모자", null),
+                        tuple("바지", new PriceCheckResponse(100_000)));
+    }
+
+    @Test
+    @DisplayName("확인하면 응답과 목록에서 보통 가격이 없어지고, 등급 할인과 예상가는 그대로다")
+    void confirmPrice_waitingPrice_clearsPriceCheck() {
+        recordUsualPrice();
+        changeGrade(9);
+        WishlistItemResponse waiting = add(item("니트", 30_000, "2026-12-20")).item();
+        assertThat(items(userId)).containsExactly(waiting);
+
+        WishlistItemResponse confirmed = wishlistService.confirmPrice(userId, waiting.id(), 30_000);
+
+        assertThat(items(userId)).containsExactly(confirmed);
+        assertThat(waiting.priceCheck()).isEqualTo(USUALLY_60000);
+        assertThat(confirmed.priceCheck()).isNull();
+        assertThat(List.of(waiting, confirmed))
+                .extracting(
+                        WishlistItemResponse::gradeDiscountAmount,
+                        WishlistItemResponse::expectedPrice)
+                .containsOnly(tuple(GRADE_DISCOUNT, 30_000 - GRADE_DISCOUNT));
+    }
+
+    @Test
+    @DisplayName("본 가격이 달라 확인되지 않으면 응답과 목록에 보통 가격을 그대로 준다")
+    void confirmPrice_otherPrice_keepsPriceCheck() {
+        recordUsualPrice();
+        Long itemId = add(item("니트", 30_000, "2026-12-20")).item().id();
+
+        WishlistItemResponse unconfirmed = wishlistService.confirmPrice(userId, itemId, 29_000);
+
+        assertThat(unconfirmed.priceCheck()).isEqualTo(USUALLY_60000);
+        assertThat(items(userId)).containsExactly(unconfirmed);
+    }
+
+    @Test
+    @DisplayName("이름·메모·고정만 고치면 보통 가격이 남고, 판매가를 고치면 응답과 목록에서 없어진다")
+    void update_waitingPrice_clearsPriceCheckOnlyOnPriceChange() {
+        recordUsualPrice();
+        changeGrade(9);
+        Long itemId = add(item("니트", 30_000, "2026-12-20")).item().id();
+
+        WishlistItemResponse renamed =
+                wishlistService.update(
+                        userId, itemId, new WishlistUpdateRequest("내 니트", null, "메모", true));
+
+        assertThat(renamed.name()).isEqualTo("내 니트");
+        assertThat(renamed.priceCheck()).isEqualTo(USUALLY_60000);
+        assertThat(renamed.gradeDiscountAmount()).isEqualTo(GRADE_DISCOUNT);
+        assertThat(renamed.expectedPrice()).isEqualTo(30_000 - GRADE_DISCOUNT);
+        assertThat(items(userId)).containsExactly(renamed);
+
+        WishlistItemResponse repriced = wishlistService.update(userId, itemId, price(31_000));
+
+        assertThat(repriced.priceCheck()).isNull();
+        assertThat(items(userId)).containsExactly(repriced);
+    }
+
+    @Test
+    @DisplayName("기다리는 동안 견줄 기록이 180일을 넘겨 없어지면 보통 가격을 주지 않는다")
+    void getItems_recordsExpired_hasNoPriceCheck() {
+        recordUsualPrice();
+        WishlistItemResponse waiting = add(item("니트", 30_000, "2026-12-20")).item();
+        clock.set(Instant.parse("2027-06-01T03:00:00Z"));
+
+        assertThat(waiting.priceCheck()).isEqualTo(USUALLY_60000);
+        assertThat(items(userId).getFirst().priceCheck()).isNull();
+    }
+
+    @Test
+    @DisplayName("기다리는 상품에 더 오래된 캡처를 보내면 그 캡처는 묻지 않지만 상품은 계속 보통 가격을 준다")
+    void add_olderCaptureWhileWaiting_itemKeepsPriceCheck() {
+        recordUsualPrice();
+        add(item("니트", 30_000, "2026-12-20"));
+
+        WishlistAddResult older = add(item("니트", 6_000, "2026-12-19"));
+
+        assertThat(older.priceCheck()).isNull();
+        assertThat(older.item().priceCheck()).isEqualTo(USUALLY_60000);
+        assertThat(items(userId)).containsExactly(older.item());
+    }
+
+    @Test
+    @DisplayName("한 요청에서 같은 상품의 가격이 뒤에서 바뀌면, 앞 결과의 상품에는 보통 가격을 주지 않는다")
+    void add_sameProductSeveralTimes_onlyCurrentPriceHasPriceCheck() {
+        recordUsualPrice();
+
+        List<WishlistAddResult> results =
+                add(
+                        userId,
+                        item("니트", 29_000, "2026-12-20"),
+                        item("니트", 28_000, "2026-12-21"),
+                        item("니트", 27_000, "2026-12-19"));
+
+        assertThat(results)
+                .extracting(result -> result.item().priceCheck())
+                .containsExactly(null, USUALLY_60000, USUALLY_60000);
+        assertThat(results)
+                .extracting(WishlistAddResult::priceCheck)
+                .containsExactly(null, USUALLY_60000, null);
+        assertThat(items(userId)).containsExactly(results.getLast().item());
+    }
+
+    @Test
+    @DisplayName("같은 요청의 다른 색이 기록돼 보통 가격이 바뀌면, item에는 목록과 같은 바뀐 보통 가격을 준다")
+    void add_otherColorRecordedTogether_itemMatchesList() {
+        recordUsualPrice();
+
+        List<WishlistAddResult> results =
+                add(
+                        userId,
+                        item("니트 블랙", 30_000, "2026-12-20"),
+                        item("니트 네이비", 58_000, "2026-12-19"));
+
+        assertThat(results.getFirst().priceCheck()).isEqualTo(USUALLY_60000);
+        assertThat(results.getFirst().item().priceCheck())
+                .isEqualTo(new PriceCheckResponse(59_000));
+        assertThat(items(userId))
+                .containsExactlyElementsOf(results.stream().map(WishlistAddResult::item).toList());
+    }
+
+    @Test
+    @DisplayName("목록은 기다리는 상품이 없으면 SQL 3번, 있으면 상품 수와 관계없이 4번이다")
+    void getItems_waitingItems_addsOneStatement() {
+        add(otherUserId, items200(60_000));
+        add(item("상품 0", 60_000, "2026-12-20"));
+        assertThat(countStatements(() -> items(userId))).isEqualTo(3);
+
+        add(item("상품 1", 30_000, "2026-12-20"));
+        assertThat(countStatements(() -> items(userId))).isEqualTo(4);
+
+        add(userId, items200(30_000));
+        assertThat(items(userId)).filteredOn(item -> item.priceCheck() != null).hasSize(199);
+        assertThat(countStatements(() -> items(userId))).isEqualTo(4);
     }
 
     private void recordUsualPrice() {
@@ -598,6 +770,10 @@ class WishlistPriceCheckTest {
         return jdbc.queryForObject(
                 "insert into users (created_at, updated_at) values (now(), now()) returning id",
                 Long.class);
+    }
+
+    private void changeGrade(int grade) {
+        jdbc.update("update users set musinsa_grade = ? where id = ?", grade, userId);
     }
 
     private WishlistAddResult add(WishlistAddItemRequest item) {

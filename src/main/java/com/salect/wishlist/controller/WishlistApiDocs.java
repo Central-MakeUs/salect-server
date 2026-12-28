@@ -32,13 +32,24 @@ public interface WishlistApiDocs {
                     찍은 날짜를 모르면 capturedAt을 보내지 않거나 null로 보낸다. 서버 시각에 캡처한 것으로 보고 담는다.
                     캡처를 편집한 흔적이 있으면 isEdited를 true로 보낸다. 보내지 않거나 null이면 false다.
                     상품명이나 가격을 사용자가 직접 입력했으면 isManualInput을 true로 보낸다.
-                    item의 priceComparison, gradeDiscountAmount, expectedPrice의 뜻은 위시리스트 조회와 같다.
+                    item의 priceComparison, gradeDiscountAmount, expectedPrice, priceCheck, colorName의 뜻은
+                    위시리스트 조회와 같다.
                     한 요청에 같은 상품이 또 있으면 각 결과의 salePrice와 couponPrice로 계산한다.
 
                     다음 캡처의 가격은 내 위시리스트에만 담고, 모두가 함께 쓰는 가격 기록에는 넣지 않는다. 응답 형식은 같다.
                     - 서버가 요청을 받은 때를 기준으로 찍은 지 7일이 넘었다. (정확히 7일이면 넣는다)
                     - capturedAt이 없거나 null이다.
                     - isEdited가 true다.
+
+                    priceCheck는 결과(results[].priceCheck)와 상품(results[].item.priceCheck)에 하나씩 있고 뜻이 다르다.
+                    담은 직후 물어볼지는 results[].priceCheck로 정한다. 아래 설명의 priceCheck는 모두 이것이다.
+                    - results[].priceCheck: 이번에 보낸 캡처의 가격을 사용자에게 물어볼지.
+                    - results[].item.priceCheck: 이 상품의 지금 가격이 사용자의 확인을 기다리는지. 위시리스트 조회의
+                      priceCheck와 같은 값이다.
+                    - 확인을 기다리는 상품에 더 오래된 캡처를 보내면 results[].priceCheck는 null이고 item.priceCheck는 있다.
+                    - 한 요청에 같은 상품이 또 있어 가격이 뒤에서 바뀌었으면, 앞 결과는 둘 다 null이다.
+                    - 둘 다 있어도 usualPrice는 다를 수 있다. results[].priceCheck는 이번 요청의 가격을 기록하기 전,
+                      item.priceCheck는 기록한 뒤의 보통 가격이다.
 
                     priceCheck가 null이 아니면 캡처한 가격(item.salePrice)이 맞는지 사용자에게 물어본다.
                     보통 가격(priceCheck.usualPrice, 최근 180일 가격 기록의 중간값)의 절반 이하이거나 2배 이상일 때다.
@@ -85,6 +96,17 @@ public interface WishlistApiDocs {
                       양수면 최저가보다 낮고, 음수면 비싸고, 반올림해서 0이면 거의 같다.
                     - INSUFFICIENT면 lowestPrice, lowestRecordedOn, discountRate는 모두 null이다.
 
+                    priceCheck는 이 상품의 지금 가격(salePrice)이 사용자의 확인을 기다릴 때만 있고, 아니면 null이다.
+                    담을 때 보통 가격과 크게 달라 물어봤지만 아직 [맞아요]나 [수정하기]를 하지 않은 상품이다.
+
+                    - usualPrice: 보통 가격. 조회할 때마다 최근 180일 가격 기록의 중간값으로 다시 구하므로 담을 때와 다를 수 있다.
+                    - 가격을 확인하거나 고치면 null이 된다. 이름, 메모, 고정만 고치면 그대로다.
+                    - 확인을 기다려도 견줄 최근 180일 기록이 없어졌으면 null이다.
+                    - 담기 응답의 results[].priceCheck(이번에 보낸 캡처를 물어볼지)와는 뜻이 다르다.
+
+                    colorName은 캡처한 상품명에 적힌 색이다. 여러 색을 묶은 상품은 "5 COLOR"처럼 적힌 그대로고, 색이 없으면
+                    null이다. 회원이 이름을 고쳐도 캡처한 상품명의 색을 준다. 가격 기록 조회의 colorName과 같은 규칙이다.
+
                     gradeDiscountAmount와 expectedPrice는 내 무신사 등급으로 계산한 값(원)이고 항상 있다.
                     등급을 바꾸면 다음 조회부터 바뀐다.
 
@@ -130,6 +152,7 @@ public interface WishlistApiDocs {
                     salePrice를 고치면 couponPrice는 비우고, gradeDiscountAmount와 expectedPrice는 새 salePrice로 계산한다.
                     담을 때 priceCheck를 받은 상품은 salePrice를 다른 값으로 고치면 더 확인하지 않아도 된다.
                     지금과 같은 salePrice를 보내면 고친 것으로 보지 않는다.
+                    응답의 priceCheck는 salePrice를 고쳤으면 null이고, 다른 값만 고쳤으면 그대로다. 뜻은 위시리스트 조회와 같다.
                     optionText는 빈 문자열을 보내면 지운다.
                     없는 상품과 남의 상품은 똑같이 W001이다.""")
     @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE, ErrorCode.WISHLIST_ITEM_NOT_FOUND})
@@ -139,8 +162,8 @@ public interface WishlistApiDocs {
             summary = "캡처한 가격이 맞다고 확인",
             description =
                     """
-                    담기 응답에 priceCheck가 있는 상품에서 [맞아요]를 누르면 부른다. itemId는 그 결과의 item.id이고,
-                    salePrice에는 화면에서 본 그 결과의 item.salePrice를 그대로 보낸다. (필수, 1~100000000)
+                    담기 응답의 results[].priceCheck나 위시리스트 조회의 priceCheck가 있는 상품에서 [맞아요]를 누르면 부른다.
+                    itemId는 그 상품의 id이고, salePrice에는 화면에서 본 그 상품의 salePrice를 그대로 보낸다. (필수, 1~100000000)
                     캡처한 판매가와 쿠폰가를 캡처한 날짜의 가격 기록에 넣고 상품을 준다. 이때부터 다른 회원의 가격 비교에도 쓰인다.
                     담을 때 가격 기록에 넣지 않는 캡처였으면(위시리스트에 담기 설명 참고) 확인만 끝내고 기록하지 않는다.
                     7일이 지났는지는 담을 때 정해지므로, 며칠 뒤에 확인해도 달라지지 않는다.
@@ -151,6 +174,7 @@ public interface WishlistApiDocs {
                     보낸 salePrice가 지금 확인을 기다리는 판매가와 다르면(그 사이 다른 기기에서 다시 캡처한 때 등) 기록하지 않고,
                     확인도 계속 기다리며, 지금 상품을 200으로 준다. 응답의 salePrice가 보낸 값과 다르면 그 상품으로 화면을
                     바꾸고, 응답의 salePrice로 자동으로 다시 부르지 않는다. 사용자가 보지 않은 가격이 기록에 들어갈 수 있다.
+                    응답의 priceCheck는 확인됐으면 null이고, 계속 기다리면 그대로 있다. 뜻은 위시리스트 조회와 같다.
                     없는 상품과 남의 상품은 똑같이 W001이다.""")
     @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE, ErrorCode.WISHLIST_ITEM_NOT_FOUND})
     WishlistItemResponse confirmPrice(

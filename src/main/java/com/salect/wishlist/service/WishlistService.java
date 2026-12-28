@@ -34,6 +34,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -254,8 +255,15 @@ public class WishlistService {
         List<PriceComparison> comparisons =
                 priceHistoryService.compareAll(
                         added.stream().map(AddedItem::currentPrice).toList());
+        Map<WishlistItem, PriceCheckResponse> priceChecks =
+                findPriceChecks(added.stream().map(AddedItem::savedItem).distinct().toList());
         return IntStream.range(0, added.size())
-                .mapToObj(i -> added.get(i).toResult(comparisons.get(i)))
+                .mapToObj(
+                        i -> {
+                            AddedItem item = added.get(i);
+                            return item.toResult(
+                                    comparisons.get(i), priceChecks.get(item.savedItem()));
+                        })
                 .toList();
     }
 
@@ -264,12 +272,40 @@ public class WishlistService {
         List<PriceComparison> comparisons =
                 priceHistoryService.compareAll(
                         items.stream().map(WishlistService::currentPriceOf).toList());
+        Map<WishlistItem, PriceCheckResponse> priceChecks = findPriceChecks(items);
         return IntStream.range(0, items.size())
                 .mapToObj(
                         i ->
                                 WishlistItemResponse.from(items.get(i), unitPricing)
-                                        .withPriceComparison(comparisons.get(i)))
+                                        .withPriceRecords(
+                                                comparisons.get(i), priceChecks.get(items.get(i))))
                 .toList();
+    }
+
+    /** 확인을 기다리고 견줄 기록이 있는 상품의 보통 가격만 담는다. 몇 개든 조회는 한 번이고, 기다리는 상품이 없으면 조회하지 않는다. */
+    private Map<WishlistItem, PriceCheckResponse> findPriceChecks(List<WishlistItem> items) {
+        List<WishlistItem> waiting =
+                items.stream().filter(WishlistItem::isPriceCheckNeeded).toList();
+        if (waiting.isEmpty()) {
+            return Map.of();
+        }
+        List<PriceCheck> checks =
+                priceCheckService.checkAll(
+                        waiting.stream()
+                                .map(
+                                        item ->
+                                                new ProductPrice(
+                                                        item.getProduct().getId(),
+                                                        item.getSalePrice()))
+                                .toList());
+        Map<WishlistItem, PriceCheckResponse> priceChecks = new HashMap<>();
+        for (int i = 0; i < waiting.size(); i++) {
+            Integer usualPrice = checks.get(i).usualPrice();
+            if (usualPrice != null) {
+                priceChecks.put(waiting.get(i), new PriceCheckResponse(usualPrice));
+            }
+        }
+        return priceChecks;
     }
 
     private static CurrentPrice currentPriceOf(WishlistItem item) {
@@ -300,9 +336,19 @@ public class WishlistService {
                     capture);
         }
 
-        WishlistAddResult toResult(PriceComparison comparison) {
+        /** savedPriceCheck는 요청을 모두 반영한 뒤의 상품이 확인을 기다리면 그 보통 가격, 아니면 null이다. */
+        WishlistAddResult toResult(PriceComparison comparison, PriceCheckResponse savedPriceCheck) {
             return new WishlistAddResult(
-                    status, previousSalePrice, item.withPriceComparison(comparison), priceCheck());
+                    status,
+                    previousSalePrice,
+                    item.withPriceRecords(comparison, isPriceKept() ? savedPriceCheck : null),
+                    priceCheck());
+        }
+
+        /** 이 결과의 가격이 같은 요청의 뒤 상품으로 바뀌지 않았는지. */
+        private boolean isPriceKept() {
+            return savedItem.isPricedBy(
+                    item.salePrice(), item.couponPrice(), currentPrice.pricedAt());
         }
 
         // 같은 상품이 뒤에 또 있어 가격이 바뀌었으면, 이 결과의 가격은 확인해도 기록되지 않으므로 묻지 않는다

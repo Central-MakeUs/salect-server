@@ -94,7 +94,9 @@ class WishlistServiceTest {
                         null,
                         false,
                         CAPTURED_AT,
-                        INSUFFICIENT);
+                        INSUFFICIENT,
+                        null,
+                        "Navy");
         assertThat(result)
                 .isEqualTo(new WishlistAddResult(WishlistAddStatus.ADDED, null, expected, null));
         assertThat(items(userId)).containsExactly(expected);
@@ -191,7 +193,9 @@ class WishlistServiceTest {
                                         PriceReliability.OBSERVED,
                                         52_000,
                                         LocalDate.parse("2026-12-20"),
-                                        6)));
+                                        6),
+                                null,
+                                null));
         assertThat(items(userId)).containsExactly(result.item());
     }
 
@@ -578,7 +582,9 @@ class WishlistServiceTest {
                                 null,
                                 false,
                                 CAPTURED_AT,
-                                INSUFFICIENT));
+                                INSUFFICIENT,
+                                null,
+                                null));
     }
 
     @Test

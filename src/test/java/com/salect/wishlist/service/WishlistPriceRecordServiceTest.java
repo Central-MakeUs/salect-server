@@ -510,6 +510,31 @@ class WishlistPriceRecordServiceTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "니트 블랙, 블랙",
+        "니트, ",
+        "양말 5 COLOR, 5 COLOR",
+        "니트 블랙/화이트, 블랙/화이트",
+        "Hoodie Navy, Navy"
+    })
+    @DisplayName("상품의 색은 상품명에 적힌 그대로이고 상세의 내 기록 색과 같다. 이름을 고쳐도 바뀌지 않는다")
+    void getItems_colorName_matchesOwnRecord(String name, String expected) {
+        WishlistItemResponse added = add(userId, name, 50_000, "2026-12-22");
+
+        WishlistItemResponse renamed =
+                wishlistService.update(
+                        userId, added.id(), new WishlistUpdateRequest("내 옷 레드", null, null, null));
+
+        assertThat(added.colorName()).isEqualTo(expected);
+        assertThat(renamed.name()).isEqualTo("내 옷 레드");
+        assertThat(renamed.colorName()).isEqualTo(expected);
+        assertThat(wishlistService.getItems(userId).items()).containsExactly(renamed);
+        assertThat(priceRecordService.getPriceRecords(userId, added.id()).records())
+                .extracting(WishlistPriceRecordResponse::colorName)
+                .containsExactly(expected);
+    }
+
     @Test
     @DisplayName("없는 상품과 남의 상품은 똑같이 W001이다")
     void getPriceRecords_notOwned_isNotFound() {
