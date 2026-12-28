@@ -119,6 +119,8 @@ class WishlistFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lowestPrice").value(62_500))
                 .andExpect(jsonPath("$.discountRate").value(4))
+                .andExpect(jsonPath("$.priceRange.lowestPrice").value(60_000))
+                .andExpect(jsonPath("$.priceRange.highestPrice").value(62_500))
                 .andExpect(jsonPath("$.records.length()").value(2))
                 .andExpect(jsonPath("$.records[1].colorName").value("Navy"))
                 .andExpect(content().string(not(containsStringIgnoringCase("hoodie"))));
@@ -274,8 +276,22 @@ class WishlistFlowTest {
                                                 "highestRecordedOn",
                                                 "highestColorName",
                                                 "discountRate",
+                                                "priceRange",
                                                 "isOtherColorIncluded",
                                                 "records")))
+                .andExpect(
+                        jsonPath(
+                                        SCHEMAS
+                                                + "WishlistPriceRecordsResponse.properties.priceRange.oneOf[1].type")
+                                .value("null"))
+                .andExpect(
+                        jsonPath(SCHEMAS + "WishlistPriceRangeResponse.properties.keys()")
+                                .value(
+                                        containsInAnyOrder(
+                                                "lowestPrice",
+                                                "lowestColorName",
+                                                "highestPrice",
+                                                "highestColorName")))
                 .andExpect(
                         jsonPath(SCHEMAS + "WishlistAddItemRequest.properties.keys()")
                                 .value(

@@ -4,16 +4,19 @@ import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
 import com.salect.global.util.KoreanDate;
 import com.salect.product.domain.ColorRule;
+import com.salect.product.domain.PriceReliability;
 import com.salect.product.service.CurrentPrice;
 import com.salect.product.service.PriceComparison;
 import com.salect.product.service.PriceHistory;
 import com.salect.product.service.PriceHistoryService;
 import com.salect.product.service.RecordedPrice;
 import com.salect.wishlist.domain.WishlistItem;
+import com.salect.wishlist.dto.WishlistPriceRangeResponse;
 import com.salect.wishlist.dto.WishlistPriceRecordResponse;
 import com.salect.wishlist.dto.WishlistPriceRecordsResponse;
 import com.salect.wishlist.repository.WishlistItemRepository;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
@@ -50,21 +53,25 @@ public class WishlistPriceRecordService {
         PriceComparison comparison = history.comparison();
         List<RecordedPrice> records = history.records();
 
-        RecordedPrice lowest =
+        RecordedPrice comparedLowest =
                 find(records, comparison.lowestRecordedOn(), comparison.lowestPrice());
-        RecordedPrice highest =
+        RecordedPrice comparedHighest =
                 find(records, comparison.highestRecordedOn(), comparison.highestPrice());
+        boolean isComparable = comparison.reliability() != PriceReliability.INSUFFICIENT;
+        RecordedPrice lowest = isComparable ? findLowest(records) : null;
+        RecordedPrice highest = isComparable ? findHighest(records) : null;
         RecordedPrice addedDay = findAddedDay(records, item);
         return new WishlistPriceRecordsResponse(
                 comparison.reliability(),
                 comparison.recordCount(),
                 comparison.lowestPrice(),
                 comparison.lowestRecordedOn(),
-                lowest == null ? null : lowest.colorName(),
+                comparedLowest == null ? null : comparedLowest.colorName(),
                 comparison.highestPrice(),
                 comparison.highestRecordedOn(),
-                highest == null ? null : highest.colorName(),
+                comparedHighest == null ? null : comparedHighest.colorName(),
                 comparison.discountRate(),
+                isComparable ? toPriceRange(item, lowest, highest) : null,
                 isOtherColorIncluded(records, item),
                 IntStream.range(0, records.size())
                         .mapToObj(
@@ -92,6 +99,30 @@ public class WishlistPriceRecordService {
                 .orElse(null);
     }
 
+    // 최근 기록부터 있고 min, max는 같은 값이면 앞의 것을 고르므로, 같은 가격이면 가장 최근 기록이다
+    private static RecordedPrice findLowest(List<RecordedPrice> records) {
+        return records.stream()
+                .min(Comparator.comparingInt(RecordedPrice::salePrice))
+                .orElseThrow();
+    }
+
+    private static RecordedPrice findHighest(List<RecordedPrice> records) {
+        return records.stream()
+                .max(Comparator.comparingInt(RecordedPrice::salePrice))
+                .orElseThrow();
+    }
+
+    // 직접 입력했거나 확인을 기다리는 지금 가격은 기록에 없으므로 따로 견준다
+    private static WishlistPriceRangeResponse toPriceRange(
+            WishlistItem item, RecordedPrice lowest, RecordedPrice highest) {
+        int salePrice = item.getSalePrice();
+        return new WishlistPriceRangeResponse(
+                Math.min(salePrice, lowest.salePrice()),
+                salePrice < lowest.salePrice() ? myColor(item) : lowest.colorName(),
+                Math.max(salePrice, highest.salePrice()),
+                salePrice > highest.salePrice() ? myColor(item) : highest.colorName());
+    }
+
     private static RecordedPrice findAddedDay(List<RecordedPrice> records, WishlistItem item) {
         LocalDate addedOn = KoreanDate.of(item.getAddedAt());
         List<RecordedPrice> sameDay =
@@ -108,12 +139,16 @@ public class WishlistPriceRecordService {
     }
 
     private static boolean isOtherColorIncluded(List<RecordedPrice> records, WishlistItem item) {
-        String myColor = ColorRule.split(item.getProduct().getName()).colorName();
+        String myColor = myColor(item);
         return records.stream()
                 .map(RecordedPrice::colorName)
                 .anyMatch(
                         color ->
                                 myColor == null ? color != null : !myColor.equalsIgnoreCase(color));
+    }
+
+    private static String myColor(WishlistItem item) {
+        return ColorRule.split(item.getProduct().getName()).colorName();
     }
 
     // 최근 기록부터 있으므로 다음 자리가 바로 전 기록이다
