@@ -101,7 +101,28 @@ class ColorRuleTest {
                 "블랙 라벨 후디, 블랙라벨후디, null",
                 "화이트 블랙라벨 후디, 블랙라벨후디, 화이트",
                 "화이트 블랙 라벨 후디, 블랙라벨후디, 화이트",
-                "[기모추가] 니트 블랙, 기모추가니트, 블랙"
+                "[기모추가] 니트 블랙, 기모추가니트, 블랙",
+                // 차콜의 다른 표기
+                "니트 챠콜, 니트, 챠콜",
+                "니트 다크 챠콜, 니트, 다크 챠콜",
+                // 에디션
+                "블랙 에디션 후디, 블랙에디션후디, null",
+                "후디 블랙에디션, 후디블랙에디션, null",
+                "Hoodie Black Edition, hoodieblackedition, null",
+                "블랙 에디션 후디 화이트, 블랙에디션후디, 화이트",
+                "티셔츠 - 블랙 에디션: 원피스, 티셔츠블랙에디션원피스, null",
+                // 잘린 이름의 마지막 낱말은 색인지 알 수 없다
+                "레더 블루..., 레더블루, null",
+                "레더 블루…, 레더블루, null",
+                "레더 스카이 블루..., 레더스카이블루, null",
+                "레더 (블루..., 레더블루, null",
+                "레더 블랙/블루..., 레더블루, 블랙",
+                "블랙 레더 자..., 레더자, 블랙",
+                "블랙 레더 크림..., 레더크림, 블랙",
+                "레더 크림 버..., 레더크림버, null",
+                "니트 5 COLOR..., 니트5color, null",
+                "팬츠 A017BLACK..., 팬츠a017black, null",
+                "에어 - 블랙:화..., 에어화, 블랙"
             })
     @DisplayName("비교용 이름과 색 이름을 나눈다")
     void split_name_returnsKeyAndColorName(String name, String key, String colorName) {
@@ -165,7 +186,7 @@ class ColorRuleTest {
                         "⑴")
                 .flatMap(
                         part ->
-                                Stream.of("", "니", "블랙", "크림", "라벨")
+                                Stream.of("", "니", "블랙", "크림", "라벨", "...", "블랙...")
                                         .map(tail -> fill(part, 200 - tail.length()) + tail));
     }
 

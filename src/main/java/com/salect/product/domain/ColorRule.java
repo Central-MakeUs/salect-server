@@ -16,6 +16,8 @@ import java.util.stream.Stream;
 /**
  * 상품명을 색을 뺀 비교용 이름과 색 이름으로 나눈다.
  *
+ * <p>잘린 이름의 마지막 낱말은 뒤가 잘린 다른 말일 수 있어("블루..."는 "블루종") 색으로 보지 않는다.
+ *
  * <p>정규식은 되돌아가며 다시 맞춰 보는 양이 이름 길이에 따라 폭주하지 않도록, 반복은 되도록 소유형(++, *+)으로 쓴다.
  */
 public final class ColorRule {
@@ -24,7 +26,7 @@ public final class ColorRule {
 
     private static final String WORD_START = "(?<![\\p{L}\\p{N}\\p{M}])";
     private static final String WORD_END = "(?![\\p{L}\\p{N}\\p{M}])";
-    private static final String NOT_LABEL = "(?!\\s*+(?:라벨|label))";
+    private static final String NOT_PROPER_NAME = "(?!\\s*+(?:라벨|label|에디션|edition))";
     private static final String SYMBOLS = "[^\\p{L}\\p{N}]*+";
     private static final String SYMBOLS_IN_BRACKETS = "[^\\p{L}\\p{N}()]";
 
@@ -49,9 +51,10 @@ public final class ColorRule {
 
     // 색 이름은 항상 1번 그룹이다. 묶음 표기(COLOR_COUNT)도 적힌 그대로 색 이름으로 쓴다
     private static final Pattern COLOR_ANYWHERE =
-            Pattern.compile("(" + MODIFIERS + COLOR + ")" + WORD_END + NOT_LABEL);
+            Pattern.compile("(" + MODIFIERS + COLOR + ")" + WORD_END + NOT_PROPER_NAME);
     private static final Pattern COLOR_AFTER_DIGIT =
-            Pattern.compile("(?<=\\d)(" + anyOf(ColorWords.ENGLISH) + ")" + WORD_END + NOT_LABEL);
+            Pattern.compile(
+                    "(?<=\\d)(" + anyOf(ColorWords.ENGLISH) + ")" + WORD_END + NOT_PROPER_NAME);
     private static final Pattern POSITIONAL_IN_BRACKETS =
             Pattern.compile(
                     "\\(%1$s*+((?:%2$s%3$s%1$s++)*%2$s%4$s)%1$s*+\\)"
@@ -68,8 +71,12 @@ public final class ColorRule {
                             + POSITIONAL
                             + "))"
                             + WORD_END
-                            + NOT_LABEL);
+                            + NOT_PROPER_NAME);
 
+    // 마지막 낱말을 가려 둘 글자. 색 목록의 어느 말과도 맞지 않는 글자여야 한다
+    private static final String HIDDEN = "x";
+
+    private static final Pattern WORD_CHARACTER = Pattern.compile("[\\p{L}\\p{N}\\p{M}]");
     private static final Pattern LETTER_OR_NUMBER = Pattern.compile("[\\p{L}\\p{N}]");
     // 숫자 사이의 점은 남긴다. "1.5"와 "15"는 다른 상품이다
     private static final Pattern NOT_KEY_CHARACTERS =
@@ -98,13 +105,47 @@ public final class ColorRule {
     /** 상품명은 정리한 값이다. */
     public static ColorlessName split(String name) {
         ColorRule rule = new ColorRule(name);
-        rule.removeColors();
+        if (TruncatedName.isTruncated(name)) {
+            rule.removeColorsExceptLastWord();
+        } else {
+            rule.removeColors();
+        }
         return new ColorlessName(rule.key(), rule.colorName());
     }
 
     /** 영문 대소문자와 전각·반각을 구분하지 않는 표기로 바꾼다. */
     static String fold(String text) {
         return Normalizer.normalize(text, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+    }
+
+    // 마지막 낱말을 잘라 내면 그 앞의 말이 이름 끝이 되어 색으로 잡힌다. 자리를 남긴 채 가렸다가 되돌린다
+    private void removeColorsExceptLastWord() {
+        int nameEnd = TruncatedName.prefixOf(name).length();
+        while (!isWordCharacter(name.codePointBefore(nameEnd))) {
+            nameEnd -= Character.charCount(name.codePointBefore(nameEnd));
+        }
+        int nameStart = nameEnd;
+        while (nameStart > 0 && isWordCharacter(name.codePointBefore(nameStart))) {
+            nameStart -= Character.charCount(name.codePointBefore(nameStart));
+        }
+        int start = textIndexOf(nameStart);
+        int end = textIndexOf(nameEnd);
+        String lastWord = text.substring(start, end);
+        text.replace(start, end, HIDDEN.repeat(end - start));
+        removeColors();
+        text.replace(start, end, lastWord);
+    }
+
+    private static boolean isWordCharacter(int character) {
+        return WORD_CHARACTER.matcher(Character.toString(character)).matches();
+    }
+
+    private int textIndexOf(int nameIndex) {
+        int index = 0;
+        while (index < sources.size() && sources.get(index) < nameIndex) {
+            index++;
+        }
+        return index;
     }
 
     private void removeColors() {

@@ -28,6 +28,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
@@ -79,6 +80,20 @@ class AdminPriceRecordServiceTest {
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT_VALUE));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"레더 자...", "레더 자…", "레더 자.."})
+    @DisplayName("잘린 이름이 하나라도 있으면 C001이고 아무것도 등록하지 않는다")
+    void register_truncatedName_isRejected(String name) {
+        AdminPriceRecordItemRequest truncated =
+                new AdminPriceRecordItemRequest("브랜드", name, 1_000, null, DAY);
+
+        assertThatThrownBy(() -> register(List.of(item(1, 1_000, DAY), truncated)))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT_VALUE));
+        assertThat(count("products")).isZero();
     }
 
     @Test

@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +41,9 @@ class WishlistConcurrencyTest {
             IntStream.range(0, 30).mapToObj(WishlistConcurrencyTest::item).toList();
     private static final WishlistAddRequest FORWARD = new WishlistAddRequest(ITEMS);
     private static final WishlistAddRequest BACKWARD = new WishlistAddRequest(ITEMS.reversed());
+
+    private static final List<WishlistAddItemRequest> TRUNCATED_ITEMS =
+            IntStream.range(0, 30).mapToObj(n -> item("상품 " + n + "번...")).toList();
 
     // 행을 고치면 유니크 인덱스에 새 항목이 생겨 상품 insert부터 막힌다. 잠그기만 하면 insert는 지나가고 키를 채우는 곳에서 막힌다
     private static final String LOCK_MIDDLE_PRODUCT =
@@ -154,6 +158,55 @@ class WishlistConcurrencyTest {
         assertThat(count("products where price_group_key is null")).isZero();
         assertThat(count("products where name = '상품 15' and price_group_key = '다른 서버의 키'"))
                 .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("새 잘린 이름들을 반대 순서로 담는 두 회원이 모두 중간에서 멈췄다 이어져도 교착이 없다")
+    void add_newTruncatedNamesInReverseOrder_locksInSameOrder() throws Exception {
+        List<Object> results =
+                runWhileHolding(
+                        "insert into products (brand, name, created_at, updated_at)"
+                                + " values ('브랜드', '상품 15번...', now(), now())",
+                        this::addTruncatedForwardAndBackward);
+
+        assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
+        assertThat(count("products")).isEqualTo(30);
+        assertThat(count("price_records")).isZero();
+    }
+
+    @Test
+    @DisplayName("같은 잘린 이름들의 묶음 키를 반대 순서로 바꾸는 두 회원이 모두 중간에서 멈췄다 이어져도 교착이 없다")
+    void add_changedTruncatedKeysInReverseOrder_locksInSameOrder() throws Exception {
+        wishlistService.add(createUser(), new WishlistAddRequest(TRUNCATED_ITEMS));
+        jdbc.update(
+                "insert into products (brand, name, price_group_key, created_at, updated_at)"
+                        + " select '브랜드', '상품 ' || n || '번 ' || color, 'key ' || n, now(), now()"
+                        + " from generate_series(0, 29) n, unnest(array['블랙', '화이트']) color");
+
+        List<Object> results =
+                runWhileHolding(
+                        LOCK_MIDDLE_PRODUCT.replace("상품 15", "상품 15번..."),
+                        this::addTruncatedForwardAndBackward);
+
+        assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
+        assertThat(count("products where name like '%...' and price_group_key like 'key %'"))
+                .isEqualTo(30);
+    }
+
+    @RepeatedTest(10)
+    @DisplayName("같은 회원이 똑같은 잘린 이름 둘을 찍은 화면을 동시에 담아도 두 개만 담긴다")
+    void add_sameTruncatedScreenConcurrently_addsOnce() throws Exception {
+        WishlistAddRequest screen =
+                new WishlistAddRequest(List.of(TRUNCATED_ITEMS.get(1), TRUNCATED_ITEMS.get(1)));
+
+        List<Object> results =
+                Concurrently.run(
+                        () -> wishlistService.add(userId, screen),
+                        () -> wishlistService.add(userId, screen),
+                        () -> wishlistService.add(userId, screen));
+
+        assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
+        assertThat(count("wishlist_items")).isEqualTo(2);
     }
 
     @RepeatedTest(10)
@@ -320,12 +373,18 @@ class WishlistConcurrencyTest {
      */
     private List<Object> addInReverseOrderWhileHolding(String holdMiddleRow, String... beforeCommit)
             throws Exception {
+        return runWhileHolding(holdMiddleRow, this::addForwardAndBackward, beforeCommit);
+    }
+
+    private List<Object> runWhileHolding(
+            String holdMiddleRow, Supplier<List<Object>> requests, String... beforeCommit)
+            throws Exception {
         CompletableFuture<List<Object>> adding =
                 transactionTemplate.execute(
                         status -> {
                             jdbc.execute(holdMiddleRow);
                             CompletableFuture<List<Object>> started =
-                                    CompletableFuture.supplyAsync(this::addForwardAndBackward);
+                                    CompletableFuture.supplyAsync(requests);
                             awaitTwoBlockedRequests();
                             Stream.of(beforeCommit).forEach(jdbc::execute);
                             return started;
@@ -334,10 +393,20 @@ class WishlistConcurrencyTest {
     }
 
     private List<Object> addForwardAndBackward() {
+        return addBoth(FORWARD, BACKWARD);
+    }
+
+    private List<Object> addTruncatedForwardAndBackward() {
+        return addBoth(
+                new WishlistAddRequest(TRUNCATED_ITEMS),
+                new WishlistAddRequest(TRUNCATED_ITEMS.reversed()));
+    }
+
+    private List<Object> addBoth(WishlistAddRequest mine, WishlistAddRequest others) {
         try {
             return Concurrently.run(
-                    () -> wishlistService.add(userId, FORWARD),
-                    () -> wishlistService.add(otherUserId, BACKWARD));
+                    () -> wishlistService.add(userId, mine),
+                    () -> wishlistService.add(otherUserId, others));
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
@@ -352,8 +421,12 @@ class WishlistConcurrencyTest {
     }
 
     private static WishlistAddItemRequest item(int number) {
+        return item("상품 " + number);
+    }
+
+    private static WishlistAddItemRequest item(String name) {
         return new WishlistAddItemRequest(
-                "브랜드", "상품 " + number, null, null, 1_000, null, CAPTURED_AT, false, false);
+                "브랜드", name, null, null, 1_000, null, CAPTURED_AT, false, false);
     }
 
     private Long createUser() {

@@ -28,6 +28,19 @@ public interface WishlistApiDocs {
                     - ALREADY_IN: 이미 담겨 있다. capturedAt이 지금 가격보다 나중일 때만 가격과 분류를 바꾸고,
                       (새 분류가 ETC면 분류는 그대로 둔다) 판매가가 바뀌었으면 previousSalePrice에 이전 판매가를 준다.
 
+                    화면에서 이름 끝이 "..."으로 잘렸으면 읽은 이름을 "..."까지 그대로 name에 보낸다. 끝이 점 두 개 이상이거나
+                    말줄임표(…, ⋯)면 잘린 이름이고, 끝을 "..."으로 맞춰 저장한다. 결과가 요청 순서인 것은 같다.
+                    - 브랜드가 같고 이름이 "..." 앞부분으로 시작하는 상품이 서버에 하나뿐이면 그 상품으로 담고 전체 이름을 준다.
+                      없거나 여럿이거나, 한 화면에 같은 잘린 이름이 둘 이상이면 잘린 이름 그대로 담는다.
+                    - 잘린 이름으로 담은 뒤 전체 이름을 캡처하면, 맞는 상품이 하나일 때 새로 담지 않고 그 상품의 이름을 채운다.
+                      (ALREADY_IN)
+                    - capturedAt이 같은 상품은 한 화면에서 찍은 것으로 본다. 한 화면의 상품에는 모두 그 화면을 찍은 시각을 보낸다.
+                      capturedAt이 없는 상품은 모두 한 화면으로 보므로, 겹쳐 찍은 화면의 같은 상품이 두 번 담길 수 있다.
+                    - 이미 담긴 상품과는 가격으로 짝짓는다. 이름과 판매가가 같으면 같은 상품이고, 판매가가 바뀐 상품이 분명하면
+                      가격을 바꾼다. 담긴 가격과 10분 안에 찍은 화면인데 판매가가 다르면 다른 상품으로 보고 새로 담는다. 어느 상품인지 모르면 가격을 바꾸지 않고 ALREADY_IN과 함께 후보 상품 하나를 item에 주며,
+                      previousSalePrice와 results[].priceCheck는 null이다.
+                      판매가가 같은데 couponPrice를 보내지 않으면 저장된 couponPrice를 그대로 둔다.
+
                     category를 보내지 않으면 ETC다. capturedAt은 2020-01-01T00:00:00Z부터 받는다.
                     찍은 날짜를 모르면 capturedAt을 보내지 않거나 null로 보낸다. 서버 시각에 캡처한 것으로 보고 담는다.
                     캡처를 편집한 흔적이 있으면 isEdited를 true로 보낸다. 보내지 않거나 null이면 false다.
@@ -40,6 +53,7 @@ public interface WishlistApiDocs {
                     - 서버가 요청을 받은 때를 기준으로 찍은 지 7일이 넘었다. (정확히 7일이면 넣는다)
                     - capturedAt이 없거나 null이다.
                     - isEdited가 true다.
+                    - 이름이 "..."으로 잘렸다. 전체 이름의 상품으로 담겼어도 넣지 않는다.
 
                     priceCheck는 결과(results[].priceCheck)와 상품(results[].item.priceCheck)에 하나씩 있고 뜻이 다르다.
                     담은 직후 물어볼지는 results[].priceCheck로 정한다. 아래 설명의 priceCheck는 모두 이것이다.
@@ -105,7 +119,7 @@ public interface WishlistApiDocs {
                     - 담기 응답의 results[].priceCheck(이번에 보낸 캡처를 물어볼지)와는 뜻이 다르다.
 
                     colorName은 캡처한 상품명에 적힌 색이다. 여러 색을 묶은 상품은 "5 COLOR"처럼 적힌 그대로고, 색이 없으면
-                    null이다. 회원이 이름을 고쳐도 캡처한 상품명의 색을 준다. 가격 기록 조회의 colorName과 같은 규칙이다.
+                    null이다. "..."으로 잘린 이름의 마지막 낱말은 색으로 보지 않는다. 회원이 이름을 고쳐도 캡처한 상품명의 색을 준다. 가격 기록 조회의 colorName과 같은 규칙이다.
 
                     gradeDiscountAmount와 expectedPrice는 내 무신사 등급으로 계산한 값(원)이고 항상 있다.
                     등급을 바꾸면 다음 조회부터 바뀐다.
