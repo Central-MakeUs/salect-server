@@ -1,6 +1,7 @@
 package com.salect.combination.dto;
 
 import com.salect.global.common.validation.StorableText;
+import com.salect.product.domain.MisreadWords;
 import com.salect.product.domain.PriceRecord;
 import com.salect.product.domain.ProductText;
 import com.salect.product.dto.CouponPriceWithinSalePrice;
@@ -25,7 +26,7 @@ public record SampleCombinationItemRequest(
     // 검증과 비교가 모두 정리된 값을 보도록 여기서 정리한다
     public SampleCombinationItemRequest {
         brand = ProductText.normalizeBrand(brand);
-        name = ProductText.normalize(name);
+        name = MisreadWords.correct(ProductText.normalize(name));
         category = category == null ? ProductCategory.ETC : category;
     }
 }

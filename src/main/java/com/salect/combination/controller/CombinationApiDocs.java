@@ -98,6 +98,7 @@ public interface CombinationApiDocs {
                     Authorization 헤더는 보지 않는다. 만료된 토큰을 함께 보내도 되고, 결과도 달라지지 않는다.
 
                     - items: 필수이고 100개까지 보낸다. 빈 목록도 된다. 상품 값의 규칙은 위시리스트 담기와 같다.
+                      잘못 읽힌 색 단어를 고치므로 결과의 name이 보낸 name과 다를 수 있다. requestIndex로 짝짓는다.
                       brand와 name이 같은 상품이 여러 번 있으면 하나로 보고 뒤의 값을 쓴다. 뒤의 category가 ETC면
                       앞의 category를 남긴다. 100개 제한은 보낸 개수로 센다.
                     - 본문은 512KB까지 받는다. 이 크기나 100개를 넘으면 fieldErrors 없이 C001이다.
