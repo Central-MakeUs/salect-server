@@ -248,6 +248,84 @@ class ColorRuleTest {
     }
 
     @ParameterizedTest
+    @CsvSource(
+            nullValues = "null",
+            value = {
+                "후디 x 오프화이트, 후디x오프화이트, null",
+                "후디 X 오프화이트, 후디x오프화이트, null",
+                "후디 × 오프화이트, 후디오프화이트, null",
+                "후디 ×오프화이트, 후디오프화이트, null",
+                "후디 x 오프 화이트, 후디x오프화이트, null",
+                "Hoodie x Off-White, hoodiexoffwhite, null",
+                "Hoodie X OFF WHITE, hoodiexoffwhite, null",
+                "Hoodie x Offwhite, hoodiexoffwhite, null",
+                "후디 x (오프화이트), 후디x오프화이트, null",
+                "브랜드 x [오프화이트] 후디, 브랜드x오프화이트후디, null",
+                "브랜드×오프화이트 후디, 브랜드오프화이트후디, null",
+                // 협업 표기가 아닌 색은 그대로 뺀다
+                "브랜드 x 오프화이트 후디 블랙, 브랜드x오프화이트후디, 블랙",
+                "블랙 후디 x 오프화이트, 후디x오프화이트, 블랙",
+                "브랜드 x 오프화이트 후디 오프화이트, 브랜드x오프화이트후디, 오프화이트",
+                "후디 오프화이트, 후디, 오프화이트",
+                "후디 오프 화이트, 후디, 오프 화이트",
+                "후디 max 오프화이트, 후디max, 오프화이트",
+                "후디 x 화이트, 후디x, 화이트",
+                // x 앞도 색이면 색 조합이다
+                "후디 블랙 x 오프화이트, 후디x, 블랙 오프화이트",
+                "후디 (블랙) x 오프화이트, 후디x, 블랙 오프화이트",
+                "후디 딥블루 x 오프화이트, 후디x, 딥블루 오프화이트",
+                "후디 블랙×오프화이트, 후디, 블랙×오프화이트",
+                "후디 [블랙] x 오프화이트, 후디x, 블랙 오프화이트",
+                "후디 크림 × 오프화이트, 후디, 크림 × 오프화이트",
+                "니트 (크림) x 오프화이트, 니트x, 크림 오프화이트",
+                // 쌍점으로 이은 색의 꼬리는 통째로 뺀다
+                "후디 - 브랜드 x 오프화이트:블랙, 후디, 블랙",
+                // 잘린 이름
+                "후디 x 오프화이트..., 후디x오프화이트, null",
+                "후디 x 오프 화이트..., 후디x오프화이트, null",
+                "후디 x 오프화이트 자..., 후디x오프화이트자, null"
+            })
+    @DisplayName("협업 표기 x 뒤의 오프화이트는 브랜드 이름이라 색으로 보지 않는다")
+    void split_offWhiteAfterCollaboration_isNotColor(String name, String key, String colorName) {
+        assertThat(ColorRule.split(name)).isEqualTo(new ColorlessName(key, colorName));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            nullValues = "null",
+            value = {
+                "니트 딥블루, 니트, 딥블루",
+                "딥블루 니트, 니트, 딥블루",
+                "니트 페일핑크, 니트, 페일핑크",
+                "니트 웜그레이, 니트, 웜그레이",
+                "Knit Darkblue, knit, Darkblue",
+                "니트 라이트 딥블루, 니트, 라이트 딥블루",
+                // 꾸밈말을 두 개까지 붙여 쓴다
+                "니트 다크애쉬그레이, 니트, 다크애쉬그레이",
+                "니트 라이트웜그레이, 니트, 라이트웜그레이",
+                "딥다크레드 니트, 니트, 딥다크레드",
+                "니트 (딥그린/블랙) 기모, 니트기모, 딥그린/블랙",
+                "에어 - 딥블루:팬텀, 에어, 딥블루",
+                // 자리에 따라 색인 말
+                "니트 다크크림, 니트, 다크크림",
+                "니트 (다크크림) 기모, 니트기모, 다크크림",
+                "다크크림 니트, 다크크림니트, null",
+                "다크크림 화이트 니트, 니트, 다크크림 화이트",
+                "니트 (다크크림/골드) 기모, 니트기모, 다크크림/골드",
+                // 색이 아닌 말
+                "딥블루종, 딥블루종, null",
+                "헤비딥블루 니트, 헤비딥블루니트, null",
+                "딥블루 라벨 니트, 딥블루라벨니트, null",
+                "라이트다운 재킷, 라이트다운재킷, null",
+                "니트 딥블루..., 니트딥블루, null"
+            })
+    @DisplayName("꾸밈말을 색에 붙여 써도 띄어 쓴 것과 똑같이 함께 뺀다")
+    void split_modifierAttachedToColor_isRemovedTogether(
+            String name, String key, String colorName) {
+        assertThat(ColorRule.split(name)).isEqualTo(new ColorlessName(key, colorName));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"데님", "체리", "루비", "아이스"})
     @DisplayName("소재나 무늬로도 쓰는 말은 색으로 보지 않는다")
     void split_ambiguousWords_areNotColors(String word) {
@@ -307,6 +385,18 @@ class ColorRuleTest {
                         " /",
                         "컬러 ",
                         "블랙 라벨 ",
+                        "딥",
+                        "딥블루 ",
+                        "딥크림 ",
+                        "다크크림 ",
+                        "(다크크림/",
+                        "다크애쉬 ",
+                        "x ",
+                        "x 오프화이트 ",
+                        "블랙 x ",
+                        "블랙 x 오프 ",
+                        "×오프화이트",
+                        "크림 × ",
                         "ﷺ",
                         "⑴")
                 .flatMap(
@@ -330,7 +420,7 @@ class ColorRuleTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"다크 ", "크림,", "(크림 ", "1 "})
+    @ValueSource(strings = {"다크 ", "애쉬 ", "스톤 ", "다크애쉬 ", "다크크림 ", "크림,", "(크림 ", "1 "})
     @DisplayName("반복한 이름 200개를 한 번에 담아도 2초 안에 끝난다")
     void split_200HostileNames_finishQuickly(String part) {
         String name = fill(part, 199) + "니";
