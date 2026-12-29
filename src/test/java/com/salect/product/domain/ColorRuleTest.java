@@ -166,7 +166,33 @@ class ColorRuleTest {
                 "틸",
                 "Magenta",
                 "Terracotta",
-                "Greige"
+                "Greige",
+                "오프화이트",
+                "라이트그레이",
+                "다크그레이",
+                "다크네이비",
+                "라이트블루",
+                "다크블루",
+                "다크브라운",
+                "라이트베이지",
+                "라이트핑크",
+                "다크그린",
+                "네이비블루",
+                "인디핑크",
+                "더스티핑크",
+                "차콜그레이",
+                "챠콜그레이",
+                "아이스블루",
+                "로얄블루",
+                "로열블루",
+                "베이비핑크",
+                "베이비블루",
+                "에끄루",
+                "은색",
+                "금색",
+                "크림색",
+                "상아색",
+                "Offwhite"
             })
     @DisplayName("덜 쓰이는 색 이름과 \"색\"을 붙인 표기도 이름 어디에 있든 색으로 본다")
     void split_otherColorWords_areColors(String color) {
@@ -175,7 +201,39 @@ class ColorRuleTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"버터", "바닐라", "모스", "스카이", "하늘", "소라"})
+    @ValueSource(
+            strings = {
+                "버터",
+                "바닐라",
+                "모스",
+                "스카이",
+                "하늘",
+                "소라",
+                "세이지",
+                "살구",
+                "카라멜",
+                "캐멀",
+                "캐멜",
+                "브론즈",
+                "브릭",
+                "아쿠아",
+                "그라파이트",
+                "건메탈",
+                "오트",
+                "멀티",
+                "Butter",
+                "Vanilla",
+                "Moss",
+                "Sky",
+                "Sage",
+                "Caramel",
+                "Bronze",
+                "Brick",
+                "Aqua",
+                "Graphite",
+                "Gunmetal",
+                "Multi"
+            })
     @DisplayName("색이 아닌 뜻으로도 쓰는 말은 괄호 안, 이름 끝, 다른 색 바로 앞에서만 색으로 본다")
     void split_positionalWords_areColorsOnlyInPlace(String word) {
         assertThat(ColorRule.split("니트 " + word)).isEqualTo(new ColorlessName("니트", word));
@@ -183,9 +241,10 @@ class ColorRuleTest {
                 .isEqualTo(new ColorlessName("니트기모", word));
         assertThat(ColorRule.split(word + " 그린 니트"))
                 .isEqualTo(new ColorlessName("니트", word + " 그린"));
-        assertThat(ColorRule.split(word + " 니트")).isEqualTo(new ColorlessName(word + "니트", null));
+        assertThat(ColorRule.split(word + " 니트"))
+                .isEqualTo(new ColorlessName(ColorRule.fold(word) + "니트", null));
         assertThat(ColorRule.split("니트 " + word + "..."))
-                .isEqualTo(new ColorlessName("니트" + word, null));
+                .isEqualTo(new ColorlessName("니트" + ColorRule.fold(word), null));
     }
 
     @ParameterizedTest
