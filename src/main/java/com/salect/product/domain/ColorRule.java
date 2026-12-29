@@ -30,15 +30,20 @@ public final class ColorRule {
     private static final String SYMBOLS = "[^\\p{L}\\p{N}]*+";
     private static final String SYMBOLS_IN_BRACKETS = "[^\\p{L}\\p{N}()]";
 
-    private static final String COLOR = anyOf(ColorWords.KOREAN, ColorWords.ENGLISH);
+    // "딥블루", "다크애쉬그레이"처럼 색에 붙여 쓴 꾸밈말. 두 개까지 받는다
+    private static final String ATTACHED_MODIFIER =
+            anyOf(ColorWords.MODIFIER_KOREAN, ColorWords.MODIFIER_ENGLISH) + "{0,2}";
+    private static final String COLOR =
+            ATTACHED_MODIFIER + anyOf(ColorWords.KOREAN, ColorWords.ENGLISH);
     private static final String POSITIONAL =
-            anyOf(ColorWords.POSITIONAL_KOREAN, ColorWords.POSITIONAL_ENGLISH);
+            ATTACHED_MODIFIER + anyOf(ColorWords.POSITIONAL_KOREAN, ColorWords.POSITIONAL_ENGLISH);
     private static final String MODIFIER =
-            anyOf(
-                    ColorWords.MODIFIER_KOREAN,
-                    ColorWords.MODIFIER_ENGLISH,
-                    ColorWords.POSITIONAL_KOREAN,
-                    ColorWords.POSITIONAL_ENGLISH);
+            "(?:"
+                    + POSITIONAL
+                    + "|"
+                    + anyOf(ColorWords.MODIFIER_KOREAN, ColorWords.MODIFIER_ENGLISH)
+                    + ")";
+    // (?>)로 묶지 않는다. 자바는 (?:)의 반복에서만 이미 실패한 자리를 기억해 건너뛰므로, 묶으면 "다크 다크 ..."가 느려진다
     private static final String MODIFIERS =
             "(?:" + WORD_START + MODIFIER + "[\\s-]++)*" + WORD_START;
 
@@ -57,7 +62,7 @@ public final class ColorRule {
                     "(?<=\\d)(" + anyOf(ColorWords.ENGLISH) + ")" + WORD_END + NOT_PROPER_NAME);
     private static final Pattern POSITIONAL_IN_BRACKETS =
             Pattern.compile(
-                    "\\(%1$s*+((?:%2$s%3$s%1$s++)*%2$s%4$s)%1$s*+\\)"
+                    "\\(%1$s*+((?>%2$s%3$s%1$s++)*%2$s%4$s)%1$s*+\\)"
                             .formatted(SYMBOLS_IN_BRACKETS, WORD_START, MODIFIER, POSITIONAL));
     private static final Pattern POSITIONAL_AT_END =
             Pattern.compile("(" + MODIFIERS + POSITIONAL + ")" + SYMBOLS + "$");
@@ -73,8 +78,23 @@ public final class ColorRule {
                             + WORD_END
                             + NOT_PROPER_NAME);
 
-    // 마지막 낱말을 가려 둘 글자. 색 목록의 어느 말과도 맞지 않는 글자여야 한다
-    private static final String HIDDEN = "x";
+    // "브랜드 x 오프화이트"의 오프화이트는 협업한 브랜드 이름이다. x 앞이 색이면(1번 그룹) 색을 나열한 것이다.
+    // 글자 x와 달리 기호 ×는 앞말에 붙여 써도 협업 표기다
+    private static final Pattern OFF_WHITE_AFTER_X =
+            Pattern.compile(
+                    "(?:"
+                            + WORD_START
+                            + "("
+                            + COLOR
+                            + "|"
+                            + POSITIONAL
+                            + ")[\\s)\\]]*+)?(?:"
+                            + WORD_START
+                            + "x|×)[\\s(\\[]*+(오프[\\s-]*+화이트|off[\\s-]*+white)"
+                            + WORD_END);
+
+    // 색으로 보지 않을 낱말을 가려 둘 글자. 색 목록의 어느 말과도 맞지 않는 글자여야 한다
+    private static final char HIDDEN = 'x';
 
     private static final Pattern WORD_CHARACTER = Pattern.compile("[\\p{L}\\p{N}\\p{M}]");
     private static final Pattern LETTER_OR_NUMBER = Pattern.compile("[\\p{L}\\p{N}]");
@@ -131,7 +151,7 @@ public final class ColorRule {
         int start = textIndexOf(nameStart);
         int end = textIndexOf(nameEnd);
         String lastWord = text.substring(start, end);
-        text.replace(start, end, HIDDEN.repeat(end - start));
+        hide(start, end);
         removeColors();
         text.replace(start, end, lastWord);
     }
@@ -149,6 +169,21 @@ public final class ColorRule {
     }
 
     private void removeColors() {
+        List<MatchResult> brands =
+                OFF_WHITE_AFTER_X
+                        .matcher(text.toString())
+                        .results()
+                        .filter(match -> match.group(1) == null)
+                        .toList();
+        brands.forEach(brand -> hide(brand.start(2), brand.end(2)));
+        removeVisibleColors();
+        // 색 목록의 꼬리로 이미 지운 자리는 되돌리지 않는다
+        brands.stream()
+                .filter(brand -> text.charAt(brand.start(2)) == HIDDEN)
+                .forEach(brand -> text.replace(brand.start(2), brand.end(2), brand.group(2)));
+    }
+
+    private void removeVisibleColors() {
         blankAll(PRODUCT_CODE);
         removeAll(COLOR_COUNT);
         blankAll(COLOR_ADDED);
@@ -220,6 +255,10 @@ public final class ColorRule {
             isFound = true;
         }
         return isFound;
+    }
+
+    private void hide(int start, int end) {
+        text.replace(start, end, Character.toString(HIDDEN).repeat(end - start));
     }
 
     // 지운 자리를 공백으로 남겨 앞뒤 말이 붙지 않고 sources의 자리도 그대로 맞게 한다

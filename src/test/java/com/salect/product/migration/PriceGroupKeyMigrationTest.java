@@ -95,17 +95,17 @@ class PriceGroupKeyMigrationTest {
     }
 
     @Test
-    @DisplayName("V16까지 적용된 DB의 상품은 늘어난 색 단어로 다시 계산한다")
-    void startServer_afterV16_recalculates() {
+    @DisplayName("V17까지 적용된 DB의 상품은 바뀐 색 규칙으로 다시 계산한다")
+    void startServer_afterV17_recalculates() {
         insertProduct("브랜드", "니트 블랙");
-        insertProduct("브랜드", "니트 버터");
+        insertProduct("브랜드", "니트 딥블루");
         startServer();
-        jdbc.update("delete from flyway_schema_history where version = '17'");
-        jdbc.update("update products set price_group_key = 'old' where name = '니트 버터'");
+        jdbc.update("delete from flyway_schema_history where version = '18'");
+        jdbc.update("update products set price_group_key = 'old' where name = '니트 딥블루'");
 
         startServer();
 
-        assertThat(keyOf("니트 버터")).isEqualTo(keyOf("니트 블랙"));
+        assertThat(keyOf("니트 딥블루")).isEqualTo(keyOf("니트 블랙"));
     }
 
     @Test
@@ -135,7 +135,7 @@ class PriceGroupKeyMigrationTest {
                                 String.class))
                 .containsExactly(
                         "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14",
-                        "15", "16", "17");
+                        "15", "16", "17", "18");
     }
 
     private static void startServer() {
