@@ -53,7 +53,11 @@ class SampleCombinationServiceTest {
     @Test
     @DisplayName("조건이 모두 같은 상품은 먼저 보낸 것부터 담는다")
     void recommend_equalItems_prefersFirst() {
-        SampleCombinationsResponse response = recommend("니트", "바지");
+        // 예산으로 둘을 함께 살 수 없다
+        SampleCombinationsResponse response =
+                recommend(
+                        item("니트", ProductCategory.TOP, 60_000, null),
+                        item("바지", ProductCategory.TOP, 60_000, null));
 
         assertThat(response.combinations())
                 .hasSize(3)
@@ -64,8 +68,25 @@ class SampleCombinationServiceTest {
                                         .containsExactly(0));
     }
 
-    /** 둘은 살 수 없는 60,000원짜리 상품들. */
-    private SampleCombinationsResponse recommend(String... names) {
+    @Test
+    @DisplayName("예시 상품이 섞이지 않으면 가장 싼 상품도 고정하지 않는다")
+    void recommend_withoutSamples_doesNotPin() {
+        SampleCombinationsResponse response =
+                recommend(
+                        item("양말", ProductCategory.ACCESSORY, 10_000, null),
+                        item("니트", ProductCategory.TOP, 60_000, 50_000),
+                        item("바지", ProductCategory.PANTS, 60_000, 50_000));
+
+        assertThat(response.combinations())
+                .hasSize(3)
+                .allSatisfy(
+                        combination ->
+                                assertThat(combination.items())
+                                        .extracting(SampleCombinationItemResponse::requestIndex)
+                                        .containsExactly(1, 2));
+    }
+
+    private SampleCombinationsResponse recommend(SampleCombinationItemRequest... requested) {
         given(inputReader.read(any(), eq(clock.instant())))
                 .willAnswer(
                         invocation -> {
@@ -76,13 +97,12 @@ class SampleCombinationServiceTest {
                                     items.stream().map(item -> noRecord()).toList(),
                                     List.of());
                         });
-        return service.recommend(
-                List.of(names).stream()
-                        .map(
-                                name ->
-                                        new SampleCombinationItemRequest(
-                                                "브랜드", name, ProductCategory.TOP, 60_000, null))
-                        .toList());
+        return service.recommend(List.of(requested));
+    }
+
+    private static SampleCombinationItemRequest item(
+            String name, ProductCategory category, int salePrice, Integer couponPrice) {
+        return new SampleCombinationItemRequest("브랜드", name, category, salePrice, couponPrice);
     }
 
     private static PriceComparison noRecord() {

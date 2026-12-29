@@ -89,7 +89,7 @@ class SampleCombinationFlowTest {
 
     @ParameterizedTest
     @ValueSource(ints = {0, 1, 3, 9, 10, 11, 30, 100})
-    @DisplayName("같은 상품을 담은 등급 없는 회원(예산 10만 원)의 추천 조합과 금액·쿠폰·상품이 같다")
+    @DisplayName("같은 상품을 담고 같은 상품을 고정한 등급 없는 회원(예산 10만 원)의 추천 조합과 금액·쿠폰·상품이 같다")
     void sample_sameProducts_equalsMemberRecommendation(int requestedCount) throws Exception {
         addCoupon("three", 5_000, 3, null);
         addCoupon("expensive", 9_000, null, 90_000);
@@ -107,7 +107,9 @@ class SampleCombinationFlowTest {
                 all.add(item);
             }
         }
-        JsonNode member = recommendToMember(all);
+        // 보낸 상품 중에는 0번이 가장 싸다. 예시 상품이 섞이지 않으면 고정하지 않는다
+        boolean isPinned = requestedCount > 0 && requestedCount < 10;
+        JsonNode member = recommendToMember(all, isPinned ? "보낸 상품 0 네이비" : null);
         assertThat(sample.get("status").asString()).isEqualTo("RECOMMENDED");
         for (String field :
                 List.of("status", "budget", "isCartCouponAvailable", "isSameForAllKinds")) {
@@ -115,6 +117,93 @@ class SampleCombinationFlowTest {
         }
         assertThat(comparable(sample)).isEqualTo(comparable(member));
         assertThat(comparable(sample).toString()).contains("expectedPrice", "cartCoupon");
+    }
+
+    @Test
+    @DisplayName("더 싼 예시 상품이 많아도 보낸 상품 1개를 세 조합에 모두 넣는다")
+    void sample_oneItem_isInAllCombinations() throws Exception {
+        assertPinned(0, List.of(item("브랜드", "보낸 상품", "TOP", 30_000)));
+    }
+
+    @Test
+    @DisplayName("여러 개를 보내면 쿠폰 적용가까지 반영해 가장 싼 1개를 세 조합에 모두 넣는다")
+    void sample_severalItems_pinsCheapest() throws Exception {
+        assertPinned(
+                2,
+                List.of(
+                        item("브랜드", "비싼 상품", "TOP", 101_000),
+                        item("브랜드", "보낸 상품 1", "TOP", 49_900),
+                        item("브랜드", "보낸 상품 2", "TOP", 50_000).put("couponPrice", 49_500)));
+    }
+
+    @Test
+    @DisplayName("가격이 같으면 먼저 보낸 상품을 고정한다")
+    void sample_samePrice_pinsFirst() throws Exception {
+        assertPinned(
+                0,
+                List.of(
+                        item("브랜드", "보낸 상품 1", "TOP", 60_000),
+                        item("브랜드", "보낸 상품 2", "TOP", 60_000)));
+    }
+
+    @Test
+    @DisplayName("더 싼 상품이 예산을 넘으면 건너뛰고, 행사 쿠폰을 써야 예산에 드는 상품을 고정한다")
+    void sample_affordableOnlyWithCoupon_isPinned() throws Exception {
+        addCoupon("expensive", 9_000, null, 105_000);
+
+        assertPinned(
+                1,
+                List.of(
+                        item("브랜드", "쿠폰을 못 쓰는 상품", "TOP", 101_000),
+                        item("브랜드", "쿠폰을 쓰는 상품", "TOP", 105_000)));
+    }
+
+    @Test
+    @DisplayName("쿠폰 없이 예산과 가격이 같은 상품도 고정한다")
+    void sample_priceEqualToBudget_isPinned() throws Exception {
+        assertPinned(0, List.of(item("브랜드", "보낸 상품", "TOP", 100_000)));
+    }
+
+    @Test
+    @DisplayName("나중에 보낸 상품을 고정해도 조합의 상품은 보낸 순서대로다")
+    void sample_laterItemPinned_keepsRequestOrder() throws Exception {
+        List<ObjectNode> requested =
+                List.of(
+                        item("브랜드", "많이 할인한 상품", "TOP", 50_000).put("couponPrice", 40_000),
+                        item("브랜드", "고정할 상품", "TOP", 30_000));
+
+        assertPinned(1, requested);
+        JsonNode maxDiscount = read(sample(requested)).get("combinations").get(0);
+        assertThat(maxDiscount.get("items"))
+                .filteredOn(item -> !item.get("isSample").asBoolean())
+                .extracting(item -> item.get("requestIndex").asInt())
+                .containsExactly(0, 1);
+    }
+
+    @Test
+    @DisplayName("고정한 상품을 여러 번 보냈으면 마지막 것의 번호와 값을 준다")
+    void sample_duplicatePinnedItem_hasLastRequestIndex() throws Exception {
+        assertPinned(
+                2,
+                List.of(
+                        item("브랜드", "보낸 상품", "TOP", 30_000),
+                        item("브랜드", "비싼 상품", "TOP", 80_000),
+                        item("브랜드", "보낸 상품", "TOP", 31_000)));
+    }
+
+    @Test
+    @DisplayName("보낸 상품이 모두 예산을 넘으면 예시 상품으로만 추천한다")
+    void sample_allRequestedTooExpensive_recommendsSamplesOnly() throws Exception {
+        JsonNode response = read(sample(List.of(item("브랜드", "비싼 상품", "TOP", 100_001))));
+
+        assertThat(response.get("status").asString()).isEqualTo("RECOMMENDED");
+        assertThat(response.get("combinations"))
+                .hasSize(3)
+                .allSatisfy(
+                        combination ->
+                                assertThat(combination.get("items"))
+                                        .isNotEmpty()
+                                        .allMatch(item -> item.get("isSample").asBoolean()));
     }
 
     @Test
@@ -181,7 +270,7 @@ class SampleCombinationFlowTest {
     void sample_anyProducts_doesNotChangeDatabase() throws Exception {
         addPriceRecords("브랜드", "보낸 상품 0 블랙", 90_000, 80_000);
         jdbc.update("update products set price_group_key = null");
-        recommendToMember(List.of(item("브랜드", "보낸 상품 1", "TOP", 10_000)));
+        recommendToMember(List.of(item("브랜드", "보낸 상품 1", "TOP", 10_000)), null);
         TreeMap<String, String> before = snapshot();
         assertThat(before).containsKeys("products", "price_records", "wishlist_items", "sequences");
 
@@ -271,6 +360,30 @@ class SampleCombinationFlowTest {
         }
     }
 
+    /** 추천한 세 조합에 모두 requestIndex번 상품이 보낸 값으로 들어 있다. */
+    private void assertPinned(int requestIndex, List<ObjectNode> requested) throws Exception {
+        JsonNode response = read(sample(requested).andExpect(status().isOk()));
+
+        assertThat(response.get("status").asString()).isEqualTo("RECOMMENDED");
+        assertThat(response.get("combinations"))
+                .extracting(combination -> combination.get("kind").asString())
+                .containsExactly("MAX_DISCOUNT", "MAX_COUNT", "VARIETY");
+        assertThat(response.get("combinations"))
+                .allSatisfy(
+                        combination ->
+                                assertThat(combination.get("items"))
+                                        .extracting(
+                                                item -> item.get("requestIndex").asInt(-1),
+                                                item -> item.get("salePrice").asInt())
+                                        .contains(
+                                                tuple(
+                                                        requestIndex,
+                                                        requested
+                                                                .get(requestIndex)
+                                                                .get("salePrice")
+                                                                .asInt())));
+    }
+
     /** 0번은 처음 보는 색, 짝수 번은 쿠폰가가 있고, 분류와 가격이 섞여 있다. 100원 단위로 서로 다른 가격이다. */
     private static List<ObjectNode> requested(int count) {
         String[] categories = {"TOP", "OUTER", "PANTS", "SHOES", "BAG", "ETC"};
@@ -297,8 +410,9 @@ class SampleCombinationFlowTest {
                 .put("salePrice", salePrice);
     }
 
-    /** 회원이 담기 API로 상품을 담고 받은 추천 조합. 위시리스트는 나중에 담은 상품이 앞이라 거꾸로 담는다. */
-    private JsonNode recommendToMember(List<? extends JsonNode> items) throws Exception {
+    /** 회원이 담기 API로 상품을 담고 받은 추천 조합. 위시리스트는 나중에 담은 상품이 앞이라 거꾸로 담는다. 고정하지 않으면 mustBuyName은 null이다. */
+    private JsonNode recommendToMember(List<? extends JsonNode> items, String mustBuyName)
+            throws Exception {
         Long userId =
                 jdbc.queryForObject(
                         "insert into users (budget, created_at, updated_at)"
@@ -313,6 +427,15 @@ class SampleCombinationFlowTest {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(body(latestFirst)))
                 .andExpect(status().is2xxSuccessful());
+        if (mustBuyName != null) {
+            int pinned =
+                    jdbc.update(
+                            "update wishlist_items set is_must_buy = true where user_id = ?"
+                                    + " and product_id = (select id from products where name = ?)",
+                            userId,
+                            mustBuyName);
+            assertThat(pinned).isEqualTo(1);
+        }
         return read(
                 mockMvc.perform(
                                 get("/api/v1/combinations/recommendations")

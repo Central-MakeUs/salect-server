@@ -28,7 +28,9 @@ public class SampleCombinationService {
         SampleCombinationInput input = inputReader.read(sampleProducts.fill(requested), now);
         Recommendation recommendation =
                 Recommendation.of(
-                        properties.budget(), input.toCombinationItems(), input.toCartDiscount());
+                        properties.budget(),
+                        input.toCombinationItems(properties.budget()),
+                        input.toCartDiscount());
         return new SampleCombinationsResponse(
                 recommendation.status(),
                 now,
