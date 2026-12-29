@@ -95,6 +95,20 @@ class PriceGroupKeyMigrationTest {
     }
 
     @Test
+    @DisplayName("V16까지 적용된 DB의 상품은 늘어난 색 단어로 다시 계산한다")
+    void startServer_afterV16_recalculates() {
+        insertProduct("브랜드", "니트 블랙");
+        insertProduct("브랜드", "니트 버터");
+        startServer();
+        jdbc.update("delete from flyway_schema_history where version = '17'");
+        jdbc.update("update products set price_group_key = 'old' where name = '니트 버터'");
+
+        startServer();
+
+        assertThat(keyOf("니트 버터")).isEqualTo(keyOf("니트 블랙"));
+    }
+
+    @Test
     @DisplayName("새 버전이 적용된 DB에서 V3까지만 아는 이전 버전도 Flyway 검증을 통과한다")
     void validate_byPreviousVersion_succeeds(@TempDir Path previousMigrations) throws IOException {
         for (String file :
@@ -121,7 +135,7 @@ class PriceGroupKeyMigrationTest {
                                 String.class))
                 .containsExactly(
                         "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14",
-                        "15", "16");
+                        "15", "16", "17");
     }
 
     private static void startServer() {

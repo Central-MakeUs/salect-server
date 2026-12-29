@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 class PriceGroupKeyTest {
 
     private static final String RULE_HASH =
-            "59b9d34498fdba7e7d996d72b854963d7deb65ff8cbb6c4b24e921c22331001f";
+            "1d34b2c1be1139c1cd005a82ce0af2f7066d01fbf443b03408bd564a352c8c88";
 
     @Test
     @DisplayName("브랜드가 같고 색만 다르면 같다. 영문 대소문자와 전각·반각은 구분하지 않는다")

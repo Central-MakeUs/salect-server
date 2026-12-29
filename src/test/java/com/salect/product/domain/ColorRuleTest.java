@@ -132,9 +132,67 @@ class ColorRuleTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "검은색", "하얀색", "흑색", "백색", "먹색", "쥐색", "그레이지", "곤색", "소라색", "코발트", "터콰이즈",
-                "청록", "청록색", "연두", "연두색", "자주색", "살구색", "마젠타", "마룬", "테라코타", "노랑색", "빨강색",
-                "파랑색", "베이지색", "카키색", "Teal", "Turquoise", "Cobalt", "Maroon", "코발트 블루", "다크 청록색"
+                "검은색",
+                "하얀색",
+                "흑색",
+                "백색",
+                "먹색",
+                "쥐색",
+                "그레이지",
+                "곤색",
+                "소라색",
+                "코발트",
+                "터콰이즈",
+                "청록",
+                "청록색",
+                "연두",
+                "연두색",
+                "자주색",
+                "살구색",
+                "마젠타",
+                "마룬",
+                "테라코타",
+                "노랑색",
+                "빨강색",
+                "파랑색",
+                "베이지색",
+                "카키색",
+                "Teal",
+                "Turquoise",
+                "Cobalt",
+                "Maroon",
+                "코발트 블루",
+                "다크 청록색",
+                "틸",
+                "Magenta",
+                "Terracotta",
+                "Greige",
+                "오프화이트",
+                "라이트그레이",
+                "다크그레이",
+                "다크네이비",
+                "라이트블루",
+                "다크블루",
+                "다크브라운",
+                "라이트베이지",
+                "라이트핑크",
+                "다크그린",
+                "네이비블루",
+                "인디핑크",
+                "더스티핑크",
+                "차콜그레이",
+                "챠콜그레이",
+                "아이스블루",
+                "로얄블루",
+                "로열블루",
+                "베이비핑크",
+                "베이비블루",
+                "에끄루",
+                "은색",
+                "금색",
+                "크림색",
+                "상아색",
+                "Offwhite"
             })
     @DisplayName("덜 쓰이는 색 이름과 \"색\"을 붙인 표기도 이름 어디에 있든 색으로 본다")
     void split_otherColorWords_areColors(String color) {
@@ -143,7 +201,54 @@ class ColorRuleTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"데님", "버터", "바닐라", "체리", "루비", "모스", "스카이", "아이스", "하늘", "소라"})
+    @ValueSource(
+            strings = {
+                "버터",
+                "바닐라",
+                "모스",
+                "스카이",
+                "하늘",
+                "소라",
+                "세이지",
+                "살구",
+                "카라멜",
+                "캐멀",
+                "캐멜",
+                "브론즈",
+                "브릭",
+                "아쿠아",
+                "그라파이트",
+                "건메탈",
+                "오트",
+                "멀티",
+                "Butter",
+                "Vanilla",
+                "Moss",
+                "Sky",
+                "Sage",
+                "Caramel",
+                "Bronze",
+                "Brick",
+                "Aqua",
+                "Graphite",
+                "Gunmetal",
+                "Multi"
+            })
+    @DisplayName("색이 아닌 뜻으로도 쓰는 말은 괄호 안, 이름 끝, 다른 색 바로 앞에서만 색으로 본다")
+    void split_positionalWords_areColorsOnlyInPlace(String word) {
+        assertThat(ColorRule.split("니트 " + word)).isEqualTo(new ColorlessName("니트", word));
+        assertThat(ColorRule.split("니트 (" + word + ") 기모"))
+                .isEqualTo(new ColorlessName("니트기모", word));
+        assertThat(ColorRule.split(word + " 그린 니트"))
+                .isEqualTo(new ColorlessName("니트", word + " 그린"));
+        assertThat(ColorRule.split(word + " 니트"))
+                .isEqualTo(new ColorlessName(ColorRule.fold(word) + "니트", null));
+        assertThat(ColorRule.split("니트 " + word + "..."))
+                .isEqualTo(new ColorlessName("니트" + ColorRule.fold(word), null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"데님", "체리", "루비", "아이스"})
     @DisplayName("소재나 무늬로도 쓰는 말은 색으로 보지 않는다")
     void split_ambiguousWords_areNotColors(String word) {
         assertThat(ColorRule.split("니트 " + word)).isEqualTo(new ColorlessName("니트" + word, null));
