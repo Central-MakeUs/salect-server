@@ -27,7 +27,7 @@ public interface WishlistApiDocs {
 
                     - ADDED: 새로 담았다.
                     - ALREADY_IN: 이미 담겨 있다. capturedAt이 지금 가격보다 나중일 때만 가격과 분류를 바꾸고,
-                      (새 분류가 ETC면 분류는 그대로 둔다) 판매가가 바뀌었으면 previousSalePrice에 이전 판매가를 준다.
+                      판매가가 바뀌었으면 previousSalePrice에 이전 판매가를 준다.
 
                     화면에서 이름 끝이 "..."으로 잘렸으면 읽은 이름을 "..."까지 그대로 name에 보낸다. 끝이 점 두 개 이상이거나
                     말줄임표(…, ⋯)면 잘린 이름이고, 끝을 "..."으로 맞춰 저장한다. 결과가 요청 순서인 것은 같다.
@@ -42,7 +42,13 @@ public interface WishlistApiDocs {
                       previousSalePrice와 results[].priceCheck는 null이다.
                       판매가가 같은데 couponPrice를 보내지 않으면 저장된 couponPrice를 그대로 둔다.
 
-                    category를 보내지 않으면 ETC다. capturedAt은 2020-01-01T00:00:00Z부터 받는다.
+                    category를 보내지 않거나 null이나 ETC로 보내면 서버가 분류를 채워 item.category에 준다.
+                    - 같은 상품에서 앱이 가장 많이 읽은 분류, 상품명 속 단어 순서로 찾고, 찾지 못하면 ETC다.
+                    - 채운 분류는 다시 캡처할 때 읽은 분류로 바뀐다. 이번에도 읽지 못했거나, 잘린 이름으로 담은 상품의
+                      전체 이름을 알게 되면 다시 채운다. 앱이 읽은 분류는 읽지 못한 캡처로 바뀌지 않는다.
+                    - 사용자가 PATCH로 바꾼 분류는 다시 캡처해도 바뀌지 않는다.
+
+                    capturedAt은 2020-01-01T00:00:00Z부터 받는다.
                     찍은 날짜를 모르면 capturedAt을 보내지 않거나 null로 보낸다. 서버 시각에 캡처한 것으로 보고 담는다.
                     캡처를 편집한 흔적이 있으면 isEdited를 true로 보낸다. 보내지 않거나 null이면 false다.
                     상품명이나 가격을 사용자가 직접 입력했으면 isManualInput을 true로 보낸다.
@@ -188,6 +194,8 @@ public interface WishlistApiDocs {
                     지금과 같은 salePrice를 보내면 고친 것으로 보지 않는다.
                     응답의 priceCheck는 salePrice를 고쳤으면 null이고, 다른 값만 고쳤으면 그대로다. 뜻은 위시리스트 조회와 같다.
                     optionText는 빈 문자열을 보내면 지운다.
+                    category를 보내면 다시 캡처해도 그 분류가 바뀌지 않는다. ETC로도 바꿀 수 있고, 지금과 다른 분류로 바꾸면
+                    subCategory는 비운다. 보내지 않거나 null이면 그대로 둔다.
                     없는 상품과 남의 상품은 똑같이 W001이다.""")
     @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE, ErrorCode.WISHLIST_ITEM_NOT_FOUND})
     WishlistItemResponse update(Long userId, Long itemId, WishlistUpdateRequest request);

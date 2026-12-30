@@ -46,6 +46,10 @@ public class WishlistItem extends BaseTimeEntity {
     @Column(nullable = false)
     private ProductCategory category;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private CategorySource categorySource;
+
     private String subCategory;
 
     private String optionText;
@@ -82,7 +86,7 @@ public class WishlistItem extends BaseTimeEntity {
             Long userId,
             Product product,
             String truncatedName,
-            ProductCategory category,
+            SourcedCategory category,
             String subCategory,
             int salePrice,
             Integer couponPrice,
@@ -93,7 +97,8 @@ public class WishlistItem extends BaseTimeEntity {
         this.userId = userId;
         this.product = product;
         this.truncatedName = truncatedName;
-        this.category = category;
+        this.category = category.category();
+        this.categorySource = category.source();
         this.subCategory = subCategory;
         this.salePrice = salePrice;
         this.couponPrice = couponPrice;
@@ -114,17 +119,19 @@ public class WishlistItem extends BaseTimeEntity {
         return truncatedName != null && product.isNameTruncated();
     }
 
-    /** 잘린 이름으로 담은 상품이 어느 상품인지 알게 됐다. */
-    public void linkTo(Product product) {
+    /** 잘린 이름으로 담은 상품이 어느 상품인지 알게 됐다. 잘린 이름으로 채운 분류는 그 상품의 분류(guessed)로 다시 채운다. */
+    public void linkTo(Product product, ProductCategory guessed) {
         this.product = product;
+        if (categorySource == CategorySource.GUESSED) {
+            this.category = guessed;
+        }
     }
 
     /**
-     * 다시 캡처한 가격과 분류를 반영한다. 늦게 도착한 옛 캡처가 새 값을 덮지 않도록, 지금 가격보다 나중 것만 받는다. 분류를 읽지 못한 캡처(ETC)는 기존 분류를
-     * 지우지 않는다.
+     * 다시 캡처한 가격과 분류를 반영한다. 늦게 도착한 옛 캡처가 새 값을 덮지 않도록, 지금 가격보다 나중 것만 받는다. 분류는 더 믿을 만한 기존 분류를 덮지 않는다.
      */
     public void recapture(
-            ProductCategory category,
+            SourcedCategory category,
             String subCategory,
             int salePrice,
             Integer couponPrice,
@@ -139,10 +146,20 @@ public class WishlistItem extends BaseTimeEntity {
         this.pricedAt = capturedAt;
         this.isPriceCheckNeeded = isPriceCheckNeeded;
         this.isRecordableOnConfirm = isRecordableOnConfirm;
-        if (category != ProductCategory.ETC) {
-            this.category = category;
+        if (category.source().canReplace(categorySource)) {
+            this.category = category.category();
+            this.categorySource = category.source();
             this.subCategory = subCategory;
         }
+    }
+
+    /** 회원이 분류를 바꾼다. 2단계 분류는 옛 분류의 것이라 비운다. 지금과 같은 분류를 골라도 회원이 정한 것으로 본다. */
+    public void changeCategory(ProductCategory category) {
+        if (category != this.category) {
+            this.category = category;
+            this.subCategory = null;
+        }
+        this.categorySource = CategorySource.EDITED;
     }
 
     /** 회원이 판매가를 고친다. 쿠폰가는 옛 판매가 기준이라 비우고, 캡처한 가격이 아니므로 확인도 기다리지 않는다. 지금과 같은 값이면 고친 것이 아니다. */

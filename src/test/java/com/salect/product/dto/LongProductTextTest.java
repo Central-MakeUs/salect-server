@@ -45,6 +45,7 @@ class LongProductTextTest {
                                 TOO_LONG, TOO_LONG, 1, null, LocalDate.of(2026, 12, 1)),
                         both),
                 Arguments.of(
-                        new WishlistUpdateRequest(TOO_LONG, null, null, null), List.of("name")));
+                        new WishlistUpdateRequest(TOO_LONG, null, null, null, null),
+                        List.of("name")));
     }
 }

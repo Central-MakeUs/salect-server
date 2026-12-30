@@ -294,7 +294,8 @@ class WishlistPriceCheckTest {
         Long itemId = add(item("니트", 30_000, "2026-12-20")).item().id();
 
         wishlistService.update(userId, itemId, price(30_000));
-        wishlistService.update(userId, itemId, new WishlistUpdateRequest("내 니트", null, null, null));
+        wishlistService.update(
+                userId, itemId, new WishlistUpdateRequest("내 니트", null, null, null, null));
         wishlistService.confirmPrice(userId, itemId, 30_000);
 
         assertThat(records()).containsExactly(USUAL_RECORD, "2026-12-20 30000 null USER_CONFIRMED");
@@ -587,8 +588,8 @@ class WishlistPriceCheckTest {
     void add_200Outliers_checksInBulk() {
         add(otherUserId, items200(60_000));
 
-        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(200 + 8);
-        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(8);
+        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(200 + 9);
+        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(9);
 
         assertThat(priceChecks(items200(30_000))).hasSize(200).containsOnly(USUALLY_60000);
         assertThat(records()).hasSize(200);
@@ -670,7 +671,7 @@ class WishlistPriceCheckTest {
 
         WishlistItemResponse renamed =
                 wishlistService.update(
-                        userId, itemId, new WishlistUpdateRequest("내 니트", null, "메모", true));
+                        userId, itemId, new WishlistUpdateRequest("내 니트", null, "메모", true, null));
 
         assertThat(renamed.name()).isEqualTo("내 니트");
         assertThat(renamed.priceCheck()).isEqualTo(USUALLY_60000);
@@ -801,7 +802,7 @@ class WishlistPriceCheckTest {
     }
 
     private static WishlistUpdateRequest price(int salePrice) {
-        return new WishlistUpdateRequest(null, salePrice, null, null);
+        return new WishlistUpdateRequest(null, salePrice, null, null, null);
     }
 
     // 한국 시각으로 그날 오전에 캡처한 것으로 본다

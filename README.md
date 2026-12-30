@@ -120,6 +120,7 @@ erDiagram
         varchar(200) truncated_name "끝이 잘린 이름으로 담았으면 그 이름. null 가능"
         varchar(200) custom_name "회원이 고친 이름. null 가능"
         varchar(20) category "1단계 분류"
+        varchar(20) category_source "CAPTURED, GUESSED, EDITED"
         varchar(30) sub_category "null 가능"
         varchar(50) option_text "색상 메모. null 가능"
         integer sale_price
