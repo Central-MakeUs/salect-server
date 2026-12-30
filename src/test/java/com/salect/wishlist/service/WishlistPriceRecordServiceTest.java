@@ -237,7 +237,7 @@ class WishlistPriceRecordServiceTest {
 
         WishlistItemResponse updated =
                 wishlistService.update(
-                        userId, mine, new WishlistUpdateRequest(null, 30_000, null, null));
+                        userId, mine, new WishlistUpdateRequest(null, 30_000, null, null, null));
 
         assertThat(updated.priceComparison())
                 .isEqualTo(
@@ -397,7 +397,7 @@ class WishlistPriceRecordServiceTest {
         add(otherUserId, "니트 그린", 60_000, "2026-12-02");
         Long itemId = add(userId, item("브랜드", "니트 블랙", salePrice, null, "2026-12-05", true)).id();
         wishlistService.update(
-                userId, itemId, new WishlistUpdateRequest("내 옷 레드", null, null, null));
+                userId, itemId, new WishlistUpdateRequest("내 옷 레드", null, null, null, null));
 
         WishlistPriceRecordsResponse response = priceRecordService.getPriceRecords(userId, itemId);
 
@@ -568,7 +568,8 @@ class WishlistPriceRecordServiceTest {
                         WishlistPriceRecordResponse::isAddedDay)
                 .containsExactlyInAnyOrder(tuple(40_000, false), tuple(50_000, true));
 
-        wishlistService.update(userId, itemId, new WishlistUpdateRequest(null, 30_000, null, null));
+        wishlistService.update(
+                userId, itemId, new WishlistUpdateRequest(null, 30_000, null, null, null));
         assertThat(priceRecordService.getPriceRecords(userId, itemId).records())
                 .extracting(WishlistPriceRecordResponse::isAddedDay)
                 .containsExactly(false, false);
@@ -738,7 +739,9 @@ class WishlistPriceRecordServiceTest {
 
         WishlistItemResponse renamed =
                 wishlistService.update(
-                        userId, added.id(), new WishlistUpdateRequest("내 옷 레드", null, null, null));
+                        userId,
+                        added.id(),
+                        new WishlistUpdateRequest("내 옷 레드", null, null, null, null));
 
         assertThat(added.colorName()).isEqualTo(expected);
         assertThat(renamed.name()).isEqualTo("내 옷 레드");

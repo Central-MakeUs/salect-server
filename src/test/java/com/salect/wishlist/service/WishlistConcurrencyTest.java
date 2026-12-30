@@ -238,7 +238,7 @@ class WishlistConcurrencyTest {
                                 wishlistService.update(
                                         userId,
                                         itemId,
-                                        new WishlistUpdateRequest("내 이름", null, null, null)));
+                                        new WishlistUpdateRequest("내 이름", null, null, null, null)));
 
         assertThat(results).doesNotHaveAnyElementsOfTypes(Exception.class);
         WishlistItemResponse saved = wishlistService.getItems(userId).items().getFirst();
@@ -318,7 +318,7 @@ class WishlistConcurrencyTest {
                                 wishlistService.update(
                                         userId,
                                         itemId,
-                                        new WishlistUpdateRequest(null, 450, null, null)));
+                                        new WishlistUpdateRequest(null, 450, null, null, null)));
 
         assertThat(results).hasOnlyElementsOfType(WishlistItemResponse.class);
         assertThat(wishlistService.getItems(userId).items().getFirst().salePrice()).isEqualTo(450);

@@ -20,7 +20,7 @@ import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/** 담기 전에, 캡처한 상품들의 공용 상품과 보통 가격을 한꺼번에 찾는다. 캡처가 몇 개든 SQL 수는 같다. */
+/** 담기 전에, 캡처한 상품들의 공용 상품과 보통 가격, 채울 분류를 한꺼번에 찾는다. 캡처가 몇 개든 SQL 수는 같다. */
 @Component
 @RequiredArgsConstructor
 class CapturedProductFinder {
@@ -28,6 +28,7 @@ class CapturedProductFinder {
     private final ProductService productService;
     private final TruncatedProductService truncatedProductService;
     private final PriceCheckService priceCheckService;
+    private final CategoryGuessFinder categoryGuessFinder;
 
     /** 없는 상품은 만든다. 같은 요청의 전체 이름 상품도 잘린 이름에 맞는 상품이 되도록 전체 이름부터 찾는다. */
     CapturedProducts find(List<Capture> captures, List<Screen> screens, WishlistItems items) {
@@ -40,11 +41,12 @@ class CapturedProductFinder {
                         (name, isMatched) ->
                                 isTruncatedNeeded(
                                         name, isMatched, captures, screens, fullNames, items));
+        Set<Long> productIds = productIds(fullNames.values(), truncatedNames, items);
         return new CapturedProducts(
                 fullNames,
                 truncatedNames,
-                priceCheckService.findUsualPrices(
-                        productIds(fullNames.values(), truncatedNames, items)));
+                priceCheckService.findUsualPrices(productIds),
+                categoryGuessFinder.find(productIds));
     }
 
     private Map<ProductCandidate, Product> findFullNames(List<Capture> captures) {
@@ -114,7 +116,7 @@ class CapturedProductFinder {
                                                                         screen.capturedAt())));
     }
 
-    /** 캡처한 가격을 견주게 될 수 있는 상품을 모두 모은다. */
+    /** 캡처한 가격을 견주거나 분류를 채우게 될 수 있는 상품을 모두 모은다. */
     private static Set<Long> productIds(
             Collection<Product> fullNames,
             Map<ProductCandidate, TruncatedProduct> truncatedNames,

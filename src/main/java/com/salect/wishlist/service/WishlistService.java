@@ -83,6 +83,9 @@ public class WishlistService {
         if (request.isMustBuy() != null) {
             item.changeMustBuy(request.isMustBuy());
         }
+        if (request.category() != null) {
+            item.changeCategory(request.category());
+        }
         return toResponses(List.of(item), grade).getFirst();
     }
 

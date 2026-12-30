@@ -95,7 +95,7 @@ class WishlistMisreadNameTest {
     @Test
     @DisplayName("회원이 고친 이름과 운영진이 등록한 이름은 적은 그대로 둔다")
     void typedNames_areKept() {
-        assertThat(new WishlistUpdateRequest("울 니트 챠골", null, null, null).name())
+        assertThat(new WishlistUpdateRequest("울 니트 챠골", null, null, null, null).name())
                 .isEqualTo("울 니트 챠골");
         assertThat(
                         new AdminPriceRecordItemRequest(

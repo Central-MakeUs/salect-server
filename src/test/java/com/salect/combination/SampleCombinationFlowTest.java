@@ -70,7 +70,7 @@ class SampleCombinationFlowTest {
              {"brand": "예시", "name": "가짜 치마", "category": "DRESS_SKIRT", "salePrice": 26000},\
              {"brand": "예시", "name": "가짜 양말", "category": "ACCESSORY", "salePrice": 7000},\
              {"brand": "예시", "name": "가짜 조끼", "category": "TOP", "salePrice": 38000},\
-             {"brand": "예시", "name": "가짜 벨트", "category": "ETC", "salePrice": 19000},\
+             {"brand": "예시", "name": "가짜 소품", "category": "ETC", "salePrice": 19000},\
              {"brand": "예시", "name": "가짜 장갑", "category": "ACCESSORY", "salePrice": 23000}]\
             """;
 

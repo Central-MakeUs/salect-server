@@ -75,6 +75,7 @@ erDiagram
         varchar(200) truncated_name "끝이 잘린 이름으로 담았으면 그 이름. null 가능"
         varchar(200) custom_name "회원이 고친 이름. null 가능"
         varchar(20) category "1단계 분류"
+        varchar(20) category_source "CAPTURED, GUESSED, EDITED"
         varchar(30) sub_category "null 가능"
         varchar(50) option_text "색상 메모. null 가능"
         integer sale_price
@@ -107,6 +108,7 @@ erDiagram
 ```
 
 - `products`는 모든 회원이 함께 쓴다. 회원이 고친 이름과 가격, 메모는 `wishlist_items`에만 남는다.
+- `category_source`는 분류가 어디서 왔는지다. `CAPTURED`는 앱이 읽은 것, `GUESSED`는 서버가 채운 것(ETC 포함), `EDITED`는 회원이 바꾼 것이다. 다른 회원의 분류를 채울 때는 `CAPTURED`만 쓴다.
 - `products`는 (`name`, `brand`)가 유일하다. `wishlist_items`는 `truncated_name`이 null일 때만 (`user_id`, `product_id`)가 유일하다. 잘린 이름만으로는 다른 상품인지 알 수 없어 같은 상품 행을 여러 번 담을 수 있다.
 - 이름이 "..."으로 잘린 `products` 행에는 가격을 기록하지 않고, 색만 다른 상품들의 `price_group_key`를 빌려 비교만 한다. 이유는 [ADR 0006](adr/0006-truncated-product-names.md)에 있다.
 - `price_records`에는 누가 기록했는지 알 수 있는 값을 넣지 않는다.

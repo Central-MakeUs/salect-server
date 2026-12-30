@@ -64,7 +64,9 @@ class WishlistFlowTest {
         String nextDay = now.minus(Duration.ofDays(1)).toString();
 
         ResultActions added = add(token, 52_000, firstDay);
-        added.andExpect(status().isOk()).andExpect(jsonPath("$.results[0].status").value("ADDED"));
+        added.andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].status").value("ADDED"))
+                .andExpect(jsonPath("$.results[0].item.category").value("TOP"));
         int itemId =
                 JsonPath.read(
                         added.andReturn().getResponse().getContentAsString(),
@@ -73,7 +75,7 @@ class WishlistFlowTest {
                 .andExpect(jsonPath("$.results[0].status").value("ALREADY_IN"))
                 .andExpect(jsonPath("$.results[0].previousSalePrice").value(52_000));
 
-        String update = "{\"name\": \"내 후드\", \"isMustBuy\": true}";
+        String update = "{\"name\": \"내 후드\", \"isMustBuy\": true, \"category\": \"BAG\"}";
         perform(otherToken, json(patch(PATH + "/" + itemId), update))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("W001"));
@@ -84,6 +86,7 @@ class WishlistFlowTest {
                 .andExpect(jsonPath("$.items[0].name").value("내 후드"))
                 .andExpect(jsonPath("$.items[0].salePrice").value(49_000))
                 .andExpect(jsonPath("$.items[0].isMustBuy").value(true))
+                .andExpect(jsonPath("$.items[0].category").value("BAG"))
                 .andExpect(jsonPath("$.items[0].addedAt").value(firstDay));
 
         perform(token, delete(PATH + "?ids=" + itemId)).andExpect(status().isNoContent());
@@ -329,7 +332,11 @@ class WishlistFlowTest {
                         jsonPath(SCHEMAS + "WishlistUpdateRequest.properties.keys()")
                                 .value(
                                         containsInAnyOrder(
-                                                "name", "salePrice", "optionText", "isMustBuy")))
+                                                "name",
+                                                "salePrice",
+                                                "optionText",
+                                                "isMustBuy",
+                                                "category")))
                 .andExpect(jsonPath(SCHEMAS + "WishlistUpdateRequest.required").doesNotExist())
                 .andExpect(
                         jsonPath(SCHEMAS + "WishlistPriceConfirmRequest.required")

@@ -358,7 +358,9 @@ class WishlistControllerTest {
     @Test
     @DisplayName("수정은 보낸 값만 넘기고 바뀐 상품을 준다")
     void update_partialBody_passesOnlySentFields() throws Exception {
-        given(wishlistService.update(42L, 1L, new WishlistUpdateRequest(null, null, "", true)))
+        given(
+                        wishlistService.update(
+                                42L, 1L, new WishlistUpdateRequest(null, null, "", true, null)))
                 .willReturn(ITEM);
 
         update("{\"optionText\": \"\", \"isMustBuy\": true}")
@@ -366,8 +368,26 @@ class WishlistControllerTest {
                 .andExpect(jsonPath("$.id").value(1));
     }
 
+    @Test
+    @DisplayName("수정할 분류를 넘긴다")
+    void update_category_isPassed() throws Exception {
+        given(
+                        wishlistService.update(
+                                42L,
+                                1L,
+                                new WishlistUpdateRequest(
+                                        null, null, null, null, ProductCategory.SHOES)))
+                .willReturn(ITEM);
+
+        update("{\"category\": \"SHOES\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1));
+    }
+
     static Stream<String> invalidUpdates() {
         return Stream.of(
+                "{\"category\": \"HAT\"}",
+                "{\"category\": \"\"}",
                 "{\"name\": \"  \"}",
                 "{\"name\": \"%s\"}".formatted("가".repeat(201)),
                 "{\"salePrice\": 0}",

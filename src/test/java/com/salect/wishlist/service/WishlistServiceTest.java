@@ -167,7 +167,7 @@ class WishlistServiceTest {
     void add_newerCapture_updatesPriceOnly() {
         Long itemId = add(item("브랜드", "Hoodie", 52_000, 50_000, CAPTURED_AT)).item().id();
         wishlistService.update(
-                userId, itemId, new WishlistUpdateRequest("내 후드", null, "네이비", true));
+                userId, itemId, new WishlistUpdateRequest("내 후드", null, "네이비", true, null));
 
         WishlistAddResult result =
                 add(item("브랜드", "Hoodie", 49_000, 47_000, CAPTURED_AT.plusSeconds(1)));
@@ -180,7 +180,7 @@ class WishlistServiceTest {
                                 itemId,
                                 "브랜드",
                                 "내 후드",
-                                ProductCategory.ETC,
+                                ProductCategory.TOP,
                                 null,
                                 49_000,
                                 47_000,
@@ -459,14 +459,14 @@ class WishlistServiceTest {
     }
 
     @Test
-    @DisplayName("200개를 담아도 상품·가격 기록 저장과 가격 확인·비교는 묶어서 해, 항목 저장 말고는 SQL이 7번뿐이다")
+    @DisplayName("200개를 담아도 상품·가격 기록 저장과 가격 확인·비교, 분류 찾기는 묶어서 해, 항목 저장 말고는 SQL이 8번뿐이다")
     void add_200Items_savesProductsAndPricesInBulk() {
         WishlistAddItemRequest[] items =
                 IntStream.range(0, 200)
                         .mapToObj(n -> item("브랜드", "상품 " + n, 1_000, CAPTURED_AT))
                         .toArray(WishlistAddItemRequest[]::new);
 
-        assertThat(countStatements(() -> add(userId, items))).isEqualTo(200 + 7);
+        assertThat(countStatements(() -> add(userId, items))).isEqualTo(200 + 8);
 
         assertThat(count("products")).isEqualTo(200);
         assertThat(count("price_records")).isEqualTo(200);
@@ -481,10 +481,10 @@ class WishlistServiceTest {
                         .toArray(WishlistAddItemRequest[]::new);
         add(createUser(), items);
 
-        assertThat(countStatements(() -> add(userId, items))).isEqualTo(200 + 7);
+        assertThat(countStatements(() -> add(userId, items))).isEqualTo(200 + 8);
 
         jdbc.update("update products set price_group_key = null");
-        assertThat(countStatements(() -> add(otherUserId, items))).isEqualTo(200 + 8);
+        assertThat(countStatements(() -> add(otherUserId, items))).isEqualTo(200 + 9);
         assertThat(count("products where price_group_key is null")).isZero();
     }
 
@@ -526,7 +526,8 @@ class WishlistServiceTest {
         Long pinned = add(item("브랜드", "고정", 1_000, CAPTURED_AT.minusSeconds(100))).item().id();
         add(item("브랜드", "최근", 1_000, CAPTURED_AT));
         add(item("브랜드", "예전", 1_000, CAPTURED_AT.minusSeconds(50)));
-        wishlistService.update(userId, pinned, new WishlistUpdateRequest(null, null, null, true));
+        wishlistService.update(
+                userId, pinned, new WishlistUpdateRequest(null, null, null, true, null));
 
         assertThat(items(userId))
                 .extracting(WishlistItemResponse::name)
@@ -541,7 +542,9 @@ class WishlistServiceTest {
 
         WishlistItemResponse updated =
                 wishlistService.update(
-                        userId, itemId, new WishlistUpdateRequest("  내   후드 ", 30_000, null, null));
+                        userId,
+                        itemId,
+                        new WishlistUpdateRequest("  내   후드 ", 30_000, null, null, null));
 
         assertThat(updated.name()).isEqualTo("내 후드");
         assertThat(updated.salePrice()).isEqualTo(30_000);
@@ -561,11 +564,12 @@ class WishlistServiceTest {
     void update_partial_changesOnlySentFields() {
         Long itemId = add(item("브랜드", "Hoodie", 50_000, 45_000, CAPTURED_AT)).item().id();
         wishlistService.update(
-                userId, itemId, new WishlistUpdateRequest(null, 50_000, "네이비", null));
+                userId, itemId, new WishlistUpdateRequest(null, 50_000, "네이비", null, null));
         assertThat(items(userId).getFirst().optionText()).isEqualTo("네이비");
         assertThat(items(userId).getFirst().couponPrice()).isEqualTo(45_000);
 
-        wishlistService.update(userId, itemId, new WishlistUpdateRequest(null, null, "", null));
+        wishlistService.update(
+                userId, itemId, new WishlistUpdateRequest(null, null, "", null, null));
 
         assertThat(items(userId))
                 .containsExactly(
@@ -573,7 +577,7 @@ class WishlistServiceTest {
                                 itemId,
                                 "브랜드",
                                 "Hoodie",
-                                ProductCategory.ETC,
+                                ProductCategory.TOP,
                                 null,
                                 50_000,
                                 45_000,
@@ -592,7 +596,8 @@ class WishlistServiceTest {
     void update_price_isNotOverwrittenByOlderCapture() {
         Long itemId = add(item("브랜드", "Hoodie", 50_000, CAPTURED_AT)).item().id();
         Instant editedAt = clock.instant();
-        wishlistService.update(userId, itemId, new WishlistUpdateRequest(null, 30_000, null, null));
+        wishlistService.update(
+                userId, itemId, new WishlistUpdateRequest(null, 30_000, null, null, null));
         clock.advance(Duration.ofMinutes(1));
 
         assertThat(add(item("브랜드", "Hoodie", 48_000, editedAt.minusSeconds(1))).item().salePrice())
@@ -606,7 +611,7 @@ class WishlistServiceTest {
     void update_notOwned_isNotFound() {
         Long othersItemId =
                 add(otherUserId, item("브랜드", "Hoodie", 50_000, CAPTURED_AT)).getFirst().item().id();
-        WishlistUpdateRequest request = new WishlistUpdateRequest("바꿈", null, null, null);
+        WishlistUpdateRequest request = new WishlistUpdateRequest("바꿈", null, null, null, null);
 
         assertErrorCode(
                 () -> wishlistService.update(userId, othersItemId, request),
@@ -739,7 +744,7 @@ class WishlistServiceTest {
 
         WishlistItemResponse updated =
                 wishlistService.update(
-                        userId, itemId, new WishlistUpdateRequest(null, 55_000, null, null));
+                        userId, itemId, new WishlistUpdateRequest(null, 55_000, null, null, null));
 
         assertExpectedPrice(updated, 2_200, 52_800);
         assertThat(items(userId)).containsExactly(updated);

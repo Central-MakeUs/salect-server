@@ -102,7 +102,7 @@ class WishlistAddition {
                         .filter(item -> !isOtherItem(item, capture))
                         .toList();
         if (unlinked.size() == 1) {
-            unlinked.getFirst().linkTo(product);
+            unlinked.getFirst().linkTo(product, products.guessCategory(product));
             return recapture(unlinked.getFirst(), capture);
         }
         return addNew(capture, product);
@@ -135,7 +135,7 @@ class WishlistAddition {
         boolean isLinkable = screen.size() == 1 && product.matched() != null;
         boolean isSameItem = pairs.getFirst().kind() != CapturePairing.Kind.NEW;
         if (isLinkable && isSameItem && saved.size() == 1 && saved.getFirst().isUnlinked()) {
-            saved.getFirst().linkTo(product.matched());
+            saved.getFirst().linkTo(product.matched(), products.guessCategory(product.matched()));
         }
         Product newProduct =
                 isLinkable && saved.isEmpty() ? product.matched() : product.truncated();
@@ -173,7 +173,7 @@ class WishlistAddition {
                                 user.getId(),
                                 product,
                                 capture.isTruncated() ? capture.candidate().name() : null,
-                                capture.category(),
+                                products.category(capture, product),
                                 capture.subCategory(),
                                 capture.salePrice(),
                                 capture.couponPrice(),
@@ -188,7 +188,7 @@ class WishlistAddition {
     private AddedItem recapture(WishlistItem item, Capture capture) {
         int before = item.getSalePrice();
         item.recapture(
-                capture.category(),
+                products.category(capture, item.getProduct()),
                 capture.subCategory(),
                 capture.salePrice(),
                 capture.couponPrice(),

@@ -194,7 +194,8 @@ class WishlistTruncatedNameTest {
     @DisplayName("잘린 이름으로 담은 뒤 전체 이름을 찍으면 그 상품으로 이어지고 가격을 반영한다")
     void add_fullNameAfterTruncated_linksItem() {
         Long itemId = add(item("레더 자...", 50_000, T1)).item().id();
-        wishlistService.update(userId, itemId, new WishlistUpdateRequest(null, null, "네이비", true));
+        wishlistService.update(
+                userId, itemId, new WishlistUpdateRequest(null, null, "네이비", true, null));
 
         WishlistAddResult result = add(item("레더 자켓 블랙", 45_000, T2));
 
@@ -794,7 +795,7 @@ class WishlistTruncatedNameTest {
 
         long twoHundred = countStatements(() -> add(userId, truncated(1, 201))) - 200;
 
-        assertThat(twoHundred).isEqualTo(one).isEqualTo(8);
+        assertThat(twoHundred).isEqualTo(one).isEqualTo(9);
     }
 
     @Test
