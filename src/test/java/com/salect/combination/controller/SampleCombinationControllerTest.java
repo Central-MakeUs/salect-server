@@ -20,6 +20,7 @@ import com.salect.combination.dto.SampleCombinationsResponse;
 import com.salect.combination.service.CombinationPreviewService;
 import com.salect.combination.service.CombinationService;
 import com.salect.combination.service.SampleCombinationService;
+import com.salect.combination.service.SavedCombinationService;
 import com.salect.global.security.RestAccessDeniedHandler;
 import com.salect.global.security.RestAuthEntryPoint;
 import com.salect.global.security.SecurityConfig;
@@ -59,6 +60,7 @@ class SampleCombinationControllerTest {
     @MockitoBean private CombinationService combinationService;
     @MockitoBean private CombinationPreviewService previewService;
     @MockitoBean private SampleCombinationService sampleService;
+    @MockitoBean private SavedCombinationService savedCombinationService;
 
     @Test
     @DisplayName("토큰 없이 보낸 상품으로 계산한 결과를 정해진 필드 이름과 형식으로 준다")

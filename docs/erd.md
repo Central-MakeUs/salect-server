@@ -1,6 +1,6 @@
 # ERD
 
-`src/main/resources/db/migration`의 V1~V18을 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
+`src/main/resources/db/migration`의 V1~V19를 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
 
 - 시각은 모두 `timestamptz`(UTC)다.
 - 정확한 제약과 인덱스는 마이그레이션 파일이 기준이다.
@@ -133,6 +133,38 @@ erDiagram
 
 - 회원이 따로 가진 쿠폰이다. 운영진이 등록하는 `cart_coupons`와 이어지지 않는다.
 - 할인액과 할인율 중 하나만 있고, 최대 할인액은 할인율 쿠폰에만 있다.
+- 회원을 지우면 함께 지워진다(`on delete cascade`).
+
+## 저장한 조합
+
+```mermaid
+erDiagram
+    users ||--o{ saved_combinations : ""
+    saved_combinations ||--o{ saved_combination_items : ""
+    wishlist_items ||--o{ saved_combination_items : ""
+    saved_combinations {
+        bigint id PK
+        bigint user_id FK
+        varchar(20) kind "MAX_DISCOUNT, MAX_COUNT, VARIETY, MUST_BUY_ONLY, CUSTOM"
+        integer budget "저장할 때의 예산(원). null 가능"
+        integer item_count "저장할 때의 상품 수"
+        timestamptz saved_at "마지막으로 저장하거나 상품을 바꾼 시각"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    saved_combination_items {
+        bigint id PK
+        bigint saved_combination_id FK
+        bigint wishlist_item_id FK
+        integer saved_expected_price "저장할 때의 추가 할인 예상가"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+```
+
+- 어떤 상품을 골랐는지만 저장하고, 금액은 볼 때마다 지금 가격·쿠폰·등급으로 다시 계산한다.
+- `saved_combination_items`는 (`saved_combination_id`, `wishlist_item_id`)가 유일하다.
+- 위시리스트에서 상품을 지우면 조합에서도 빠진다(`on delete cascade`). 남은 행이 `item_count`보다 적으면 빠진 상품이 있다는 뜻이다. 상품이 모두 빠진 조합은 없는 것으로 보고 다음 저장 때 지운다.
 - 회원을 지우면 함께 지워진다(`on delete cascade`).
 
 ## 행사 · 장바구니 쿠폰

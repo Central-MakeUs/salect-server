@@ -99,8 +99,16 @@ class PriceGroupKeyMigrationTest {
     void startServer_afterV17_recalculates() {
         insertProduct("브랜드", "니트 블랙");
         insertProduct("브랜드", "니트 딥블루");
-        startServer();
-        jdbc.update("delete from flyway_schema_history where version = '18'");
+        Flyway.configure()
+                .dataSource(jdbc.getDataSource())
+                .locations("classpath:db/migration")
+                .javaMigrations(
+                        new PriceGroupKeyMigration(),
+                        new PriceGroupKeyColorRuleMigration(),
+                        new PriceGroupKeyColorWordsMigration())
+                .target("17")
+                .load()
+                .migrate();
         jdbc.update("update products set price_group_key = 'old' where name = '니트 딥블루'");
 
         startServer();
@@ -135,7 +143,7 @@ class PriceGroupKeyMigrationTest {
                                 String.class))
                 .containsExactly(
                         "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14",
-                        "15", "16", "17", "18");
+                        "15", "16", "17", "18", "19");
     }
 
     private static void startServer() {

@@ -5,11 +5,17 @@ import com.salect.combination.dto.CombinationPreviewResponse;
 import com.salect.combination.dto.CombinationRecommendationsResponse;
 import com.salect.combination.dto.SampleCombinationRequest;
 import com.salect.combination.dto.SampleCombinationsResponse;
+import com.salect.combination.dto.SavedCombinationCreateRequest;
+import com.salect.combination.dto.SavedCombinationItemsUpdateRequest;
+import com.salect.combination.dto.SavedCombinationResponse;
+import com.salect.combination.dto.SavedCombinationsResponse;
 import com.salect.global.error.ErrorCode;
 import com.salect.global.swagger.ApiErrorCodes;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.ResponseEntity;
 
 /** 조합 API 문서. */
 @Tag(name = "Combination", description = "조합")
@@ -126,4 +132,80 @@ public interface CombinationApiDocs {
     @SecurityRequirements
     @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE})
     SampleCombinationsResponse calculateSampleCombinations(SampleCombinationRequest request);
+
+    @Operation(
+            summary = "조합 저장",
+            description =
+                    """
+                    추천 조합이나 직접 고른 조합을 저장하고, 저장한 조합을 준다. 최대 10개까지 저장한다.
+
+                    - kind: 필수. 추천 조합을 저장하면 그 조합의 kind를 그대로, 직접 고른 조합이면 CUSTOM을 보낸다.
+                      상품이 그 kind의 추천 결과인지는 확인하지 않는다.
+                    - wishlistItemIds: 필수이고 1~500개를 보낸다. 같은 번호가 여러 번 있으면 하나로 저장하지만,
+                      500개 제한은 보낸 개수로 센다.
+                    - 예산은 받지 않고 서버에 저장된 지금 예산을 함께 저장한다. 나중에 예산을 바꿔도 저장한 조합의
+                      budget은 그대로다.
+
+                    kind와 상품이 모두 같은 조합이 이미 있으면 새로 만들지 않고, 그 조합의 예산과 저장 시각을 지금 값으로
+                    바꿔 200으로 준다. 이때는 10개가 있어도 된다. 새로 저장했으면 201이다.
+
+                    내 위시리스트에 없는 번호(삭제한 상품, 남의 상품 포함)가 하나라도 있으면 저장하지 않고 W001이다.
+                    10개가 있는데 새 조합을 저장하면 B002다.""")
+    @ApiResponse(responseCode = "201", description = "새로 저장함", useReturnTypeSchema = true)
+    @ApiResponse(
+            responseCode = "200",
+            description = "같은 조합이 이미 있어 예산과 저장 시각만 바꿈",
+            useReturnTypeSchema = true)
+    @ApiErrorCodes({
+        ErrorCode.INVALID_INPUT_VALUE,
+        ErrorCode.WISHLIST_ITEM_NOT_FOUND,
+        ErrorCode.SAVED_COMBINATION_LIMIT_EXCEEDED
+    })
+    ResponseEntity<SavedCombinationResponse> saveCombination(
+            Long userId, SavedCombinationCreateRequest request);
+
+    @Operation(
+            summary = "저장한 조합 조회",
+            description =
+                    """
+                    저장한 조합을 상품까지 모두 준다. 최근에 저장한 순이고 페이지를 나누지 않는다. 조합 하나만 주는 API는
+                    따로 없으므로 목록에서 id로 찾는다. 없으면 지워진 조합이다.
+
+                    금액은 저장할 때의 값이 아니라 지금 가격, 쿠폰, 등급으로 부를 때마다 다시 계산한다. 계산 방법은
+                    추천 조합 조회와 같다.
+
+                    - budget: 저장할 때의 예산이다. remainingBudget은 여기서 paymentAmount를 뺀 값이라 예산을 넘으면
+                      음수다. 예산을 정하지 않고 저장했으면 둘 다 null이다.
+                    - productCouponDiscountAmount, gradeDiscountAmount, cartCouponDiscountAmount: 아낀 금액을 상품 쿠폰,
+                      등급 할인, 주문 쿠폰으로 나눈 값이다. 셋을 더하면 항상 savedAmount와 같다.
+                    - isItemRemoved: 저장한 뒤 위시리스트에서 지워 빠진 상품이 있으면 true다. 상품을 바꾸거나 같은 조합을
+                      다시 저장하면 false로 돌아간다. 상품이 모두 지워진 조합은 목록에 나오지 않고 개수에도 세지 않는다.
+                    - items: 위시리스트 조회와 같은 순서다.""")
+    SavedCombinationsResponse getSavedCombinations(Long userId);
+
+    @Operation(
+            summary = "저장한 조합의 상품 바꾸기",
+            description =
+                    """
+                    보낸 상품으로 조합 전체를 바꾸고 바뀐 조합을 준다. 빼지 않을 상품도 함께 보낸다.
+                    wishlistItemIds의 기준은 조합 저장과 같다.
+
+                    지금 상품과 다르면 kind가 CUSTOM이 되고, 같으면 그대로다. 예산과 저장 시각은 어느 쪽이든 지금 값으로
+                    바뀐다.
+
+                    없는 조합, 남의 조합, 상품이 모두 지워진 조합은 똑같이 B001이다. 내 위시리스트에 없는 번호가
+                    하나라도 있으면 바꾸지 않고 W001이다.""")
+    @ApiErrorCodes({
+        ErrorCode.INVALID_INPUT_VALUE,
+        ErrorCode.SAVED_COMBINATION_NOT_FOUND,
+        ErrorCode.WISHLIST_ITEM_NOT_FOUND
+    })
+    SavedCombinationResponse changeSavedCombinationItems(
+            Long userId, Long combinationId, SavedCombinationItemsUpdateRequest request);
+
+    @Operation(
+            summary = "저장한 조합 삭제",
+            description = "이미 없는 조합이나 남의 조합이어도 204를 주고, 남의 조합은 지우지 않는다. 위시리스트의 상품은 그대로 남는다.")
+    @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE})
+    void deleteSavedCombination(Long userId, Long combinationId);
 }

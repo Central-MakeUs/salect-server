@@ -25,4 +25,13 @@ public record Combination(List<CombinationItem> items, CartPrice price) {
                 .boxed()
                 .toList();
     }
+
+    public DiscountBreakdown discounts() {
+        CartTotals totals = CartTotals.of(items);
+        long gradeDiscount = totals.totalBeforeGradeDiscount() - totals.unitPriceTotal();
+        return new DiscountBreakdown(
+                totals.itemSaved() - gradeDiscount,
+                gradeDiscount,
+                totals.unitPriceTotal() - price.paymentAmount());
+    }
 }

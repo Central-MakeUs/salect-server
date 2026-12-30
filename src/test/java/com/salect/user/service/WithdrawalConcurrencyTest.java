@@ -14,6 +14,8 @@ import com.salect.auth.service.LogoutService;
 import com.salect.auth.service.SignupService;
 import com.salect.auth.service.SocialLoginService;
 import com.salect.auth.service.TokenService;
+import com.salect.combination.domain.SavedCombinationKind;
+import com.salect.combination.service.SavedCombinationService;
 import com.salect.coupon.dto.OwnedCouponRequest;
 import com.salect.coupon.dto.OwnedCouponResponse;
 import com.salect.coupon.service.OwnedCouponService;
@@ -72,6 +74,7 @@ class WithdrawalConcurrencyTest {
     @Autowired private TokenService tokenService;
     @Autowired private WishlistService wishlistService;
     @Autowired private OwnedCouponService ownedCouponService;
+    @Autowired private SavedCombinationService savedCombinationService;
     @Autowired private UserService userService;
     @Autowired private LogoutService logoutService;
     @Autowired private UserDeviceService userDeviceService;
@@ -409,6 +412,29 @@ class WithdrawalConcurrencyTest {
         assertNothingLeft();
     }
 
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 조합 저장은 기다렸다가 A001로 끝난다")
+    void saveCombination_duringWithdrawal_isUnauthorized(Progress progress) throws Exception {
+        addToWishlist();
+
+        Object result = runDuringDeletion(progress, () -> saveCombination(1L));
+
+        assertErrorCode(result, ErrorCode.UNAUTHORIZED);
+        assertNothingLeft();
+    }
+
+    @Test
+    @DisplayName("조합 저장이 커밋되기 전에 탈퇴하면, 막 저장된 조합까지 지워진다")
+    void withdraw_duringSaveCombination_leavesNoCombination() throws Exception {
+        addToWishlist();
+        Long itemId = jdbc.queryForObject("select id from wishlist_items", Long.class);
+
+        withdrawBeforeCommitOf(() -> saveCombination(itemId));
+
+        assertNothingLeft();
+    }
+
     @RepeatedTest(10)
     @DisplayName("탈퇴 두 건, 재발급, 로그인이 한꺼번에 와도 오류와 남는 토큰이 없다")
     void withdraw_manyConcurrentRequests_leavesNothing() throws Exception {
@@ -523,6 +549,10 @@ class WithdrawalConcurrencyTest {
         return ownedCouponService.add(userId, COUPON);
     }
 
+    private Object saveCombination(Long itemId) {
+        return savedCombinationService.save(userId, SavedCombinationKind.CUSTOM, List.of(itemId));
+    }
+
     /** 담은 가격이 아직 기록되지 않고 확인을 기다리는 상황을 만든다. */
     private Long addWaitingItem() {
         addToWishlist();
@@ -554,7 +584,9 @@ class WithdrawalConcurrencyTest {
                                 "refresh_tokens",
                                 "wishlist_items",
                                 "user_devices",
-                                "owned_coupons"))
+                                "owned_coupons",
+                                "saved_combinations",
+                                "saved_combination_items"))
                 .allSatisfy(table -> assertThat(count(table)).as(table).isZero());
     }
 
