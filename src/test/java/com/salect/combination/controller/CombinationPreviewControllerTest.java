@@ -66,9 +66,8 @@ class CombinationPreviewControllerTest {
                                 Instant.parse("2026-12-26T05:00:00.987Z"),
                                 300_000,
                                 50_000_000_000L,
-                                10_000,
+                                7_000,
                                 -49_999_700_000L,
-                                3_000,
                                 2_000,
                                 5_000,
                                 true,
@@ -89,6 +88,7 @@ class CombinationPreviewControllerTest {
                                                 "상품",
                                                 ProductCategory.OUTER,
                                                 159_000,
+                                                152_000,
                                                 149_000,
                                                 true))));
 
@@ -101,9 +101,8 @@ class CombinationPreviewControllerTest {
                                         {"calculatedAt": "2026-12-26T05:00:00Z",
                                          "budget": 300000,
                                          "paymentAmount": 50000000000,
-                                         "savedAmount": 10000,
+                                         "savedAmount": 7000,
                                          "remainingBudget": -49999700000,
-                                         "productCouponDiscountAmount": 3000,
                                          "gradeDiscountAmount": 2000,
                                          "cartCouponDiscountAmount": 5000,
                                          "isCartCouponAvailable": true,
@@ -115,7 +114,8 @@ class CombinationPreviewControllerTest {
                                            "collectedAt": null},
                                          "items": [{"wishlistItemId": 1, "brand": null,
                                            "name": "상품", "category": "OUTER",
-                                           "salePrice": 159000, "expectedPrice": 149000, "isMustBuy": true}]}
+                                           "salePrice": 159000, "couponPrice": 152000,
+                                             "expectedPrice": 149000, "isMustBuy": true}]}
                                         """,
                                         JsonCompareMode.STRICT));
     }
@@ -133,7 +133,6 @@ class CombinationPreviewControllerTest {
                                 null,
                                 0,
                                 0,
-                                0,
                                 false,
                                 null,
                                 List.of()));
@@ -146,7 +145,7 @@ class CombinationPreviewControllerTest {
                                         """
                                         {"calculatedAt": "2026-12-26T05:00:00Z", "budget": null,
                                          "paymentAmount": 0, "savedAmount": 0,
-                                         "remainingBudget": null, "productCouponDiscountAmount": 0,
+                                         "remainingBudget": null,
                                          "gradeDiscountAmount": 0, "cartCouponDiscountAmount": 0,
                                          "isCartCouponAvailable": false,
                                          "cartCoupon": null, "items": []}

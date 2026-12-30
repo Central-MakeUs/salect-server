@@ -85,7 +85,7 @@ class SampleCombinationControllerTest {
                                         new SampleCombinationResponse(
                                                 CombinationKind.MAX_DISCOUNT,
                                                 29_000,
-                                                1_000,
+                                                0,
                                                 71_000,
                                                 null,
                                                 List.of(
@@ -96,6 +96,7 @@ class SampleCombinationControllerTest {
                                                                 "가짜 니트",
                                                                 ProductCategory.TOP,
                                                                 10_000,
+                                                                9_000,
                                                                 9_000),
                                                         new SampleCombinationItemResponse(
                                                                 null,
@@ -104,6 +105,7 @@ class SampleCombinationControllerTest {
                                                                 "가짜 바지",
                                                                 ProductCategory.PANTS,
                                                                 20_000,
+                                                                null,
                                                                 20_000))))));
 
         sample(
@@ -121,16 +123,18 @@ class SampleCombinationControllerTest {
                                          "isCartCouponAvailable": false,
                                          "isSameForAllKinds": true,
                                          "combinations": [{"kind": "MAX_DISCOUNT",
-                                           "paymentAmount": 29000, "savedAmount": 1000,
+                                           "paymentAmount": 29000, "savedAmount": 0,
                                            "remainingBudget": 71000, "cartCoupon": null,
                                            "items": [
                                              {"requestIndex": 0, "isSample": false,
                                               "brand": "브랜드", "name": "가짜 니트",
                                               "category": "TOP", "salePrice": 10000,
+                                              "couponPrice": 9000,
                                               "expectedPrice": 9000},
                                              {"requestIndex": null, "isSample": true,
                                               "brand": null, "name": "가짜 바지",
                                               "category": "PANTS", "salePrice": 20000,
+                                              "couponPrice": null,
                                               "expectedPrice": 20000}]}]}
                                         """,
                                         JsonCompareMode.STRICT));

@@ -4,6 +4,7 @@ import static com.salect.combination.domain.Coupons.amountCoupon;
 import static com.salect.combination.domain.Coupons.rateCoupon;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.salect.pricing.domain.UnitPricing;
 import com.salect.wishlist.domain.ProductCategory;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,26 +39,35 @@ class CombinationPickerTest {
     }
 
     @Test
-    @DisplayName("할인율이 같으면 단가가 비싸도 상품별로 많이 아낀 상품을 먼저 담는다")
+    @DisplayName("할인율이 같으면 단가가 비싸도 등급 할인으로 많이 아낀 상품을 먼저 담는다")
     void maxDiscount_sameRate_prefersItemSaved() {
-        addDiscounted(ProductCategory.TOP, 10_000, 9_000, 10);
-        long saved = addDiscounted(ProductCategory.TOP, 20_000, 15_000, 10);
-        addDiscounted(ProductCategory.TOP, 16_000, 11_001, 10);
+        addGradeDiscounted(ProductCategory.TOP, 10_000, 9_000, 10);
+        long saved = addGradeDiscounted(ProductCategory.TOP, 20_000, 15_000, 10);
+        addGradeDiscounted(ProductCategory.TOP, 16_000, 11_001, 10);
 
         assertThat(ids(pick(15_000).maxDiscount())).containsExactly(saved);
     }
 
     @Test
-    @DisplayName("상품별로 아낀 금액이 같으면 단가가 싼 상품을 먼저 담는다")
-    void maxDiscount_sameItemSaved_prefersCheaper() {
+    @DisplayName("할인율이 같을 때 상품 쿠폰으로 많이 깎인 상품을 먼저 담지 않는다")
+    void maxDiscount_sameRate_ignoresProductCoupon() {
         addDiscounted(ProductCategory.TOP, 20_000, 15_000, 10);
-        long cheaper = addDiscounted(ProductCategory.TOP, 17_000, 12_000, 10);
+        long cheaper = addDiscounted(ProductCategory.TOP, 9_500, 9_000, 10);
 
         assertThat(ids(pick(15_000).maxDiscount())).containsExactly(cheaper);
     }
 
     @Test
-    @DisplayName("예산과 아낀 금액은 판매가가 아니라 단가와 주문 쿠폰으로 계산한다")
+    @DisplayName("등급 할인으로 아낀 금액이 같으면 단가가 싼 상품을 먼저 담는다")
+    void maxDiscount_sameItemSaved_prefersCheaper() {
+        addGradeDiscounted(ProductCategory.TOP, 20_000, 15_000, 10);
+        long cheaper = addGradeDiscounted(ProductCategory.TOP, 17_000, 12_000, 10);
+
+        assertThat(ids(pick(15_000).maxDiscount())).containsExactly(cheaper);
+    }
+
+    @Test
+    @DisplayName("예산은 판매가가 아니라 단가와 주문 쿠폰으로 계산하고, 아낀 금액에 상품 쿠폰은 넣지 않는다")
     void pick_usesUnitPriceForBudgetAndSaved() {
         addDiscounted(ProductCategory.TOP, 60_000, 50_000, 0);
         addDiscounted(ProductCategory.SHOES, 45_000, 40_000, 0);
@@ -66,7 +76,7 @@ class CombinationPickerTest {
 
         RecommendedCombinations picked = pick(85_000);
 
-        assertThat(picked.maxCount().price()).isEqualTo(new CartPrice(85_000, 20_000, coupon));
+        assertThat(picked.maxCount().price()).isEqualTo(new CartPrice(85_000, 5_000, coupon));
         assertThat(picked.isAllSame()).isTrue();
         assertThat(pick(84_999).maxCount().items()).hasSize(1);
     }
@@ -98,40 +108,69 @@ class CombinationPickerTest {
     }
 
     @Test
-    @DisplayName("상품 수가 같으면 결제 금액이 더 커도 상품별 할인까지 합쳐 많이 아낀 쪽이다")
+    @DisplayName("상품 수가 같으면 결제 금액이 더 커도 등급 할인까지 합쳐 많이 아낀 쪽이다")
     void maxCount_sameCount_countsItemSaved() {
         add(ProductCategory.TOP, 10_000, 0);
-        long saved = addDiscounted(ProductCategory.TOP, 30_000, 20_000, 0);
+        long saved = addGradeDiscounted(ProductCategory.TOP, 30_000, 20_000, 0);
 
         assertThat(ids(pick(20_000).maxCount())).containsExactly(saved);
         assertThat(ids(pick(20_000).variety())).containsExactly(saved);
     }
 
     @Test
-    @DisplayName("후보가 20개를 넘어도 상품 수가 같으면 상품별 할인까지 합쳐 많이 아낀 쪽이다")
+    @DisplayName("상품 수가 같을 때 상품 쿠폰 할인액이 커도 등급 할인액이 큰 쪽을 고른다")
+    void maxCount_sameCount_ignoresProductCoupon() {
+        UnitPricing unitPricing = new UnitPricing(200);
+        // 상품 쿠폰으로 40,000원, 등급 할인으로 200원 싸다
+        items.add(
+                CombinationItem.of(
+                        1L, ProductCategory.TOP, 50_000, 10_000, null, false, unitPricing));
+        // 등급 할인으로 600원 싸다
+        items.add(
+                CombinationItem.of(
+                        2L, ProductCategory.TOP, 30_000, null, null, false, unitPricing));
+
+        assertThat(ids(pick(29_400).maxCount())).containsExactly(2L);
+        assertThat(ids(pick(29_400).variety())).containsExactly(2L);
+    }
+
+    @Test
+    @DisplayName("후보가 20개를 넘어도 상품 수가 같으면 등급 할인까지 합쳐 많이 아낀 쪽이다")
     void maxCount_manyCandidates_countsItemSaved() {
         for (int i = 0; i < 25; i++) {
             add(ProductCategory.TOP, 10_000, 0);
         }
-        long first = addDiscounted(ProductCategory.TOP, 15_000, 10_000, 0);
-        long second = addDiscounted(ProductCategory.TOP, 18_000, 11_000, 0);
+        long first = addGradeDiscounted(ProductCategory.TOP, 15_000, 10_000, 0);
+        long second = addGradeDiscounted(ProductCategory.TOP, 18_000, 11_000, 0);
 
         assertThat(ids(pick(21_000).maxCount())).containsExactly(first, second);
     }
 
     @Test
-    @DisplayName("후보가 20개를 넘고 단가가 100원 단위가 아니어도, 단가가 같은 상품끼리는 많이 아낀 상품을 담는다")
+    @DisplayName("후보가 20개를 넘어도 상품 쿠폰 할인액은 순서에 영향을 주지 않아, 상품 수가 같으면 결제 금액이 작은 쪽이다")
+    void maxCount_manyCandidates_ignoresProductCoupon() {
+        for (int i = 0; i < 25; i++) {
+            add(ProductCategory.TOP, 10_000, 0);
+        }
+        addDiscounted(ProductCategory.TOP, 15_000, 10_000, 0);
+        addDiscounted(ProductCategory.TOP, 18_000, 11_000, 0);
+
+        assertThat(pick(21_000).maxCount().price()).isEqualTo(new CartPrice(20_000, 0, null));
+    }
+
+    @Test
+    @DisplayName("후보가 20개를 넘고 단가가 100원 단위가 아니어도, 단가가 같은 상품끼리는 등급 할인으로 많이 아낀 상품을 담는다")
     void maxCount_manyUnevenCandidates_prefersSavedAmongSamePrice() {
         for (int i = 0; i < 25; i++) {
             add(ProductCategory.TOP, 9_851, 0);
         }
-        long saved = addDiscounted(ProductCategory.TOP, 12_000, 9_851, 0);
+        long saved = addGradeDiscounted(ProductCategory.TOP, 12_000, 9_851, 0);
 
         assertThat(ids(pick(9_851).maxCount())).containsExactly(saved);
     }
 
     @Test
-    @DisplayName("후보가 20개를 넘으면 종류 고르게는 분류마다 판매가가 아니라 단가가 가장 싼 상품을 남긴다")
+    @DisplayName("후보가 20개를 넘으면 최다 종류는 분류마다 판매가가 아니라 단가가 가장 싼 상품을 남긴다")
     void variety_manyCandidates_keepsCheapestUnitPrice() {
         for (int i = 0; i < 20; i++) {
             add(ProductCategory.TOP, 10_000, 50);
@@ -172,7 +211,7 @@ class CombinationPickerTest {
     }
 
     @Test
-    @DisplayName("종류 고르게는 상품 수보다 분류 수를 먼저 보고, 기타도 한 분류로 센다")
+    @DisplayName("최다 종류는 상품 수보다 분류 수를 먼저 보고, 기타도 한 분류로 센다")
     void variety_prefersMoreCategories() {
         add(ProductCategory.TOP, 5_000, 0);
         long top = add(ProductCategory.TOP, 4_000, 0);
@@ -272,7 +311,7 @@ class CombinationPickerTest {
     }
 
     @Test
-    @DisplayName("후보를 20개로 줄여 빠진 상품을 최대 할인이 담아 분류가 더 많으면, 종류 고르게도 그 조합을 준다")
+    @DisplayName("후보를 20개로 줄여 빠진 상품을 최대 할인이 담아 분류가 더 많으면, 최다 종류도 그 조합을 준다")
     void variety_maxDiscountHasMoreCategories_usesIt() {
         for (int i = 0; i < 20; i++) {
             add(ProductCategory.TOP, 60_000, 10);
@@ -285,7 +324,7 @@ class CombinationPickerTest {
     }
 
     @Test
-    @DisplayName("후보를 20개로 줄여 최다 구매의 분류가 더 많으면, 종류 고르게도 그만큼 많은 분류를 준다")
+    @DisplayName("후보를 20개로 줄여 최다 구매의 분류가 더 많으면, 최다 종류도 그만큼 많은 분류를 준다")
     void variety_maxCountHasMoreCategories_usesIt() {
         for (int i = 0; i < 20; i++) {
             add(ProductCategory.ACCESSORY, 1_000, 0);
@@ -339,24 +378,38 @@ class CombinationPickerTest {
     }
 
     private long add(ProductCategory category, int salePrice, int discountRate, boolean isMustBuy) {
-        return add(category, salePrice, salePrice, salePrice, discountRate, isMustBuy);
+        return add(category, salePrice, salePrice, discountRate, isMustBuy);
     }
 
     /** 상품 쿠폰으로 단가가 판매가보다 싼 상품. */
     private long addDiscounted(
+            ProductCategory category, int salePrice, int couponPrice, int discountRate) {
+        long id = items.size() + 1L;
+        items.add(
+                CombinationItem.of(
+                        id,
+                        category,
+                        salePrice,
+                        couponPrice,
+                        discountRate,
+                        false,
+                        new UnitPricing(0)));
+        return id;
+    }
+
+    private long addGradeDiscounted(
             ProductCategory category, int salePrice, int unitPrice, int discountRate) {
-        return add(category, salePrice, unitPrice, unitPrice, discountRate, false);
+        return add(category, salePrice, unitPrice, discountRate, false);
     }
 
     /** 상품 쿠폰은 없고 등급 할인으로 단가가 판매가보다 싼 상품. */
     private long addGradeDiscounted(
             ProductCategory category, int salePrice, int unitPrice, boolean isMustBuy) {
-        return add(category, salePrice, salePrice, unitPrice, 0, isMustBuy);
+        return add(category, salePrice, unitPrice, 0, isMustBuy);
     }
 
     private long add(
             ProductCategory category,
-            int salePrice,
             int priceBeforeGradeDiscount,
             int unitPrice,
             int discountRate,
@@ -366,7 +419,6 @@ class CombinationPickerTest {
                 new CombinationItem(
                         id,
                         category,
-                        salePrice,
                         priceBeforeGradeDiscount,
                         unitPrice,
                         discountRate,

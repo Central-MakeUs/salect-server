@@ -36,7 +36,10 @@ public class CombinationService {
                 now,
                 budget,
                 toWishlistAmount(Combination.of(items, discount), budget),
-                items.stream().map(CombinationItem::salePrice).min(Integer::compare).orElse(null),
+                items.stream()
+                        .map(CombinationItem::priceBeforeGradeDiscount)
+                        .min(Integer::compare)
+                        .orElse(null),
                 input.isCartCouponAvailable(),
                 recommendation.isSameForAllKinds(),
                 recommendation.combinations().stream()
@@ -62,7 +65,6 @@ public class CombinationService {
                 paymentAmount,
                 combination.price().savedAmount(),
                 input.budget() - paymentAmount,
-                discounts.productCouponDiscountAmount(),
                 discounts.gradeDiscountAmount(),
                 discounts.cartCouponDiscountAmount(),
                 AppliedCartCouponResponse.from(combination.price().coupon()),

@@ -9,13 +9,17 @@ import com.salect.combination.domain.RecommendationStatus;
 import com.salect.combination.dto.SampleCombinationItemRequest;
 import com.salect.combination.dto.SampleCombinationItemResponse;
 import com.salect.combination.dto.SampleCombinationsResponse;
+import com.salect.event.domain.CartCoupon;
 import com.salect.pricing.domain.UnitPricing;
 import com.salect.product.domain.PriceReliability;
 import com.salect.product.service.PriceComparison;
 import com.salect.support.MutableClock;
 import com.salect.wishlist.domain.ProductCategory;
 import jakarta.validation.Validation;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -35,6 +39,8 @@ class SampleCombinationServiceTest {
                     inputReader,
                     properties,
                     clock);
+    private final List<CartCoupon> coupons = new ArrayList<>();
+    private final Map<String, PriceComparison> comparisons = new HashMap<>();
 
     @Test
     @DisplayName("보낸 상품도 예시 상품도 없으면 EMPTY_WISHLIST다")
@@ -71,11 +77,15 @@ class SampleCombinationServiceTest {
     @Test
     @DisplayName("예시 상품이 섞이지 않으면 가장 싼 상품도 고정하지 않는다")
     void recommend_withoutSamples_doesNotPin() {
+        // 양말을 빼고 둘만 담아야 쿠폰을 쓰므로, 고정하지 않으면 세 조합 모두 양말이 없다
+        addCoupon(100_000, 5_000);
+        comparisons.put("니트", discounted());
+        comparisons.put("바지", discounted());
         SampleCombinationsResponse response =
                 recommend(
                         item("양말", ProductCategory.ACCESSORY, 10_000, null),
-                        item("니트", ProductCategory.TOP, 60_000, 50_000),
-                        item("바지", ProductCategory.PANTS, 60_000, 50_000));
+                        item("니트", ProductCategory.TOP, 50_000, null),
+                        item("바지", ProductCategory.PANTS, 50_000, null));
 
         assertThat(response.combinations())
                 .hasSize(3)
@@ -94,8 +104,14 @@ class SampleCombinationServiceTest {
                             return new SampleCombinationInput(
                                     new UnitPricing(0),
                                     items,
-                                    items.stream().map(item -> noRecord()).toList(),
-                                    List.of());
+                                    items.stream()
+                                            .map(
+                                                    item ->
+                                                            comparisons.getOrDefault(
+                                                                    item.product().name(),
+                                                                    noRecord()))
+                                            .toList(),
+                                    coupons);
                         });
         return service.recommend(List.of(requested));
     }
@@ -103,6 +119,25 @@ class SampleCombinationServiceTest {
     private static SampleCombinationItemRequest item(
             String name, ProductCategory category, int salePrice, Integer couponPrice) {
         return new SampleCombinationItemRequest("브랜드", name, category, salePrice, couponPrice);
+    }
+
+    private void addCoupon(int minAmount, int discountAmount) {
+        CartCoupon coupon = new CartCoupon(1L, "coupon");
+        coupon.change(
+                minAmount,
+                null,
+                discountAmount,
+                null,
+                null,
+                true,
+                clock.instant(),
+                clock.instant(),
+                clock.instant());
+        coupons.add(coupon);
+    }
+
+    private static PriceComparison discounted() {
+        return new PriceComparison(PriceReliability.OBSERVED, 2, 60_000, null, 60_000, null, 16);
     }
 
     private static PriceComparison noRecord() {

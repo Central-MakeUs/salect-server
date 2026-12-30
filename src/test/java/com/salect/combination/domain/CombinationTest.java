@@ -17,20 +17,43 @@ import org.junit.jupiter.api.Test;
 class CombinationTest {
 
     @Test
-    @DisplayName("아낀 금액은 판매가 합계에서 결제 금액을 뺀 값이고, 쿠폰 조건은 등급 할인 전 합계로 본다")
-    void of_countsAllDiscounts() {
+    @DisplayName("아낀 금액은 상품 쿠폰을 뺀 등급 할인과 주문 쿠폰 할인의 합이고, 쿠폰 조건은 등급 할인 전 합계로 본다")
+    void of_countsGradeAndCartCouponDiscounts() {
         CartCouponOffer coupon = amountCoupon(90_000, null, 5_000);
-        List<CombinationItem> items = List.of(item(1, 100_000, 90_000, 88_200));
+        List<CombinationItem> items = List.of(item(1, 90_000, 88_200));
 
         assertThat(Combination.of(items, new CartDiscount(List.of(coupon))).price())
-                .isEqualTo(new CartPrice(83_200, 16_800, coupon));
+                .isEqualTo(new CartPrice(83_200, 6_800, coupon));
         assertThat(
                         Combination.of(
                                         items,
                                         new CartDiscount(
                                                 List.of(amountCoupon(90_001, null, 5_000))))
                                 .price())
-                .isEqualTo(new CartPrice(88_200, 11_800, null));
+                .isEqualTo(new CartPrice(88_200, 1_800, null));
+    }
+
+    @Test
+    @DisplayName("쿠폰 적용가에서 등급 할인, 주문 쿠폰을 차례로 빼고 그 둘만 아낀 금액으로 센다")
+    void of_allDiscounts_startsFromCouponPrice() {
+        CartCouponOffer coupon = rateCoupon(null, null, 10, null);
+        CombinationItem item =
+                CombinationItem.of(
+                        1L, ProductCategory.TOP, 50_000, 45_000, null, false, new UnitPricing(200));
+
+        assertThat(Combination.of(List.of(item), new CartDiscount(List.of(coupon))).price())
+                .isEqualTo(new CartPrice(39_690, 5_310, coupon));
+    }
+
+    @Test
+    @DisplayName("상품 쿠폰만 있으면 아낀 금액은 0이다")
+    void of_onlyProductCoupon_savesNothing() {
+        CombinationItem item =
+                CombinationItem.of(
+                        1L, ProductCategory.TOP, 50_000, 45_000, null, false, new UnitPricing(0));
+
+        assertThat(Combination.of(List.of(item), new CartDiscount(List.of())).price())
+                .isEqualTo(new CartPrice(45_000, 0, null));
     }
 
     @Test
@@ -38,7 +61,7 @@ class CombinationTest {
     void expectedPrices_splitCouponDiscount() {
         Combination combination =
                 Combination.of(
-                        List.of(item(1, 90_000, 80_000, 80_000), item(2, 20_000, 20_000, 20_000)),
+                        List.of(item(1, 80_000, 80_000), item(2, 20_000, 20_000)),
                         new CartDiscount(List.of(amountCoupon(null, null, 5_000))));
 
         assertThat(combination.expectedPrices()).containsExactly(76_000, 19_000);
@@ -48,35 +71,33 @@ class CombinationTest {
     @DisplayName("쿠폰을 쓰지 않으면 추가 할인 예상가는 단가다")
     void expectedPrices_withoutCoupon_areUnitPrices() {
         Combination combination =
-                Combination.of(
-                        List.of(item(1, 90_000, 80_000, 80_000)), new CartDiscount(List.of()));
+                Combination.of(List.of(item(1, 80_000, 80_000)), new CartDiscount(List.of()));
 
         assertThat(combination.expectedPrices()).containsExactly(80_000);
     }
 
     @Test
-    @DisplayName("아낀 금액을 상품 쿠폰, 등급 할인, 주문 쿠폰으로 나눈다")
+    @DisplayName("아낀 금액을 등급 할인과 주문 쿠폰으로 나눈다")
     void discounts_allKinds_areSeparated() {
         Combination combination =
                 Combination.of(
-                        List.of(item(1, 100_000, 90_000, 88_200), item(2, 20_000, 20_000, 19_600)),
+                        List.of(item(1, 90_000, 88_200), item(2, 20_000, 19_600)),
                         new CartDiscount(List.of(amountCoupon(null, null, 5_000))));
 
-        assertThat(combination.discounts()).isEqualTo(new DiscountBreakdown(10_000, 2_200, 5_000));
+        assertThat(combination.discounts()).isEqualTo(new DiscountBreakdown(2_200, 5_000));
     }
 
     @Test
-    @DisplayName("할인이 없으면 셋 다 0이다")
+    @DisplayName("할인이 없으면 둘 다 0이다")
     void discounts_none_areZero() {
         Combination combination =
-                Combination.of(
-                        List.of(item(1, 10_000, 10_000, 10_000)), new CartDiscount(List.of()));
+                Combination.of(List.of(item(1, 10_000, 10_000)), new CartDiscount(List.of()));
 
-        assertThat(combination.discounts()).isEqualTo(new DiscountBreakdown(0, 0, 0));
+        assertThat(combination.discounts()).isEqualTo(new DiscountBreakdown(0, 0));
     }
 
     @RepeatedTest(200)
-    @DisplayName("가격, 등급, 쿠폰이 무엇이든 셋의 합은 아낀 금액과 같다")
+    @DisplayName("가격, 등급, 쿠폰이 무엇이든 둘의 합은 아낀 금액과 같다")
     void discounts_anyInput_sumToSavedAmount(RepetitionInfo repetition) {
         Random random = new Random(repetition.getCurrentRepetition());
         UnitPricing unitPricing = new UnitPricing(Coupons.randomGradeDiscountBasisPoints(random));
@@ -103,16 +124,12 @@ class CombinationTest {
         Combination combination = Combination.of(items, new CartDiscount(coupons));
 
         DiscountBreakdown discounts = combination.discounts();
-        assertThat(
-                        discounts.productCouponDiscountAmount()
-                                + discounts.gradeDiscountAmount()
-                                + discounts.cartCouponDiscountAmount())
+        assertThat(discounts.gradeDiscountAmount() + discounts.cartCouponDiscountAmount())
                 .isEqualTo(combination.price().savedAmount());
     }
 
-    private static CombinationItem item(
-            long id, int salePrice, int priceBeforeGradeDiscount, int unitPrice) {
+    private static CombinationItem item(long id, int priceBeforeGradeDiscount, int unitPrice) {
         return new CombinationItem(
-                id, ProductCategory.TOP, salePrice, priceBeforeGradeDiscount, unitPrice, 0, false);
+                id, ProductCategory.TOP, priceBeforeGradeDiscount, unitPrice, 0, false);
     }
 }

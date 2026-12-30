@@ -1,6 +1,7 @@
 package com.salect.combination;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -58,11 +60,12 @@ class CombinationPreviewFlowTest {
     }
 
     @Test
-    @DisplayName("추천 조합의 상품을 그대로 보내면 추천 조합과 금액, 할인 3개, 쿠폰, 상품별 예상가가 모두 같고 예상가의 합은 결제 금액이다")
+    @DisplayName("추천 조합의 상품을 그대로 보내면 추천 조합과 금액, 할인 2개, 쿠폰, 상품별 예상가가 모두 같고 예상가의 합은 결제 금액이다")
     void preview_recommendedItems_matchesRecommendation() throws Exception {
         addItem(userId, "BAG", 40_000, true);
         addItem(userId, "TOP", 50_000, false);
-        addItem(userId, "SHOES", 45_000, false);
+        // 쿠폰 적용가 43,210원인 TOP보다 등급 할인액이 작아, 조합에는 TOP이 들어간다
+        addItem(userId, "SHOES", 43_000, false);
         addItem(userId, "ACCESSORY", 15_000, false);
         addCoupon("small", 3_000, null);
         addCoupon("three-items", 5_000, 3);
@@ -88,6 +91,11 @@ class CombinationPreviewFlowTest {
                         combination ->
                                 assertThat(sumOfExpectedPrices(combination))
                                         .isEqualTo(combination.get("paymentAmount")));
+        // TOP에만 쿠폰 적용가가 있다
+        assertThat(combinations.getFirst().get("items"))
+                .asInstanceOf(InstanceOfAssertFactories.list(Map.class))
+                .extracting(item -> item.get("category"), item -> item.get("couponPrice"))
+                .contains(tuple("TOP", 43_210), tuple("BAG", null));
 
         for (int i = 0; i < combinations.size(); i++) {
             List<Integer> ids =
@@ -97,10 +105,8 @@ class CombinationPreviewFlowTest {
             Map<String, Object> preview = JsonPath.read(previewed(userId, ids), "$");
             assertThat(preview)
                     .containsAllEntriesOf(withoutKind(combinations.get(i)))
-                    .containsKeys(
-                            "productCouponDiscountAmount",
-                            "gradeDiscountAmount",
-                            "cartCouponDiscountAmount")
+                    .containsKeys("gradeDiscountAmount", "cartCouponDiscountAmount")
+                    .doesNotContainKey("productCouponDiscountAmount")
                     .containsEntry("budget", 100_000)
                     .containsEntry("isCartCouponAvailable", true);
         }
@@ -218,8 +224,6 @@ class CombinationPreviewFlowTest {
                         jsonPath(response + ".remainingBudget.type")
                                 .value(containsInAnyOrder("integer", "null")))
                 .andExpect(jsonPath(response + ".cartCoupon.oneOf[1].type").value("null"))
-                .andExpect(
-                        jsonPath(response + ".productCouponDiscountAmount.format").value("int64"))
                 .andExpect(jsonPath(response + ".gradeDiscountAmount.format").value("int64"))
                 .andExpect(jsonPath(response + ".cartCouponDiscountAmount.format").value("int64"));
     }

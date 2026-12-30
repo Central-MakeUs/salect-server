@@ -103,7 +103,7 @@ class CartDiscountTest {
     void price_minAmount_usesTotalBeforeGradeDiscount(
             long totalBeforeGradeDiscount, long unitPriceTotal, long saved) {
         CartDiscount discount = discount(amountCoupon(50_000, null, 5_000));
-        CartTotals cart = new CartTotals(totalBeforeGradeDiscount, unitPriceTotal, 0, 1);
+        CartTotals cart = new CartTotals(totalBeforeGradeDiscount, unitPriceTotal, 1);
 
         assertThat(discount.price(cart).savedAmount()).isEqualTo(saved);
         assertThat(discount.discountAmount(cart)).isEqualTo(saved);
@@ -112,7 +112,7 @@ class CartDiscountTest {
     @Test
     @DisplayName("할인율 쿠폰의 할인액은 등급 할인을 뺀 단가 합계로 계산하고, 할인액은 그 합계를 넘지 않는다")
     void price_discount_usesUnitPriceTotal() {
-        CartTotals cart = new CartTotals(50_500, 49_490, 0, 1);
+        CartTotals cart = new CartTotals(50_500, 49_490, 1);
 
         assertThat(discount(rateCoupon(50_000, null, 10, null)).price(cart).savedAmount())
                 .isEqualTo(4_949);
@@ -134,7 +134,7 @@ class CartDiscountTest {
                 int basisPoints = Coupons.randomGradeDiscountBasisPoints(random);
                 long unitPriceTotal = total - total * basisPoints / 10_000;
                 for (int count : new int[] {1, 2, 3, 5, 200}) {
-                    CartTotals cart = new CartTotals(total, unitPriceTotal, 0, count);
+                    CartTotals cart = new CartTotals(total, unitPriceTotal, count);
                     CartPrice expected = priceByFormula(coupons, total, unitPriceTotal, count);
                     String description = "%s, %s".formatted(coupons, cart);
                     assertThat(discount.discountAmount(cart))
@@ -236,7 +236,7 @@ class CartDiscountTest {
 
     /** 등급 할인이 없는 장바구니. */
     private static CartTotals cart(long total, int count) {
-        return new CartTotals(total, total, 0, count);
+        return new CartTotals(total, total, count);
     }
 
     private static CartDiscount discount(CartCouponOffer... coupons) {

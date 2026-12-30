@@ -172,7 +172,6 @@ public class SavedCombinationService {
                 price.paymentAmount(),
                 price.savedAmount(),
                 budget == null ? null : budget - price.paymentAmount(),
-                discounts.productCouponDiscountAmount(),
                 discounts.gradeDiscountAmount(),
                 discounts.cartCouponDiscountAmount(),
                 saved.getItemCount() > combination.items().size(),
