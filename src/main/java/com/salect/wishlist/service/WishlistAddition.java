@@ -1,6 +1,7 @@
 package com.salect.wishlist.service;
 
 import com.salect.pricing.domain.UnitPricing;
+import com.salect.product.domain.LatestPrice;
 import com.salect.product.domain.Product;
 import com.salect.product.service.PriceCheck;
 import com.salect.product.service.TruncatedProduct;
@@ -15,8 +16,11 @@ import com.salect.wishlist.repository.WishlistItemRepository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -32,6 +36,8 @@ class WishlistAddition {
     private final CapturedProducts products;
     private final UnitPricing unitPricing;
     private final WishlistItemRepository wishlistItemRepository;
+    private final Instant now;
+    private final Set<WishlistItem> newItems = new HashSet<>();
 
     /** captures와 같은 순서로 돌려준다. */
     List<AddedItem> addAll(List<Capture> captures, List<Screen> screens) {
@@ -44,7 +50,33 @@ class WishlistAddition {
         for (Screen screen : addKnownScreens(screens, captures, added)) {
             addScreen(screen, captures, pair(screen, captures), added);
         }
-        return Arrays.asList(added);
+        return followLatest(Arrays.asList(added));
+    }
+
+    /**
+     * 담은 상품을 다음에 조회할 때와 같은 가격으로 맞춘다. 잘린 이름은 캡처한 가격으로 짝지어야 하므로 모두 담은 뒤에 한다. 같은 상품이 한 요청에 또 있어 이미 가격이
+     * 바뀐 앞의 결과는 그대로 둔다.
+     */
+    private List<AddedItem> followLatest(List<AddedItem> added) {
+        Set<AddedItem> kept =
+                added.stream().filter(AddedItem::isPriceKept).collect(Collectors.toSet());
+        Set<WishlistItem> followed =
+                added.stream()
+                        .map(AddedItem::savedItem)
+                        .distinct()
+                        .filter(item -> item.follow(products.latestPrice(item.getProduct())))
+                        .collect(Collectors.toSet());
+        return added.stream()
+                .map(
+                        item ->
+                                kept.contains(item) && followed.contains(item.savedItem())
+                                        ? toAdded(
+                                                item.status(),
+                                                item.salePriceBefore(),
+                                                item.savedItem(),
+                                                item.capture())
+                                        : item)
+                .toList();
     }
 
     /**
@@ -80,12 +112,12 @@ class WishlistAddition {
         for (int i = 0; i < pairs.size(); i++) {
             if (pairs.get(i).kind() == CapturePairing.Kind.SAME) {
                 WishlistItem item = saved.get(pairs.get(i).existingIndex());
-                Instant before = item.getPricedAt();
+                Instant before = item.getSeenAt();
                 reflect(
                         CapturePairing.Kind.SAME,
                         item,
                         captures.get(screen.captureIndexes().get(i)));
-                isRefreshed |= !item.getPricedAt().equals(before);
+                isRefreshed |= !item.getSeenAt().equals(before);
             }
         }
         return isRefreshed;
@@ -110,22 +142,25 @@ class WishlistAddition {
 
     /** 이어서 찍었는데 판매가가 다르면 다른 상품이다. */
     private static boolean isOtherItem(WishlistItem item, Capture capture) {
-        return item.getSalePrice() != capture.salePrice()
-                && SameVisit.includes(item.getPricedAt(), capture.capturedAt());
+        return item.getSeenPrice() != capture.salePrice()
+                && SameVisit.includes(item.getSeenAt(), capture.capturedAt());
     }
 
     private List<Pair> pair(Screen screen, List<Capture> captures) {
         return CapturePairing.pair(
                 screen.captureIndexes().stream().map(i -> captures.get(i).price()).toList(),
                 items.findAllShownAs(screen.name()).stream()
-                        .map(
-                                item ->
-                                        new Saved(
-                                                new Price(
-                                                        item.getSalePrice(), item.getCouponPrice()),
-                                                SameVisit.includes(
-                                                        item.getPricedAt(), screen.capturedAt())))
+                        .map(item -> toSaved(item, screen.capturedAt()))
                         .toList());
+    }
+
+    // 다른 회원의 가격 때문에 짝이 달라지지 않도록 내가 본 가격으로 견준다. 쿠폰가는 따라갈 때 비워져 없다
+    private static Saved toSaved(WishlistItem item, Instant capturedAt) {
+        boolean isFollowedShown = item.isFollowing() && capturedAt.isAfter(item.getPricedAt());
+        return new Saved(
+                new Price(item.getSeenPrice(), item.getCouponPrice()),
+                SameVisit.includes(item.getSeenAt(), capturedAt),
+                isFollowedShown ? item.getSalePrice() : null);
     }
 
     private void addScreen(
@@ -167,6 +202,7 @@ class WishlistAddition {
     private AddedItem addNew(Capture capture, Product product) {
         items.checkNotFull();
         PriceCheck check = products.check(capture, product);
+        boolean isPriceCheckNeeded = capture.isPriceCheckNeeded(check);
         WishlistItem item =
                 wishlistItemRepository.save(
                         new WishlistItem(
@@ -178,38 +214,51 @@ class WishlistAddition {
                                 capture.salePrice(),
                                 capture.couponPrice(),
                                 capture.capturedAt(),
-                                capture.isPriceCheckNeeded(check),
+                                capture.isManualInput(),
+                                findAddedPrice(capture, product, isPriceCheckNeeded),
+                                isPriceCheckNeeded,
                                 capture.isTrusted(),
                                 capture.isRecordable(check) && !user.isDemo()));
         items.add(item);
+        newItems.add(item);
         return toAdded(WishlistAddStatus.ADDED, null, item, capture);
     }
 
+    /** 직접 입력한 가격은 쓰지 않는다. 확인이 필요한 가격은 잘못 읽었을 수 있어, 그때 알고 있는 최근 가격을 쓴다. 모르면 null이다. */
+    private Integer findAddedPrice(Capture capture, Product product, boolean isPriceCheckNeeded) {
+        if (capture.isManualInput()) {
+            return null;
+        }
+        if (!isPriceCheckNeeded) {
+            return capture.salePrice();
+        }
+        LatestPrice latest = products.latestPrice(product);
+        return latest == null ? null : latest.getSalePrice();
+    }
+
     private AddedItem recapture(WishlistItem item, Capture capture) {
-        int before = item.getSalePrice();
+        Integer before = newItems.contains(item) ? null : item.getSalePrice();
         item.recapture(
                 products.category(capture, item.getProduct()),
                 capture.subCategory(),
                 capture.salePrice(),
                 capture.couponPrice(),
                 capture.capturedAt(),
+                capture.isManualInput(),
                 capture.isPriceCheckNeeded(products.check(capture, item.getProduct())),
                 capture.isTrusted());
-        Integer previousSalePrice = item.getSalePrice() == before ? null : before;
-        return toAdded(WishlistAddStatus.ALREADY_IN, previousSalePrice, item, capture);
+        return toAdded(WishlistAddStatus.ALREADY_IN, before, item, capture);
     }
 
     private AddedItem toAdded(
-            WishlistAddStatus status,
-            Integer previousSalePrice,
-            WishlistItem item,
-            Capture capture) {
+            WishlistAddStatus status, Integer salePriceBefore, WishlistItem item, Capture capture) {
         return AddedItem.of(
                 status,
-                previousSalePrice,
+                salePriceBefore,
                 item,
                 capture,
                 products.check(capture, item.getProduct()).usualPrice(),
-                unitPricing);
+                unitPricing,
+                now);
     }
 }

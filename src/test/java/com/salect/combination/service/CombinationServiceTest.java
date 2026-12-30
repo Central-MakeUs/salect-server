@@ -440,6 +440,7 @@ class CombinationServiceTest {
                         NOW,
                         comparison,
                         null,
+                        null,
                         null);
         items.add(item);
         return item;

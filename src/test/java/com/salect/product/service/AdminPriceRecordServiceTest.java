@@ -9,6 +9,7 @@ import com.salect.global.error.ErrorCode;
 import com.salect.product.dto.AdminPriceRecordItemRequest;
 import com.salect.product.dto.AdminPriceRecordRequest;
 import com.salect.product.dto.AdminPriceRecordResponse;
+import com.salect.product.repository.PriceRecordRepository;
 import com.salect.support.Concurrently;
 import com.salect.support.MutableClock;
 import com.salect.support.ServiceDbTest;
@@ -43,6 +44,7 @@ class AdminPriceRecordServiceTest {
     private static final LocalDate DAY = LocalDate.of(2026, 12, 20);
 
     @Autowired private AdminPriceRecordService adminPriceRecordService;
+    @Autowired private PriceRecordRepository priceRecordRepository;
     @Autowired private WishlistService wishlistService;
     @Autowired private MutableClock clock;
     @Autowired private JdbcTemplate jdbc;
@@ -136,7 +138,7 @@ class AdminPriceRecordServiceTest {
     }
 
     @Test
-    @DisplayName("다른 등록이 끝나지 않았어도 이미 있는 상품은 바로 담을 수 있다")
+    @DisplayName("다른 등록이 가격 기록을 쓰는 중이어도 이미 있는 상품은 바로 담을 수 있다")
     void add_whileRegistering_doesNotWait() throws Exception {
         register(items(1_000));
         Long userId = createUser();
@@ -144,7 +146,9 @@ class AdminPriceRecordServiceTest {
         Object result =
                 transactionTemplate.execute(
                         status -> {
-                            register(items(2_000));
+                            // 등록이 최근 가격을 바꾸기 바로 전까지 한 일이다. 그 뒤로는 커밋할 때까지 잠깐 기다린다
+                            priceRecordRepository.lockAdminPrices();
+                            jdbc.update("update price_records set sale_price = 2000");
                             return CompletableFuture.supplyAsync(
                                             () -> wishlistService.add(userId, captures()))
                                     .orTimeout(10, TimeUnit.SECONDS)
@@ -152,6 +156,40 @@ class AdminPriceRecordServiceTest {
                         });
 
         assertThat(result).isInstanceOf(WishlistAddResponse.class);
+    }
+
+    @Test
+    @DisplayName("같은 상품들의 최근 가격을 반대 순서로 바꾸는 등록과 담기가 모두 중간에서 멈췄다 이어져도 교착이 없다")
+    void registerAndAdd_latestPricesInReverseOrder_locksInSameOrder() throws Exception {
+        register(items(1_000));
+        Long userId = createUser();
+
+        List<Object> results =
+                runWhileHolding(
+                        "do $$ begin perform 1 from product_prices where product_id ="
+                                + " (select id from products where name = '상품 15')"
+                                + " for update; end $$",
+                        () -> register(items(2_000).reversed()),
+                        () -> wishlistService.add(userId, captures()));
+
+        assertThat(results.getFirst()).isInstanceOf(AdminPriceRecordResponse.class);
+        assertThat(results.getLast()).isInstanceOf(WishlistAddResponse.class);
+        // 담은 시각이 그날 0시보다 나중이라 어느 쪽이 먼저 끝나도 담은 가격이 남는다
+        assertThat(count("product_prices where sale_price = 1000")).isEqualTo(30);
+    }
+
+    @Test
+    @DisplayName("한 상품의 여러 날 가격을 한꺼번에 등록하면 가장 최근 날의 가격이 최근 가격이 된다")
+    void register_severalDays_keepsLatestDay() {
+        register(
+                List.of(
+                        item(1, 3_000, DAY.minusDays(1)),
+                        item(1, 1_000, DAY),
+                        item(1, 2_000, DAY.minusDays(2))));
+        register(item(1, 4_000, DAY.minusDays(3)));
+
+        assertThat(count("product_prices where sale_price = 1000")).isEqualTo(1);
+        assertThat(count("product_prices")).isEqualTo(1);
     }
 
     /** 가운데 행을 잡은 트랜잭션을 열어 둔 채 두 요청을 시작하고, 둘 다 막힌 뒤에 커밋한다. */

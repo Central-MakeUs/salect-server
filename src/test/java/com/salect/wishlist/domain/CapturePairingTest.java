@@ -113,7 +113,9 @@ class CapturePairingTest {
     @DisplayName("방금 찍은 상품은 가격이 같을 때만 같은 상품이고, 다르면 새 상품이다")
     void pair_justCaptured_isNeverChanged() {
         List<Saved> justCaptured =
-                List.of(new Saved(price(50_000, null), true), new Saved(price(60_000, null), true));
+                List.of(
+                        new Saved(price(50_000, null), true, null),
+                        new Saved(price(60_000, null), true, null));
 
         assertThat(CapturePairing.pair(prices(60_000, 70_000), justCaptured))
                 .containsExactly(same(1), added());
@@ -126,8 +128,8 @@ class CapturePairingTest {
     void pair_someJustCaptured_changesOnlyOthers() {
         List<Saved> existing =
                 List.of(
-                        new Saved(price(50_000, null), true),
-                        new Saved(price(60_000, null), false));
+                        new Saved(price(50_000, null), true, null),
+                        new Saved(price(60_000, null), false, null));
 
         assertThat(CapturePairing.pair(prices(55_000), existing)).containsExactly(changed(1));
     }
@@ -175,7 +177,7 @@ class CapturePairingTest {
 
     private static List<Pair> pair(List<Price> captures, List<Price> existing) {
         return CapturePairing.pair(
-                captures, existing.stream().map(price -> new Saved(price, false)).toList());
+                captures, existing.stream().map(price -> new Saved(price, false, null)).toList());
     }
 
     private static List<Price> prices(Integer... salePrices) {

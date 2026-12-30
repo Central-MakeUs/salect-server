@@ -1,7 +1,5 @@
 package com.salect.wishlist.service;
 
-import com.salect.global.error.BusinessException;
-import com.salect.global.error.ErrorCode;
 import com.salect.global.util.KoreanDate;
 import com.salect.product.domain.ColorRule;
 import com.salect.product.domain.PriceReliability;
@@ -14,7 +12,6 @@ import com.salect.wishlist.domain.WishlistItem;
 import com.salect.wishlist.dto.WishlistPriceRangeResponse;
 import com.salect.wishlist.dto.WishlistPriceRecordResponse;
 import com.salect.wishlist.dto.WishlistPriceRecordsResponse;
-import com.salect.wishlist.repository.WishlistItemRepository;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
@@ -29,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class WishlistPriceRecordService {
 
-    private final WishlistItemRepository wishlistItemRepository;
+    private final WishlistItemFinder wishlistItemFinder;
     private final PriceHistoryService priceHistoryService;
 
     /**
@@ -39,11 +36,7 @@ public class WishlistPriceRecordService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public WishlistPriceRecordsResponse getPriceRecords(Long userId, Long itemId) {
-        WishlistItem item =
-                wishlistItemRepository
-                        .findOwned(itemId, userId)
-                        .orElseThrow(
-                                () -> new BusinessException(ErrorCode.WISHLIST_ITEM_NOT_FOUND));
+        WishlistItem item = wishlistItemFinder.findOwned(userId, itemId);
         PriceHistory history =
                 priceHistoryService.getHistory(
                         new CurrentPrice(
@@ -128,15 +121,16 @@ public class WishlistPriceRecordService {
         LocalDate addedOn = KoreanDate.of(item.getAddedAt());
         List<RecordedPrice> sameDay =
                 records.stream().filter(record -> record.recordedOn().equals(addedOn)).toList();
+        // 다른 사람의 가격을 따라갔으면 지금 가격은 내가 담은 날과 상관없으므로 담았을 때 가격으로 찾는다
+        boolean isFollowed = item.isFollowing();
+        int salePrice = isFollowed ? item.getAddedPrice() : item.getSalePrice();
         // 처음 담은 가격이 기록에 없으면 그날의 기록은 다른 회원의 것이다. 내가 담은 가격과 같은 기록에만 붙인다
         if (!item.isAddedPriceRecorded()) {
-            return item.isPriceUnchangedSinceAdded()
-                    ? find(sameDay, addedOn, item.getSalePrice())
+            return isFollowed || item.isPriceUnchangedSinceAdded()
+                    ? find(sameDay, addedOn, salePrice)
                     : null;
         }
-        return sameDay.size() == 1
-                ? sameDay.getFirst()
-                : find(sameDay, addedOn, item.getSalePrice());
+        return sameDay.size() == 1 ? sameDay.getFirst() : find(sameDay, addedOn, salePrice);
     }
 
     private static boolean isOtherColorIncluded(List<RecordedPrice> records, WishlistItem item) {

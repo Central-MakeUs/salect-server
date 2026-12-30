@@ -8,6 +8,7 @@ import com.salect.product.domain.TruncatedName;
 import com.salect.product.dto.CouponPriceWithinSalePrice;
 import com.salect.product.dto.PricedItem;
 import com.salect.wishlist.domain.ProductCategory;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -22,7 +23,14 @@ public record WishlistAddItemRequest(
         @NotBlank @Size(max = 200) @StorableText String name,
         ProductCategory category,
         @Size(max = 30) @StorableText String subCategory,
-        @NotNull @Min(1) @Max(PriceRecord.MAX_PRICE) Integer salePrice,
+        @Schema(
+                        description =
+                                "상품 목록에 보이는 할인가. 쿠폰이 이미 적용된 가격이어도 그대로 보낸다."
+                                        + " 원가, 카드 할인가, 쿠폰 할인액은 보내지 않는다.")
+                @NotNull
+                @Min(1)
+                @Max(PriceRecord.MAX_PRICE)
+                Integer salePrice,
         @Min(1) Integer couponPrice,
         @NotBefore("2020-01-01T00:00:00Z") Instant capturedAt,
         Boolean isManualInput,

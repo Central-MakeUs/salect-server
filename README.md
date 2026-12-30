@@ -64,6 +64,7 @@ erDiagram
     users ||--o{ terms_agreements : ""
     users ||--o{ user_devices : ""
     products ||--o{ price_records : ""
+    products ||--o| product_prices : ""
     products ||--o{ wishlist_items : ""
     users ||--o{ wishlist_items : ""
     users ||--o{ owned_coupons : ""
@@ -131,6 +132,11 @@ erDiagram
         boolean is_price_check_needed "회원의 가격 확인을 기다림"
         boolean is_added_price_recorded
         boolean is_recordable_on_confirm
+        varchar(20) price_source "CAPTURED, EDITED, FOLLOWED"
+        integer added_price "변화를 견줄 담았을 때 판매가. null 가능"
+        timestamptz price_changed_at "지금 가격으로 바뀐 시각. null 가능"
+        integer own_price "따라가기 전에 내가 본 판매가. null 가능"
+        timestamptz own_priced_at "own_price를 본 시각. null 가능"
         timestamptz created_at
         timestamptz updated_at
     }
@@ -149,6 +155,12 @@ erDiagram
         integer coupon_price "null 가능"
         varchar(20) source "USER_CAPTURE, USER_CONFIRMED, ADMIN"
         date captured_on "시각 없이 날짜만 저장"
+    }
+    product_prices {
+        bigint product_id PK, FK
+        integer sale_price "가장 최근에 본 판매가"
+        timestamptz priced_at "이 가격을 본 시각"
+        timestamptz changed_at "지금 판매가로 바뀐 시각"
     }
     owned_coupons {
         bigint id PK

@@ -588,8 +588,8 @@ class WishlistPriceCheckTest {
     void add_200Outliers_checksInBulk() {
         add(otherUserId, items200(60_000));
 
-        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(200 + 10);
-        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(10);
+        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(200 + 11);
+        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(12);
 
         assertThat(priceChecks(items200(30_000))).hasSize(200).containsOnly(USUALLY_60000);
         assertThat(records()).hasSize(200);
@@ -749,18 +749,18 @@ class WishlistPriceCheckTest {
     }
 
     @Test
-    @DisplayName("목록은 기다리는 상품이 없으면 SQL 3번, 있으면 상품 수와 관계없이 4번이다")
+    @DisplayName("목록은 기다리는 상품이 없으면 SQL 4번, 있으면 상품 수와 관계없이 5번이다")
     void getItems_waitingItems_addsOneStatement() {
         add(otherUserId, items200(60_000));
         add(item("상품 0", 60_000, "2026-12-20"));
-        assertThat(countStatements(() -> items(userId))).isEqualTo(3);
+        assertThat(countStatements(() -> items(userId))).isEqualTo(4);
 
         add(item("상품 1", 30_000, "2026-12-20"));
-        assertThat(countStatements(() -> items(userId))).isEqualTo(4);
+        assertThat(countStatements(() -> items(userId))).isEqualTo(5);
 
         add(userId, items200(30_000));
         assertThat(items(userId)).filteredOn(item -> item.priceCheck() != null).hasSize(199);
-        assertThat(countStatements(() -> items(userId))).isEqualTo(4);
+        assertThat(countStatements(() -> items(userId))).isEqualTo(5);
     }
 
     private void recordUsualPrice() {
