@@ -66,7 +66,6 @@ class SavedCombinationControllerTest {
                     50_000_000_000L,
                     16_000,
                     -49_999_700_000L,
-                    0,
                     6_000,
                     10_000,
                     true,
@@ -87,19 +86,20 @@ class SavedCombinationControllerTest {
                                     "상품",
                                     ProductCategory.OUTER,
                                     159_000,
+                                    null,
                                     149_000,
                                     true)));
     private static final String COMBINATION_JSON =
             """
             {"id": 7, "kind": "MAX_DISCOUNT", "savedAt": "2026-12-20T03:00:00Z", "budget": 300000,
              "paymentAmount": 50000000000, "savedAmount": 16000, "remainingBudget": -49999700000,
-             "productCouponDiscountAmount": 0, "gradeDiscountAmount": 6000,
+             "gradeDiscountAmount": 6000,
              "cartCouponDiscountAmount": 10000, "isItemRemoved": true,
              "cartCoupon": {"source": "OWNED", "name": "생일 할인", "minAmount": 50000,
                "minCount": null, "discountAmount": 10000, "discountRate": null,
                "maxDiscountAmount": null, "validUntil": "2026-12-31T14:59:59Z", "collectedAt": null},
              "items": [{"wishlistItemId": 12, "brand": null, "name": "상품", "category": "OUTER",
-               "salePrice": 159000, "expectedPrice": 149000, "isMustBuy": true}]}
+               "salePrice": 159000, "couponPrice": null, "expectedPrice": 149000, "isMustBuy": true}]}
             """;
 
     @Autowired private MockMvc mockMvc;

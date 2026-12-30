@@ -17,7 +17,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class CombinationPicker {
 
-    /** 실제 할인율이 높은 순, 상품별로 많이 아낀 순, 단가가 싼 순. 모두 같으면 원래 순서(최근에 담은 순)를 지킨다. */
+    /** 실제 할인율이 높은 순, 등급 할인으로 많이 아낀 순, 단가가 싼 순. 모두 같으면 원래 순서(최근에 담은 순)를 지킨다. */
     private static final Comparator<CombinationItem> BY_DISCOUNT =
             Comparator.comparingInt(CombinationItem::discountRate)
                     .thenComparingInt(CombinationItem::savedAmount)
@@ -55,7 +55,7 @@ public class CombinationPicker {
                         items,
                         ExhaustiveSearch.byCategory(
                                 discount, budget, mustBuys, narrowForVariety(candidates)));
-        // 후보가 많으면 최다 구매는 근사고 종류 고르게는 후보를 줄여서 보므로, 다른 목적의 조합이 더 좋을 수 있다
+        // 후보가 많으면 최다 구매는 근사고 최다 종류는 후보를 줄여서 보므로, 다른 목적의 조합이 더 좋을 수 있다
         Combination maxCount = best(BY_COUNT, byCount, byCategory, byDiscount);
         if (maxCount.items().isEmpty()) {
             return Optional.empty();

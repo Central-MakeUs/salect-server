@@ -105,7 +105,7 @@ class SavedCombinationServiceTest {
     }
 
     @Test
-    @DisplayName("상품 쿠폰, 등급 할인, 주문 쿠폰을 나눠 주고 셋의 합은 아낀 금액이다")
+    @DisplayName("등급 할인과 주문 쿠폰을 나눠 주고 둘의 합은 아낀 금액이며, 상품 쿠폰은 세지 않는다")
     void save_allDiscounts_areSeparated() {
         Long item = addItem(userId, 100_000);
         jdbc.update("update wishlist_items set coupon_price = 90000 where id = ?", item);
@@ -115,10 +115,9 @@ class SavedCombinationServiceTest {
 
         SavedCombinationResponse saved = save(CUSTOM, item);
 
-        assertThat(saved.productCouponDiscountAmount()).isEqualTo(10_000);
         assertThat(saved.gradeDiscountAmount()).isEqualTo(3_600);
         assertThat(saved.cartCouponDiscountAmount()).isEqualTo(5_000);
-        assertThat(saved.savedAmount()).isEqualTo(18_600);
+        assertThat(saved.savedAmount()).isEqualTo(8_600);
         assertThat(saved.paymentAmount()).isEqualTo(81_400);
         assertThat(saved.cartCoupon().source()).isEqualTo(CouponSource.OWNED);
     }

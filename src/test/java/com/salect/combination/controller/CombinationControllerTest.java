@@ -67,9 +67,8 @@ class CombinationControllerTest {
                                         new CombinationResponse(
                                                 CombinationKind.MAX_DISCOUNT,
                                                 149_000,
-                                                10_000,
+                                                7_000,
                                                 151_000,
-                                                3_000,
                                                 2_000,
                                                 5_000,
                                                 new AppliedCartCouponResponse(
@@ -89,6 +88,7 @@ class CombinationControllerTest {
                                                                 "상품",
                                                                 ProductCategory.OUTER,
                                                                 159_000,
+                                                                152_000,
                                                                 149_000,
                                                                 true))))));
 
@@ -110,9 +110,8 @@ class CombinationControllerTest {
                                          "combinations": [{
                                            "kind": "MAX_DISCOUNT",
                                            "paymentAmount": 149000,
-                                           "savedAmount": 10000,
+                                           "savedAmount": 7000,
                                            "remainingBudget": 151000,
-                                           "productCouponDiscountAmount": 3000,
                                            "gradeDiscountAmount": 2000,
                                            "cartCouponDiscountAmount": 5000,
                                            "cartCoupon": {"source": "OWNED", "name": "생일 할인",
@@ -123,7 +122,8 @@ class CombinationControllerTest {
                                              "collectedAt": null},
                                            "items": [{"wishlistItemId": 1, "brand": null,
                                              "name": "상품", "category": "OUTER",
-                                             "salePrice": 159000, "expectedPrice": 149000, "isMustBuy": true}]}]}
+                                             "salePrice": 159000, "couponPrice": 152000,
+                                             "expectedPrice": 149000, "isMustBuy": true}]}]}
                                         """,
                                         JsonCompareMode.STRICT));
     }

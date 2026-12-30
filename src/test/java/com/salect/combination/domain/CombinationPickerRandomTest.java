@@ -4,6 +4,7 @@ import static com.salect.combination.domain.Coupons.amountCoupon;
 import static com.salect.combination.domain.Coupons.rateCoupon;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.salect.pricing.domain.UnitPricing;
 import com.salect.wishlist.domain.ProductCategory;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -20,7 +21,7 @@ class CombinationPickerRandomTest {
     private static final long SEED = 20261225L;
 
     @Test
-    @DisplayName("후보가 20개 이하면 최다 구매와 종류 고르게가 전체 탐색의 정답과 같다")
+    @DisplayName("후보가 20개 이하면 최다 구매와 최다 종류가 전체 탐색의 정답과 같다")
     void pick_fewCandidates_matchesBruteForce() {
         Random random = new Random(SEED);
         int recommended = 0;
@@ -136,7 +137,7 @@ class CombinationPickerRandomTest {
     }
 
     @Test
-    @DisplayName("상품이 많고 단가가 100원 단위가 아니어도 예산을 넘지 않고, 최다 구매의 상품 수와 종류 고르게의 분류 수가 다른 조합보다 적지 않다")
+    @DisplayName("상품이 많고 단가가 100원 단위가 아니어도 예산을 넘지 않고, 최다 구매의 상품 수와 최다 종류의 분류 수가 다른 조합보다 적지 않다")
     void pick_manyUnevenPrices_isBestForEachKind() {
         Random random = new Random(SEED);
         int usableOnlyBeforeGradeDiscount = 0;
@@ -198,20 +199,21 @@ class CombinationPickerRandomTest {
             int scale = maxPrice * priceUnit;
             boolean hasItemDiscount = random.nextInt(4) != 0;
             int mustBuyCount = random.nextInt(3);
+            UnitPricing unitPricing = new UnitPricing(gradeDiscountBasisPoints);
             List<CombinationItem> items = new ArrayList<>();
             for (int i = 0; i < mustBuyCount + candidateCount; i++) {
                 int price = (random.nextInt(maxPrice) + 1) * priceUnit;
                 int couponSaved =
                         hasItemDiscount && random.nextInt(3) != 0 ? random.nextInt(scale) : 0;
                 items.add(
-                        new CombinationItem(
+                        CombinationItem.of(
                                 i + 1L,
                                 ProductCategory.values()[random.nextInt(8)],
                                 price + couponSaved,
                                 price,
-                                (int) (price - (long) price * gradeDiscountBasisPoints / 10_000),
                                 random.nextInt(7) - 3,
-                                i < mustBuyCount));
+                                i < mustBuyCount,
+                                unitPricing));
             }
             int budget = 1 + random.nextInt(scale * 5);
             List<CartCouponOffer> coupons = new ArrayList<>();
@@ -298,7 +300,7 @@ class CombinationPickerRandomTest {
                             index + 1,
                             totalBeforeGradeDiscount + item.priceBeforeGradeDiscount(),
                             total + item.unitPrice(),
-                            itemSaved + item.salePrice() - item.unitPrice(),
+                            itemSaved + item.priceBeforeGradeDiscount() - item.unitPrice(),
                             count + 1,
                             categories | 1 << item.category().ordinal(),
                             isByCategory,
@@ -372,7 +374,7 @@ class CombinationPickerRandomTest {
         }
 
         static long itemSaved(List<CombinationItem> chosen) {
-            return chosen.stream().mapToLong(item -> item.salePrice() - item.unitPrice()).sum();
+            return totalBeforeGradeDiscount(chosen) - total(chosen);
         }
 
         static int count(List<CombinationItem> chosen) {

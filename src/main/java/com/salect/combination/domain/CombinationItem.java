@@ -11,7 +11,6 @@ import java.util.Comparator;
 public record CombinationItem(
         Long id,
         ProductCategory category,
-        int salePrice,
         int priceBeforeGradeDiscount,
         int unitPrice,
         int discountRate,
@@ -34,15 +33,14 @@ public record CombinationItem(
         return new CombinationItem(
                 id,
                 category,
-                salePrice,
                 unitPricing.priceBeforeGradeDiscount(salePrice, couponPrice),
                 unitPricing.unitPrice(salePrice, couponPrice),
                 discountRate == null ? 0 : discountRate,
                 isMustBuy);
     }
 
-    /** 상품 쿠폰과 등급 할인으로 아낀 금액. */
+    /** 등급 할인으로 아낀 금액. 상품 쿠폰은 판매가에 이미 들어 있다고 보고 세지 않는다. */
     int savedAmount() {
-        return salePrice - unitPrice;
+        return priceBeforeGradeDiscount - unitPrice;
     }
 }

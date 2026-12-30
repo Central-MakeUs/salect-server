@@ -105,7 +105,6 @@ class CombinationServiceTest {
                                 4_000,
                                 -1_000,
                                 0,
-                                0,
                                 4_000,
                                 new AppliedCartCouponResponse(
                                         CouponSource.EVENT,
@@ -228,8 +227,7 @@ class CombinationServiceTest {
                 .allSatisfy(
                         combination -> {
                             assertThat(combination.paymentAmount()).isEqualTo(83_200);
-                            assertThat(combination.savedAmount()).isEqualTo(16_800);
-                            assertThat(combination.productCouponDiscountAmount()).isEqualTo(10_000);
+                            assertThat(combination.savedAmount()).isEqualTo(6_800);
                             assertThat(combination.gradeDiscountAmount()).isEqualTo(1_800);
                             assertThat(combination.cartCouponDiscountAmount()).isEqualTo(5_000);
                             assertThat(combination.remainingBudget()).isZero();
@@ -238,6 +236,17 @@ class CombinationServiceTest {
                                     .containsExactly(CombinationItemResponse.from(first, 83_200));
                         });
         assertThat(recommend(83_199).status()).isEqualTo(RecommendationStatus.MUST_BUY_OVER_BUDGET);
+    }
+
+    @Test
+    @DisplayName("가장 싼 가격은 쿠폰 적용가로 보고, 쿠폰이 없으면 판매가로 본다")
+    void recommend_cheapestSalePrice_usesCouponPrice() {
+        addItem(ProductCategory.TOP, 15_000, null, false);
+        addItem(ProductCategory.TOP, 30_000, 14_000, null, false);
+        assertThat(recommend(null).cheapestSalePrice()).isEqualTo(14_000);
+
+        addItem(ProductCategory.TOP, 13_000, null, false);
+        assertThat(recommend(null).cheapestSalePrice()).isEqualTo(13_000);
     }
 
     @Test
@@ -252,8 +261,7 @@ class CombinationServiceTest {
                 .satisfies(
                         combination -> {
                             assertThat(combination.kind()).isEqualTo(CombinationKind.MUST_BUY_ONLY);
-                            assertThat(combination.savedAmount()).isEqualTo(16_800);
-                            assertThat(combination.productCouponDiscountAmount()).isEqualTo(10_000);
+                            assertThat(combination.savedAmount()).isEqualTo(6_800);
                             assertThat(combination.gradeDiscountAmount()).isEqualTo(1_800);
                             assertThat(combination.cartCouponDiscountAmount()).isEqualTo(5_000);
                         });
@@ -309,7 +317,6 @@ class CombinationServiceTest {
                 paymentAmount,
                 0,
                 remainingBudget,
-                0,
                 0,
                 0,
                 null,

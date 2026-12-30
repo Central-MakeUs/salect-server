@@ -3,8 +3,8 @@ package com.salect.combination.domain;
 import lombok.RequiredArgsConstructor;
 
 /**
- * 예산에 드는 장바구니 중 가장 좋은 것의 기준. 점수가 높은 쪽, 많이 아낀 쪽(상품별로 아낀 금액 + 주문 쿠폰 할인), 결제 금액이 작은 쪽 순으로 보고, 모두 같으면
- * 먼저 본 것을 남긴다.
+ * 예산에 드는 장바구니 중 가장 좋은 것의 기준. 점수가 높은 쪽, 많이 아낀 쪽(등급 할인 + 주문 쿠폰 할인), 결제 금액이 작은 쪽 순으로 보고, 모두 같으면 먼저 본
+ * 것을 남긴다.
  */
 @RequiredArgsConstructor
 final class BestCart {
@@ -22,7 +22,7 @@ final class BestCart {
             return false;
         }
         long couponDiscount = discount.discountAmount(cart);
-        long newSaved = cart.itemSaved() + couponDiscount;
+        long newSaved = cart.gradeDiscountAmount() + couponDiscount;
         long newPayment = cart.unitPriceTotal() - couponDiscount;
         boolean isBetter =
                 newScore > score || newSaved > saved || newSaved == saved && newPayment < payment;

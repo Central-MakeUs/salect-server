@@ -59,11 +59,12 @@ class SavedCombinationFlowTest {
     }
 
     @Test
-    @DisplayName("추천 조합을 그대로 저장하면 금액, 할인 3개, 쿠폰, 상품별 예상가가 추천과 같고, 할인 3개의 합은 아낀 금액이다")
+    @DisplayName("추천 조합을 그대로 저장하면 금액, 할인 2개, 쿠폰, 상품별 예상가가 추천과 같고, 할인 2개의 합은 아낀 금액이다")
     void save_recommendedItems_matchesRecommendation() throws Exception {
         addItem(userId, "BAG", 40_000, true);
         addItem(userId, "TOP", 50_000, false);
-        addItem(userId, "SHOES", 45_000, false);
+        // 쿠폰 적용가 43,210원인 TOP보다 등급 할인액이 작아, 조합에는 TOP이 들어간다
+        addItem(userId, "SHOES", 43_000, false);
         addItem(userId, "ACCESSORY", 15_000, false);
         jdbc.update("update wishlist_items set coupon_price = 43210 where category = 'TOP'");
         jdbc.update("update users set musinsa_grade = 5 where id = ?", userId);
@@ -84,12 +85,10 @@ class SavedCombinationFlowTest {
                                     save(userId, (String) combination.get("kind"), ids)
                                             .andExpect(status().isCreated())),
                             "$");
-            assertThat(combination)
-                    .containsKeys(
-                            "productCouponDiscountAmount",
-                            "gradeDiscountAmount",
-                            "cartCouponDiscountAmount");
-            assertThat(saved).containsAllEntriesOf(combination);
+            assertThat(combination).containsKeys("gradeDiscountAmount", "cartCouponDiscountAmount");
+            assertThat(saved)
+                    .containsAllEntriesOf(combination)
+                    .doesNotContainKey("productCouponDiscountAmount");
             assertThat(saved.get("cartCoupon")).isNotNull();
         }
 
@@ -99,16 +98,17 @@ class SavedCombinationFlowTest {
                 .allSatisfy(
                         saved ->
                                 assertThat(
-                                                (int) saved.get("productCouponDiscountAmount")
-                                                        + (int) saved.get("gradeDiscountAmount")
+                                                (int) saved.get("gradeDiscountAmount")
                                                         + (int)
                                                                 saved.get(
                                                                         "cartCouponDiscountAmount"))
                                         .isEqualTo(saved.get("savedAmount")))
                 .anySatisfy(
                         saved ->
-                                assertThat((int) saved.get("productCouponDiscountAmount"))
-                                        .isPositive());
+                                assertThat(
+                                                JsonPath.<List<Integer>>read(
+                                                        saved, "$.items[*].couponPrice"))
+                                        .contains(43_210, (Integer) null));
     }
 
     @Test

@@ -3,7 +3,7 @@ package com.salect.combination.domain;
 import java.util.Arrays;
 import java.util.List;
 
-/** 함께 살 상품과 그 금액. 아낀 금액은 상품별로 아낀 금액과 주문 쿠폰 할인의 합이다. */
+/** 함께 살 상품과 그 금액. 아낀 금액은 등급 할인과 주문 쿠폰 할인의 합이다. */
 public record Combination(List<CombinationItem> items, CartPrice price) {
 
     public static Combination of(List<CombinationItem> items, CartDiscount discount) {
@@ -13,7 +13,7 @@ public record Combination(List<CombinationItem> items, CartPrice price) {
                 items,
                 new CartPrice(
                         cart.paymentAmount(),
-                        totals.itemSaved() + cart.savedAmount(),
+                        totals.gradeDiscountAmount() + cart.savedAmount(),
                         cart.coupon()));
     }
 
@@ -28,10 +28,7 @@ public record Combination(List<CombinationItem> items, CartPrice price) {
 
     public DiscountBreakdown discounts() {
         CartTotals totals = CartTotals.of(items);
-        long gradeDiscount = totals.totalBeforeGradeDiscount() - totals.unitPriceTotal();
         return new DiscountBreakdown(
-                totals.itemSaved() - gradeDiscount,
-                gradeDiscount,
-                totals.unitPriceTotal() - price.paymentAmount());
+                totals.gradeDiscountAmount(), totals.unitPriceTotal() - price.paymentAmount());
     }
 }

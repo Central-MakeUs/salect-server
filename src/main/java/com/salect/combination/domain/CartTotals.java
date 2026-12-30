@@ -7,12 +7,10 @@ import java.util.List;
  *
  * @param totalBeforeGradeDiscount 상품 쿠폰까지만 적용한 금액의 합계. 단가 합계보다 작지 않다.
  * @param unitPriceTotal 등급 할인까지 뺀 단가의 합계
- * @param itemSaved 상품별로 아낀 금액의 합계
  */
-record CartTotals(
-        long totalBeforeGradeDiscount, long unitPriceTotal, long itemSaved, int itemCount) {
+record CartTotals(long totalBeforeGradeDiscount, long unitPriceTotal, int itemCount) {
 
-    static final CartTotals EMPTY = new CartTotals(0, 0, 0, 0);
+    static final CartTotals EMPTY = new CartTotals(0, 0, 0);
 
     static CartTotals of(List<CombinationItem> items) {
         CartTotals totals = EMPTY;
@@ -26,7 +24,6 @@ record CartTotals(
         return new CartTotals(
                 totalBeforeGradeDiscount + item.priceBeforeGradeDiscount(),
                 unitPriceTotal + item.unitPrice(),
-                itemSaved + item.savedAmount(),
                 itemCount + 1);
     }
 
@@ -34,7 +31,11 @@ record CartTotals(
         return new CartTotals(
                 totalBeforeGradeDiscount + other.totalBeforeGradeDiscount,
                 unitPriceTotal + other.unitPriceTotal,
-                itemSaved + other.itemSaved,
                 itemCount + other.itemCount);
+    }
+
+    /** 등급 할인으로 아낀 금액. 상품별로 아낀 금액의 합계와 같다. */
+    long gradeDiscountAmount() {
+        return totalBeforeGradeDiscount - unitPriceTotal;
     }
 }

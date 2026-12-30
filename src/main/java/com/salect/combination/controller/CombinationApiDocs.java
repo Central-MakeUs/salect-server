@@ -35,12 +35,16 @@ public interface CombinationApiDocs {
                        할인율 쿠폰의 할인액은 등급 할인을 뺀 2의 합계로 계산한다.
                     할인액은 단계마다 1원 미만을 버린다.
                     - paymentAmount: 3까지 뺀 예상 결제 금액이다.
-                    - savedAmount: salePrice의 합계에서 paymentAmount를 뺀 값이다.
-                    - productCouponDiscountAmount, gradeDiscountAmount, cartCouponDiscountAmount: savedAmount를 1의 상품 쿠폰,
-                      2의 등급 할인, 3의 주문 쿠폰으로 나눈 값이다. 셋을 더하면 항상 savedAmount와 같고, 없는 할인은 0이다.
-                    - items의 expectedPrice: 3의 쿠폰 할인을 상품에 나눠 뺀 추가 할인 예상가다.
+                    - savedAmount: 1의 합계에서 paymentAmount를 뺀 값이다. 상품 쿠폰은 판매가에 이미 들어 있는 것으로 보고
+                      아낀 금액에 넣지 않는다.
+                    - gradeDiscountAmount, cartCouponDiscountAmount: savedAmount를 2의 등급 할인과 3의 주문 쿠폰으로 나눈
+                      값이다. 둘을 더하면 항상 savedAmount와 같고, 없는 할인은 0이다.
+                    - items의 couponPrice: 상품 쿠폰을 적용한 가격이고, 없으면 null이다. 화면의 판매가는 couponPrice이고
+                      null이면 salePrice다.
+                    - items의 expectedPrice: 3의 쿠폰 할인을 2까지 뺀 가격의 비율로 나눠 뺀 추가 할인 예상가다.
+                      1원 미만을 버려서 남는 원은 그 가격이 가장 비싼 상품(같으면 앞 상품)에서 뺀다.
                       모두 더하면 항상 paymentAmount와 같다.
-                    - cheapestSalePrice: 할인을 빼지 않은 salePrice 중 가장 싼 값이다.
+                    - cheapestSalePrice: 1의 가격(couponPrice, null이면 salePrice) 중 가장 싼 값이다.
 
                     status는 위에서부터 먼저 맞는 값이다.
                     - BUDGET_REQUIRED: 예산을 정하지 않았다. budget과 wishlist.remainingBudget은 null이고
@@ -54,13 +58,14 @@ public interface CombinationApiDocs {
 
                     kind
                     - MAX_DISCOUNT(최대 할인): 위시리스트의 priceComparison.discountRate가 높은 상품부터 예산이 찰 때까지
-                      담는다. discountRate가 null이면 0으로 본다. 같으면 상품 쿠폰과 등급 할인으로 많이 아낀 상품부터다.
+                      담는다. discountRate가 null이면 0으로 본다. 같으면 등급 할인으로 많이 아낀 상품, 그다음 등급 할인까지 뺀
+                      가격이 싼 상품부터다.
                       고정 상품이 없고 하나도 담지 못하면 MAX_COUNT와 같은 조합이다.
                     - MAX_COUNT(최다 구매): 상품 수가 가장 많다.
-                    - VARIETY(종류 고르게): 서로 다른 category가 가장 많다. ETC도 하나로 센다.
+                    - VARIETY(최다 종류): 서로 다른 category가 가장 많다. ETC도 하나로 센다.
                     - MUST_BUY_ONLY: 고정 상품만 담았다. status가 MUST_BUY_OVER_BUDGET일 때만 나온다.
 
-                    MAX_COUNT와 VARIETY는 수가 같으면 많이 아낀 쪽, 그다음 결제 금액이 작은 쪽이다.
+                    MAX_COUNT와 VARIETY는 수가 같으면 savedAmount가 큰 쪽, 그다음 결제 금액이 작은 쪽이다.
                     고정하지 않은 상품이 20개를 넘으면 빨리 계산하려고 근사로 골라, 더 좋은 조합이 있을 수 있다.
                     그래도 MAX_COUNT의 상품 수와 VARIETY의 분류 수는 함께 준 다른 조합보다 적지 않다.
                     같은 조합이어도 3개를 모두 주고, 셋의 상품이 모두 같으면 isSameForAllKinds가 true다.

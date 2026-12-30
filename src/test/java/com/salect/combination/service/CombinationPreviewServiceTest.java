@@ -64,7 +64,6 @@ class CombinationPreviewServiceTest {
                                 4_000,
                                 49_000L,
                                 0,
-                                0,
                                 4_000,
                                 true,
                                 new AppliedCartCouponResponse(
@@ -83,7 +82,7 @@ class CombinationPreviewServiceTest {
     }
 
     @Test
-    @DisplayName("쿠폰 적용가, 등급 할인, 주문 쿠폰을 차례로 빼고, 아낀 금액은 판매가에서 뺀 전체 금액이며 할인 종류별로도 나눠 준다")
+    @DisplayName("쿠폰 적용가, 등급 할인, 주문 쿠폰을 차례로 빼고, 아낀 금액은 등급 할인과 주문 쿠폰의 합이며 둘로도 나눠 준다")
     void preview_allDiscounts_areAppliedInOrder() {
         WishlistItemResponse item = addItem(100_000, 90_000, false);
         unitPricing = new UnitPricing(200);
@@ -92,8 +91,7 @@ class CombinationPreviewServiceTest {
         CombinationPreviewResponse response = preview(100_000, 1);
 
         assertThat(response.paymentAmount()).isEqualTo(83_200);
-        assertThat(response.savedAmount()).isEqualTo(16_800);
-        assertThat(response.productCouponDiscountAmount()).isEqualTo(10_000);
+        assertThat(response.savedAmount()).isEqualTo(6_800);
         assertThat(response.gradeDiscountAmount()).isEqualTo(1_800);
         assertThat(response.cartCouponDiscountAmount()).isEqualTo(5_000);
         assertThat(response.remainingBudget()).isEqualTo(16_800);
@@ -230,7 +228,7 @@ class CombinationPreviewServiceTest {
         assertThat(preview(50_000))
                 .isEqualTo(
                         new CombinationPreviewResponse(
-                                NOW, 50_000, 0, 0, 50_000L, 0, 0, 0, true, null, List.of()));
+                                NOW, 50_000, 0, 0, 50_000L, 0, 0, true, null, List.of()));
     }
 
     @Test

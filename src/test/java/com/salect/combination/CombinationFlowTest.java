@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasEntry;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -96,6 +97,25 @@ class CombinationFlowTest {
 
         String second = recommend(userId).andReturn().getResponse().getContentAsString();
         assertThat(withoutTime(second)).isEqualTo(withoutTime(first));
+    }
+
+    @Test
+    @DisplayName("상품 쿠폰은 아낀 금액에 넣지 않고 상품의 쿠폰 적용가로 주며, 쿠폰이 없는 상품은 null이다")
+    void recommendations_productCoupon_isReturnedAsItemPrice() throws Exception {
+        addItem(userId, "TOP", 15_000, false);
+        long discounted = addItem(userId, "SHOES", 20_000, false);
+        jdbc.update("update wishlist_items set coupon_price = 14000 where id = ?", discounted);
+
+        // 나중에 담은 상품이 앞이다
+        recommend(userId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cheapestSalePrice").value(14_000))
+                .andExpect(jsonPath("$.combinations[0].paymentAmount").value(29_000))
+                .andExpect(jsonPath("$.combinations[0].savedAmount").value(0))
+                .andExpect(jsonPath("$.combinations[0].productCouponDiscountAmount").doesNotExist())
+                .andExpect(jsonPath("$.combinations[0].items[0].salePrice").value(20_000))
+                .andExpect(jsonPath("$.combinations[0].items[0].couponPrice").value(14_000))
+                .andExpect(jsonPath("$.combinations[0].items[1]", hasEntry("couponPrice", null)));
     }
 
     @Test
@@ -215,10 +235,21 @@ class CombinationFlowTest {
                 .andExpect(
                         jsonPath(schemas + "CombinationResponse.properties.paymentAmount.format")
                                 .value("int64"));
-        for (String property :
+        for (String schema :
                 new String[] {
-                    "productCouponDiscountAmount", "gradeDiscountAmount", "cartCouponDiscountAmount"
+                    "CombinationResponse", "CombinationPreviewResponse", "SavedCombinationResponse"
                 }) {
+            docs.andExpect(
+                    jsonPath(schemas + schema + ".properties.productCouponDiscountAmount")
+                            .doesNotExist());
+        }
+        for (String schema :
+                new String[] {"CombinationItemResponse", "SampleCombinationItemResponse"}) {
+            docs.andExpect(
+                    jsonPath(schemas + schema + ".properties.couponPrice.type")
+                            .value(containsInAnyOrder("integer", "null")));
+        }
+        for (String property : new String[] {"gradeDiscountAmount", "cartCouponDiscountAmount"}) {
             docs.andExpect(
                             jsonPath(
                                             schemas

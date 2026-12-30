@@ -37,7 +37,6 @@ public class CombinationPreviewService {
                 price.paymentAmount(),
                 price.savedAmount(),
                 budget == null ? null : budget - price.paymentAmount(),
-                discounts.productCouponDiscountAmount(),
                 discounts.gradeDiscountAmount(),
                 discounts.cartCouponDiscountAmount(),
                 input.isCartCouponAvailable(),

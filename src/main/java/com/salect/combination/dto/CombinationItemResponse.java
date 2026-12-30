@@ -10,7 +10,8 @@ public record CombinationItemResponse(
         @Schema(nullable = true) String brand,
         String name,
         ProductCategory category,
-        @Schema(description = "판매가(원).") int salePrice,
+        @Schema(description = "판매가(원). 화면의 판매가는 couponPrice이고, null이면 이 값이다.") int salePrice,
+        @Schema(nullable = true, description = "상품 쿠폰을 적용한 가격(원). 없으면 null이다.") Integer couponPrice,
         @Schema(description = "추가 할인 예상가(원). 상품 쿠폰, 등급 할인, 주문 쿠폰 할인의 몫을 뺀 값이다.") int expectedPrice,
         boolean isMustBuy) {
 
@@ -21,6 +22,7 @@ public record CombinationItemResponse(
                 item.name(),
                 item.category(),
                 item.salePrice(),
+                item.couponPrice(),
                 expectedPrice,
                 item.isMustBuy());
     }

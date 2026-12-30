@@ -116,7 +116,38 @@ class SampleCombinationFlowTest {
             assertThat(sample.get(field)).as(field).isEqualTo(member.get(field));
         }
         assertThat(comparable(sample)).isEqualTo(comparable(member));
-        assertThat(comparable(sample).toString()).contains("expectedPrice", "cartCoupon");
+        assertThat(comparable(sample).toString())
+                .contains("expectedPrice", "cartCoupon", "couponPrice");
+    }
+
+    @Test
+    @DisplayName("상품 쿠폰은 아낀 금액에 넣지 않고, 주문 쿠폰의 남는 원은 가장 비싼 상품에서 뺀다")
+    void sample_withCoupons_followsMemberAmountRules() throws Exception {
+        addCoupon("odd", 1_003, 3, null);
+        List<ObjectNode> requested =
+                new ArrayList<>(
+                        List.of(
+                                item("브랜드", "보낸 상품 1", "TOP", 10_000),
+                                item("브랜드", "보낸 상품 2", "TOP", 25_000).put("couponPrice", 20_000),
+                                item("브랜드", "보낸 상품 3", "TOP", 10_000)));
+        // 예시 상품이 섞이지 않게 예산을 넘는 상품으로 10개를 채운다
+        for (int i = 0; i < 7; i++) {
+            requested.add(item("브랜드", "비싼 상품 " + i, "TOP", 110_000));
+        }
+
+        JsonNode maxCount = read(sample(requested)).get("combinations").get(1);
+
+        assertThat(maxCount.get("paymentAmount").asInt()).isEqualTo(38_997);
+        assertThat(maxCount.get("savedAmount").asInt()).isEqualTo(1_003);
+        assertThat(maxCount.get("items"))
+                .extracting(
+                        item -> item.get("salePrice").asInt(),
+                        item -> item.get("couponPrice").asInt(-1),
+                        item -> item.get("expectedPrice").asInt())
+                .containsExactly(
+                        tuple(10_000, -1, 9_750),
+                        tuple(25_000, 20_000, 19_497),
+                        tuple(10_000, -1, 9_750));
     }
 
     @Test
@@ -167,6 +198,7 @@ class SampleCombinationFlowTest {
     @Test
     @DisplayName("나중에 보낸 상품을 고정해도 조합의 상품은 보낸 순서대로다")
     void sample_laterItemPinned_keepsRequestOrder() throws Exception {
+        addPriceRecords("브랜드", "많이 할인한 상품", 90_000, 80_000);
         List<ObjectNode> requested =
                 List.of(
                         item("브랜드", "많이 할인한 상품", "TOP", 50_000).put("couponPrice", 40_000),
@@ -448,11 +480,7 @@ class SampleCombinationFlowTest {
         JsonNode combinations = response.get("combinations").deepCopy();
         for (JsonNode combination : combinations) {
             ((ObjectNode) combination)
-                    .remove(
-                            List.of(
-                                    "productCouponDiscountAmount",
-                                    "gradeDiscountAmount",
-                                    "cartCouponDiscountAmount"));
+                    .remove(List.of("gradeDiscountAmount", "cartCouponDiscountAmount"));
             for (JsonNode item : combination.get("items")) {
                 ((ObjectNode) item)
                         .remove(List.of("wishlistItemId", "isMustBuy", "requestIndex", "isSample"));

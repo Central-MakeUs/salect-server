@@ -7,8 +7,8 @@ import java.util.List;
 /**
  * 후보가 많을 때 상품 수가 가장 많은 조합을 동적 계획법으로 고른다. 수가 같으면 많이 아낀 쪽, 그다음 결제 금액이 작은 쪽이다.
  *
- * <p>단가 합계를 일정한 금액의 칸으로 나누고, 칸마다 상품이 가장 많은 조합 하나만 남긴다. 상품 수가 같으면 상품별로 많이 아낀 쪽이다. 등급 할인율은 모든 상품에 같아
- * 한 칸에 드는 조합의 등급 할인 전 합계는 서로 비슷하므로, 쿠폰 조건에 가까운지보다 아낀 금액을 먼저 본다.
+ * <p>단가 합계를 일정한 금액의 칸으로 나누고, 칸마다 상품이 가장 많은 조합 하나만 남긴다. 상품 수가 같으면 등급 할인으로 많이 아낀 쪽이다. 단가 합계가 같으면 많이
+ * 아낀 쪽이 등급 할인 전 합계도 커서 쿠폰 조건을 더 잘 채운다.
  *
  * <p>등급 할인이 없고 단가가 모두 칸 단위로 나누어떨어지면 정답이다. 같은 칸의 조합은 합계가 같아서, 상품이 많은 쪽이 쿠폰 조건도 더 잘 채운다. 그 밖에는 근사다.
  * 같은 칸에서 버린 조합만 쿠폰 조건을 채우거나 예산에 들 수 있어, 더 좋은 조합을 놓치거나 예산에 드는 조합을 찾지 못할 수 있다. 남긴 조합의 실제 합계를 함께 두므로
@@ -80,7 +80,6 @@ final class MaxCountKnapsack {
         int[] counts = new int[lastCell + 1];
         int[] remainders = new int[lastCell + 1];
         long[] savedAmounts = new long[lastCell + 1];
-        long[] totalsBeforeGradeDiscount = new long[lastCell + 1];
         Arrays.fill(counts, UNREACHABLE);
         counts[0] = 0;
         // i번째 상품을 담으면서 바뀐 칸. 고른 조합을 되짚을 때 쓴다
@@ -93,7 +92,6 @@ final class MaxCountKnapsack {
                 break;
             }
             int itemSaved = candidates.get(i).savedAmount();
-            int priceBeforeGradeDiscount = candidates.get(i).priceBeforeGradeDiscount();
             int priceCells = price / unit;
             int priceRemainder = price % unit;
             long[] changed = new long[lastCell / Long.SIZE + 1];
@@ -124,8 +122,6 @@ final class MaxCountKnapsack {
                     counts[nextCell] = count;
                     remainders[nextCell] = remainder;
                     savedAmounts[nextCell] = saved;
-                    totalsBeforeGradeDiscount[nextCell] =
-                            totalsBeforeGradeDiscount[cell] + priceBeforeGradeDiscount;
                     changed[nextCell / Long.SIZE] |= 1L << nextCell;
                 }
             }
@@ -138,12 +134,7 @@ final class MaxCountKnapsack {
                 continue;
             }
             long total = (long) cell * unit + remainders[cell];
-            CartTotals cart =
-                    new CartTotals(
-                            totalsBeforeGradeDiscount[cell],
-                            total,
-                            savedAmounts[cell],
-                            counts[cell]);
+            CartTotals cart = new CartTotals(total + savedAmounts[cell], total, counts[cell]);
             if (offer(cart)) {
                 bestTotal = total;
             }

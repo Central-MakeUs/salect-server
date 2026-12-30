@@ -90,6 +90,7 @@ record SampleCombinationInput(
                 product.name(),
                 product.category(),
                 product.salePrice(),
+                product.couponPrice(),
                 expectedPrice);
     }
 }
