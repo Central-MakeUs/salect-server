@@ -1,6 +1,6 @@
 # ERD
 
-`src/main/resources/db/migration`의 V1~V19를 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
+`src/main/resources/db/migration`의 V1~V21를 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
 
 - 시각은 모두 `timestamptz`(UTC)다.
 - 정확한 제약과 인덱스는 마이그레이션 파일이 기준이다.
@@ -208,6 +208,18 @@ erDiagram
 
 ```mermaid
 erDiagram
+    category_rules {
+        bigint id PK
+        varchar(10) type "MODEL, BRAND, WORD"
+        varchar(100) brand "WORD에서 null이면 모든 브랜드"
+        varchar(100) name_part "모델명이나 이름 속 말. null 가능"
+        varchar(50) last_word "WORD의 마지막 단어. null 가능"
+        varchar(20) category "채울 1단계 분류"
+        boolean is_before_words "MODEL을 이름 속 단어보다 먼저 볼지"
+        boolean is_usable_when_truncated "BRAND를 이름이 잘려도 쓸지"
+        timestamptz created_at
+        timestamptz updated_at
+    }
     signup_tickets {
         bigint id PK
         varchar(64) token_hash UK "signupToken의 해시"
@@ -229,6 +241,7 @@ erDiagram
     }
 ```
 
+- `category_rules`: 앱이 분류를 읽지 못했을 때 브랜드와 모델명으로 채우는 규칙. 운영진이 내부 API로 전체를 한 번에 바꾸고, 조건(`type`, `brand`, `name_part`, `last_word`)이 같은 규칙은 하나뿐이다. `id` 순서가 등록할 때 보낸 순서다.
 - `signup_tickets`: 소셜 로그인은 했지만 아직 약관에 동의하지 않은 사람의 가입 대기 정보.
 - `social_unlink_tasks`: 탈퇴할 때 끊지 못한 카카오 연결. 예약 정리 작업이 다시 시도한다.
 - `demo_login_lock`: 데모 로그인을 여러 번 틀렸을 때 잠그기 위한 한 줄짜리 테이블.

@@ -206,6 +206,18 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+    category_rules {
+        bigint id PK
+        varchar(10) type "MODEL, BRAND, WORD"
+        varchar(100) brand "WORD에서 null이면 모든 브랜드"
+        varchar(100) name_part "모델명이나 이름 속 말. null 가능"
+        varchar(50) last_word "WORD의 마지막 단어. null 가능"
+        varchar(20) category "채울 1단계 분류"
+        boolean is_before_words "MODEL을 이름 속 단어보다 먼저 볼지"
+        boolean is_usable_when_truncated "BRAND를 이름이 잘려도 쓸지"
+        timestamptz created_at
+        timestamptz updated_at
+    }
     signup_tickets {
         bigint id PK
         varchar(64) token_hash UK "signupToken의 해시"
@@ -270,12 +282,12 @@ git 훅(`.githooks/`)은 클론 후 첫 빌드 때 자동으로 켜진다. 수�
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID` | 애플 팀 ID와 Sign in with Apple 키 ID. 회원이 탈퇴할 때 애플 연결을 끊는다 | 탈퇴는 되지만 애플 연결을 끊지 않음 |
 | `APPLE_PRIVATE_KEY` | 위 키의 `.p8` 파일 내용 그대로(비밀값, 줄바꿈 포함) | 위와 같음. 값이 있는데 형식이 틀리면 서버가 뜨지 않음 |
 | `JOB_TOKEN` | 예약 정리 작업(`POST /internal/jobs/cleanup`)을 부를 때 `X-Job-Token` 헤더로 보내는 토큰(비밀값). dev·prod를 따로 쓴다 | 서버는 뜨지만 이 작업의 요청을 모두 거부(A001) |
-| `ADMIN_TOKEN` | 운영진 가격 등록(`PUT /internal/admin/price-records`)과 행사·쿠폰 등록(`PUT /internal/admin/events/{eventCode}`)을 부를 때 `X-Admin-Token` 헤더로 보내는 토큰(비밀값). `JOB_TOKEN`과 다른 값을 쓰고 dev·prod를 따로 쓴다 | 서버는 뜨지만 이 API들의 요청을 모두 거부(A001) |
+| `ADMIN_TOKEN` | 운영진 가격 등록(`PUT /internal/admin/price-records`), 행사·쿠폰 등록(`PUT /internal/admin/events/{eventCode}`), 분류 규칙 등록(`PUT /internal/admin/category-rules`)을 부를 때 `X-Admin-Token` 헤더로 보내는 토큰(비밀값). `JOB_TOKEN`과 다른 값을 쓰고 dev·prod를 따로 쓴다 | 서버는 뜨지만 이 API들의 요청을 모두 거부(A001) |
 | `DEMO_LOGIN_ENABLED` | 앱 심사용 데모 로그인(`POST /api/v1/auth/demo/login`)을 켤지(`true`/`false`). dev·prod에서 따로 켜고 끈다 | 꺼짐. 데모 로그인 요청에 404(C003) |
 | `DEMO_LOGIN_ID` | 데모 계정 아이디. 추측하기 어려운 12~100자 | 꺼져 있으면 없어도 됨. 켰는데 없거나 12자보다 짧으면 서버가 뜨지 않음 |
 | `DEMO_LOGIN_PASSWORD` | 데모 계정 비밀번호(비밀값). 20~100자이고 dev·prod를 따로 쓴다 | 위와 같음. 20자보다 짧아도 뜨지 않음 |
 | `DEMO_LOGIN_ITEMS` | 데모 계정에 담아 둘 예시 상품 1~20개(JSON 배열). 형식은 [deploy/README.md](deploy/README.md#심사용-데모-로그인)에 있다 | 위와 같음. 형식이나 값이 틀려도 뜨지 않음 |
-| `SAMPLE_COMBINATION_ITEMS` | 예시 조합(`POST /api/v1/combinations/sample`)에서 모자란 상품 수를 채울 예시 상품 100개까지(JSON 배열). `brand`, `name`, `category`, `salePrice`, `couponPrice`를 쓰고 `name`과 `salePrice`는 필수다. 데모 로그인의 상품과는 다른 값이다 | 예시 상품 없이 보낸 상품만으로 계산. 값이 있는데 형식이나 값이 틀리면 서버가 뜨지 않음 |
+| `SAMPLE_COMBINATION_ITEMS` | 예시 조합(`POST /api/v1/combinations/sample`)에서 모자란 상품 수를 채울 예시 상품 100개까지(JSON 배열). `brand`, `name`, `category`, `salePrice`, `couponPrice`를 쓰고 `name`과 `salePrice`는 필수다. `category`가 없으면 담을 때처럼 채운다. 데모 로그인의 상품과는 다른 값이다 | 예시 상품 없이 보낸 상품만으로 계산. 값이 있는데 형식이나 값이 틀리면 서버가 뜨지 않음 |
 
 서버의 `JWT_SECRET`, `KAKAO_ADMIN_KEY`, `APPLE_PRIVATE_KEY`, `JOB_TOKEN`, `ADMIN_TOKEN`, `DEMO_LOGIN_PASSWORD`는 Secret Manager에서 주입한다(운영에는 아직 `JWT_SECRET`만 만들었고, `DEMO_LOGIN_PASSWORD`는 개발에도 아직 없다). Secret 이름과 연결 방법은 [deploy/README.md](deploy/README.md#인증-환경변수)에 있다.
 

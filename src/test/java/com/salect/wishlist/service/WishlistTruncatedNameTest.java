@@ -795,7 +795,7 @@ class WishlistTruncatedNameTest {
 
         long twoHundred = countStatements(() -> add(userId, truncated(1, 201))) - 200;
 
-        assertThat(twoHundred).isEqualTo(one).isEqualTo(9);
+        assertThat(twoHundred).isEqualTo(one).isEqualTo(10);
     }
 
     @Test

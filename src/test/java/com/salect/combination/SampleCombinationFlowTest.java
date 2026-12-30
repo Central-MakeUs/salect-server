@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.IntStream;
 import org.hibernate.SessionFactory;
@@ -52,7 +53,7 @@ import tools.jackson.databind.node.ObjectNode;
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
 @Import(TestcontainersConfiguration.class)
-@Sql(statements = "truncate users, products, events restart identity cascade")
+@Sql(statements = "truncate users, products, events, category_rules restart identity cascade")
 class SampleCombinationFlowTest {
 
     private static final String PATH = "/api/v1/combinations/sample";
@@ -70,7 +71,7 @@ class SampleCombinationFlowTest {
              {"brand": "예시", "name": "가짜 치마", "category": "DRESS_SKIRT", "salePrice": 26000},\
              {"brand": "예시", "name": "가짜 양말", "category": "ACCESSORY", "salePrice": 7000},\
              {"brand": "예시", "name": "가짜 조끼", "category": "TOP", "salePrice": 38000},\
-             {"brand": "예시", "name": "가짜 소품", "category": "ETC", "salePrice": 19000},\
+             {"brand": "예시", "name": "가짜 벨트", "category": "ETC", "salePrice": 19000},\
              {"brand": "예시", "name": "가짜 장갑", "category": "ACCESSORY", "salePrice": 23000}]\
             """;
 
@@ -97,6 +98,9 @@ class SampleCombinationFlowTest {
         addPriceRecords("브랜드", "보낸 상품 0 블랙", 90_000, 80_000);
         addPriceRecords("브랜드", "보낸 상품 2", 60_000, 70_000);
         addPriceRecords("예시", "가짜 코트", 150_000, 140_000);
+        // 분류를 읽지 못한 상품 7번은 모델 규칙으로, 나머지는 브랜드 규칙으로 채운다
+        addRule("MODEL", "상품 7", "SHOES");
+        addRule("BRAND", null, "DRESS_SKIRT");
         List<ObjectNode> requested = requested(requestedCount);
 
         JsonNode sample = read(sample(requested).andExpect(status().isOk()));
@@ -313,7 +317,74 @@ class SampleCombinationFlowTest {
     }
 
     @Test
-    @DisplayName("상품과 가격 기록이 쌓여 있어도 100개를 1초 안에 계산하고, 조회 수는 상품 수와 관계없이 3번이다")
+    @DisplayName("분류를 보내지 않으면 회원이 담을 때와 같이 앱이 읽은 분류, 단어, 등록된 규칙 순서로 채워 응답에 준다")
+    void sample_withoutCategory_isFilledLikeMember() throws Exception {
+        addRule("MODEL", "별빛", "SHOES");
+        // 다른 회원의 앱이 가방으로 읽었다
+        recommendToMember(List.of(item("브랜드", "별빛 라인", "BAG", 90_000)), null);
+        List<ObjectNode> requested =
+                List.of(
+                        withoutCategory("별빛 라인", 1_000),
+                        withoutCategory("별빛 새 라인", 1_100),
+                        withoutCategory("구름 니트", 1_200),
+                        withoutCategory("구름 라인", 1_300),
+                        item("브랜드", "구름 셔츠", "OUTER", 1_400));
+
+        assertThat(categoriesByPrice(read(sample(requested))))
+                .containsEntry(1_000, "BAG")
+                .containsEntry(1_100, "SHOES")
+                .containsEntry(1_200, "TOP")
+                .containsEntry(1_300, "ETC")
+                .containsEntry(1_400, "OUTER")
+                .containsAllEntriesOf(categoriesByPrice(recommendToMember(requested, null)));
+    }
+
+    @Test
+    @DisplayName("잘린 이름은 맞는 상품이 하나면 그 상품의 분류로, 아니거나 전체 이름을 함께 보냈으면 잘린 이름으로 채운다")
+    void sample_truncatedWithoutCategory_isFilledLikeMember() throws Exception {
+        recommendToMember(
+                List.of(
+                        item("브랜드", "구름 니트 머플러", "ETC", 90_000),
+                        item("브랜드", "별빛 니트 라인", "SHOES", 90_000),
+                        item("브랜드", "노을 니트 머플러", "ETC", 90_000),
+                        item("브랜드", "노을 니트 모자", "ETC", 90_000),
+                        item("브랜드", "바다 니트 머플러", "ETC", 90_000)),
+                null);
+        List<ObjectNode> requested =
+                List.of(
+                        withoutCategory("구름 니트...", 1_000),
+                        withoutCategory("별빛 니트…", 1_100),
+                        withoutCategory("노을 니트...", 1_200),
+                        withoutCategory("바다 니트...", 1_300),
+                        withoutCategory("바다 니트 머플러", 1_400),
+                        withoutCategory("새벽 니트...", 1_500),
+                        withoutCategory("새벽 니트 머플러", 1_600));
+
+        assertThat(categoriesByPrice(read(sample(requested))))
+                .containsEntry(1_000, "ACCESSORY")
+                .containsEntry(1_100, "SHOES")
+                .containsEntry(1_200, "TOP")
+                .containsEntry(1_300, "TOP")
+                .containsEntry(1_400, "ACCESSORY")
+                .containsEntry(1_500, "TOP")
+                .containsEntry(1_600, "ACCESSORY")
+                .containsAllEntriesOf(categoriesByPrice(recommendToMember(requested, null)));
+    }
+
+    @Test
+    @DisplayName("분류를 채우는 조회 수는 상품 수와 관계없이 같고, 분류를 모두 보냈으면 조회하지 않는다")
+    void sample_withoutCategory_hasConstantStatements() throws Exception {
+        recommendToMember(numbered(100, "보낸 상품 %d번", "ETC"), null);
+
+        assertThat(countStatements(numbered(10, "보낸 상품 %d번", "TOP"))).isEqualTo(3);
+        assertThat(countStatements(numbered(10, "보낸 상품 %d번", "ETC"))).isEqualTo(5);
+        assertThat(countStatements(numbered(100, "보낸 상품 %d번", "ETC"))).isEqualTo(5);
+        assertThat(countStatements(numbered(10, "보낸 상품 %d...", "ETC"))).isEqualTo(6);
+        assertThat(countStatements(numbered(100, "보낸 상품 %d...", "ETC"))).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("상품과 가격 기록이 쌓여 있어도 100개를 1초 안에 계산하고, 조회 수는 상품 수와 관계없이 5번이다")
     void sample_hundredItems_isFast() throws Exception {
         for (int i = 1; i <= 50; i++) {
             addCoupon("coupon-" + i, 100 * i, i % 25 + 1, null);
@@ -333,7 +404,7 @@ class SampleCombinationFlowTest {
         Duration elapsed = Duration.between(start, Instant.now());
 
         assertThat(elapsed).isLessThan(Duration.ofSeconds(1));
-        assertThat(statistics.getPrepareStatementCount()).isEqualTo(3);
+        assertThat(statistics.getPrepareStatementCount()).isEqualTo(5);
         statistics.setStatisticsEnabled(false);
     }
 
@@ -386,6 +457,7 @@ class SampleCombinationFlowTest {
                 .andExpect(
                         jsonPath(schemas + "SampleCombinationRequest.required")
                                 .value(contains("items")));
+        docs.andExpect(jsonPath(operation + ".description").value(not(containsString("채우지 않아"))));
         for (String status :
                 List.of("512KB", "EMPTY_WISHLIST", "NO_AFFORDABLE_COMBINATION", "RECOMMENDED")) {
             docs.andExpect(jsonPath(operation + ".description").value(containsString(status)));
@@ -418,7 +490,7 @@ class SampleCombinationFlowTest {
 
     /** 0번은 처음 보는 색, 짝수 번은 쿠폰가가 있고, 분류와 가격이 섞여 있다. 100원 단위로 서로 다른 가격이다. */
     private static List<ObjectNode> requested(int count) {
-        String[] categories = {"TOP", "OUTER", "PANTS", "SHOES", "BAG", "ETC"};
+        String[] categories = {"TOP", "ETC", "PANTS", "SHOES", "BAG", "OUTER"};
         return IntStream.range(0, count)
                 .mapToObj(
                         i -> {
@@ -440,6 +512,44 @@ class SampleCombinationFlowTest {
                 .put("name", name)
                 .put("category", category)
                 .put("salePrice", salePrice);
+    }
+
+    private static ObjectNode withoutCategory(String name, int salePrice) {
+        ObjectNode item = item("브랜드", name, "ETC", salePrice);
+        item.remove("category");
+        return item;
+    }
+
+    private static List<ObjectNode> numbered(int count, String nameFormat, String category) {
+        return IntStream.range(0, count)
+                .mapToObj(i -> item("브랜드", nameFormat.formatted(1_000 + i), category, 1_000 + i))
+                .toList();
+    }
+
+    /** 상품이 가장 많은 조합의 판매가와 분류. */
+    private static Map<Integer, String> categoriesByPrice(JsonNode response) {
+        Map<Integer, String> categories = new TreeMap<>();
+        response.get("combinations")
+                .get(1)
+                .get("items")
+                .forEach(
+                        item ->
+                                categories.put(
+                                        item.get("salePrice").asInt(),
+                                        item.get("category").asString()));
+        return categories;
+    }
+
+    private long countStatements(List<ObjectNode> items) throws Exception {
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        try {
+            sample(items).andExpect(status().isOk());
+            return statistics.getPrepareStatementCount();
+        } finally {
+            statistics.setStatisticsEnabled(false);
+        }
     }
 
     /** 회원이 담기 API로 상품을 담고 받은 추천 조합. 위시리스트는 나중에 담은 상품이 앞이라 거꾸로 담는다. 고정하지 않으면 mustBuyName은 null이다. */
@@ -532,6 +642,16 @@ class SampleCombinationFlowTest {
                                 + " order by sequencename) from pg_sequences",
                         String.class));
         return contents;
+    }
+
+    private void addRule(String type, String model, String category) {
+        jdbc.update(
+                "insert into category_rules (type, brand, name_part, category, is_before_words,"
+                        + " is_usable_when_truncated, created_at, updated_at)"
+                        + " values (?, '브랜드', ?, ?, false, false, now(), now())",
+                type,
+                model,
+                category);
     }
 
     private void addCoupon(String code, int discountAmount, Integer minCount, Integer minAmount) {

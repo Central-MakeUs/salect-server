@@ -459,14 +459,14 @@ class WishlistServiceTest {
     }
 
     @Test
-    @DisplayName("200개를 담아도 상품·가격 기록 저장과 가격 확인·비교, 분류 찾기는 묶어서 해, 항목 저장 말고는 SQL이 8번뿐이다")
+    @DisplayName("200개를 담아도 상품·가격 기록 저장과 가격 확인·비교, 분류 찾기는 묶어서 해, 항목 저장 말고는 SQL이 9번뿐이다")
     void add_200Items_savesProductsAndPricesInBulk() {
         WishlistAddItemRequest[] items =
                 IntStream.range(0, 200)
                         .mapToObj(n -> item("브랜드", "상품 " + n, 1_000, CAPTURED_AT))
                         .toArray(WishlistAddItemRequest[]::new);
 
-        assertThat(countStatements(() -> add(userId, items))).isEqualTo(200 + 8);
+        assertThat(countStatements(() -> add(userId, items))).isEqualTo(200 + 9);
 
         assertThat(count("products")).isEqualTo(200);
         assertThat(count("price_records")).isEqualTo(200);
@@ -481,10 +481,10 @@ class WishlistServiceTest {
                         .toArray(WishlistAddItemRequest[]::new);
         add(createUser(), items);
 
-        assertThat(countStatements(() -> add(userId, items))).isEqualTo(200 + 8);
+        assertThat(countStatements(() -> add(userId, items))).isEqualTo(200 + 9);
 
         jdbc.update("update products set price_group_key = null");
-        assertThat(countStatements(() -> add(otherUserId, items))).isEqualTo(200 + 9);
+        assertThat(countStatements(() -> add(otherUserId, items))).isEqualTo(200 + 10);
         assertThat(count("products where price_group_key is null")).isZero();
     }
 
