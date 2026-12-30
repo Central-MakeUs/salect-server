@@ -14,7 +14,7 @@ public record ProductCandidate(String brand, String name) {
                             Comparator.nullsFirst(Comparator.naturalOrder()))
                     .thenComparing(ProductCandidate::name);
 
-    static ProductCandidate of(Product product) {
+    public static ProductCandidate of(Product product) {
         return new ProductCandidate(product.getBrand(), product.getName());
     }
 
@@ -34,9 +34,13 @@ public record ProductCandidate(String brand, String name) {
 
     /** 이 잘린 이름이 그 상품의 전체 이름에서 잘린 것일 수 있는지. 브랜드를 모르면 알 수 없어 false다. */
     public boolean isCutFrom(Product product) {
+        return isCutFrom(of(product));
+    }
+
+    public boolean isCutFrom(ProductCandidate fullName) {
         return brand != null
-                && brand.equals(product.getBrand())
-                && product.getName().startsWith(TruncatedName.prefixOf(name))
-                && !product.isNameTruncated();
+                && brand.equals(fullName.brand)
+                && fullName.name.startsWith(TruncatedName.prefixOf(name))
+                && !fullName.isTruncated();
     }
 }

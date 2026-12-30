@@ -5,6 +5,7 @@ import com.salect.product.domain.Product;
 import com.salect.product.repository.ProductRepository;
 import java.time.Clock;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -71,6 +72,11 @@ public class ProductService {
                                     priceGroupKeyOf(candidate));
                         })
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Product> findAll(Collection<Long> productIds) {
+        return productIds.isEmpty() ? List.of() : productRepository.findAllById(productIds);
     }
 
     /** 이름이 같고 브랜드가 다른 상품도 들어 있다. */

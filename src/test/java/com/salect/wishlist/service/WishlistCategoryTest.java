@@ -12,10 +12,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.salect.support.MutableClock;
 import com.salect.support.ServiceDbTest;
 import com.salect.wishlist.domain.ProductCategory;
+import com.salect.wishlist.domain.RegisteredCategoryRule;
 import com.salect.wishlist.dto.WishlistAddItemRequest;
 import com.salect.wishlist.dto.WishlistAddRequest;
 import com.salect.wishlist.dto.WishlistItemResponse;
 import com.salect.wishlist.dto.WishlistUpdateRequest;
+import com.salect.wishlist.repository.RegisteredCategoryRuleRepository;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -43,6 +45,7 @@ class WishlistCategoryTest {
     private static final Instant T3 = T1.plus(2, ChronoUnit.DAYS);
 
     @Autowired private WishlistService wishlistService;
+    @Autowired private RegisteredCategoryRuleRepository ruleRepository;
     @Autowired private MutableClock clock;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManagerFactory entityManagerFactory;
@@ -158,6 +161,54 @@ class WishlistCategoryTest {
         Long other = createUser();
         // 위시리스트 상품을 저장하는 SQL은 상품마다 하나씩이라 뺀다
         long one = countStatements(() -> addNumbered(userId, 1)) - 1;
+        long hundred = countStatements(() -> addNumbered(other, 100)) - 100;
+
+        assertThat(hundred).isEqualTo(one);
+    }
+
+    // ── 운영진이 등록한 규칙 ──
+
+    @Test
+    @DisplayName("이름에 분류 단어가 없으면 등록된 모델과 브랜드 규칙으로 채운다")
+    void add_registeredRules_fillCategory() {
+        registerRule(RegisteredCategoryRule.ofModel("브랜드", "별빛", SHOES, false));
+        registerRule(RegisteredCategoryRule.ofBrand("브랜드", BAG, false));
+
+        assertThat(add(userId, item("별빛 라인", null, T1)).category()).isEqualTo(SHOES);
+        assertThat(add(userId, item("노을 라인", null, T1)).category()).isEqualTo(BAG);
+        assertThat(add(userId, item("구름 라...", null, T1)).category()).isEqualTo(ETC);
+        assertThat(
+                        add(
+                                        userId,
+                                        new WishlistAddItemRequest(
+                                                null, "별빛 라인", null, null, 50_000, null, T1, false,
+                                                false))
+                                .category())
+                .isEqualTo(ETC);
+    }
+
+    @Test
+    @DisplayName("같은 상품에서 앱이 읽은 분류를 등록된 규칙보다 먼저 쓴다")
+    void add_capturedByOthers_isBeforeRegisteredRules() {
+        registerRule(RegisteredCategoryRule.ofModel("브랜드", "별빛", SHOES, true));
+        add(createUser(), item("별빛 라인", BAG, T1));
+
+        assertThat(add(userId, item("별빛 라인", null, T1)).category()).isEqualTo(BAG);
+    }
+
+    @Test
+    @DisplayName("규칙과 상품이 몇 개든 분류를 채우는 SQL 수는 같다")
+    void add_manyWithRegisteredRules_hasConstantStatements() {
+        registerRule(RegisteredCategoryRule.ofModel("브랜드", "별빛", SHOES, false));
+        Long other = createUser();
+        long one = countStatements(() -> addNumbered(userId, 1)) - 1;
+        IntStream.range(0, 100)
+                .forEach(
+                        i ->
+                                registerRule(
+                                        RegisteredCategoryRule.ofModel(
+                                                "브랜드", "모델 " + i, SHOES, false)));
+
         long hundred = countStatements(() -> addNumbered(other, 100)) - 100;
 
         assertThat(hundred).isEqualTo(one);
@@ -324,6 +375,10 @@ class WishlistCategoryTest {
         assertThat(updated.category()).isEqualTo(TOP);
         assertSource(updated, "GUESSED");
         assertThat(add(userId, item("구름 니트", null, T3)).category()).isEqualTo(TOP);
+    }
+
+    private void registerRule(RegisteredCategoryRule rule) {
+        ruleRepository.save(rule);
     }
 
     private WishlistItemResponse add(Long owner, WishlistAddItemRequest item) {

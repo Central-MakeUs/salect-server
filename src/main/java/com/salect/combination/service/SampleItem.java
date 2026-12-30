@@ -22,13 +22,17 @@ record SampleItem(Integer requestIndex, SampleCombinationItemRequest product) {
         if (later.product.category() != ProductCategory.ETC) {
             return later;
         }
+        return later.withCategory(product.category());
+    }
+
+    SampleItem withCategory(ProductCategory category) {
         return new SampleItem(
-                later.requestIndex,
+                requestIndex,
                 new SampleCombinationItemRequest(
-                        later.product.brand(),
-                        later.product.name(),
-                        product.category(),
-                        later.product.salePrice(),
-                        later.product.couponPrice()));
+                        product.brand(),
+                        product.name(),
+                        category,
+                        product.salePrice(),
+                        product.couponPrice()));
     }
 }

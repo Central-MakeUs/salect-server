@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Import({TestcontainersConfiguration.class, JpaConfig.class, MutableClock.class})
 @Sql(
         statements =
-                "truncate users, signup_tickets, social_unlink_tasks, products"
+                "truncate users, signup_tickets, social_unlink_tasks, products,"
+                        + " category_rules"
                         + " restart identity cascade")
 public @interface ServiceDbTest {}

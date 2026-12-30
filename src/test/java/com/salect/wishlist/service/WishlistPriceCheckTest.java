@@ -588,8 +588,8 @@ class WishlistPriceCheckTest {
     void add_200Outliers_checksInBulk() {
         add(otherUserId, items200(60_000));
 
-        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(200 + 9);
-        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(9);
+        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(200 + 10);
+        assertThat(countStatements(() -> add(userId, items200(30_000)))).isEqualTo(10);
 
         assertThat(priceChecks(items200(30_000))).hasSize(200).containsOnly(USUALLY_60000);
         assertThat(records()).hasSize(200);

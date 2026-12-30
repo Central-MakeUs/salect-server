@@ -27,7 +27,7 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | Secret Manager | `salect-kakao-admin-key` (미생성) | `salect-dev-kakao-admin-key` | Cloud Run 환경변수 `KAKAO_ADMIN_KEY`로 주입 |
 | Secret Manager | `salect-apple-private-key` (미생성) | `salect-dev-apple-private-key` | Cloud Run 환경변수 `APPLE_PRIVATE_KEY`로 주입 |
 | Secret Manager | `salect-job-token` (미생성) | `salect-dev-job-token` | Cloud Run 환경변수 `JOB_TOKEN`으로 주입. [예약 정리 작업](#예약-정리-작업)에 쓴다 |
-| Secret Manager | `salect-admin-token` (미생성) | `salect-dev-admin-token` | Cloud Run 환경변수 `ADMIN_TOKEN`으로 주입. [운영진 가격 등록](#운영진-가격-등록)과 [행사·쿠폰 등록](#운영진-행사쿠폰-등록)에 쓴다 |
+| Secret Manager | `salect-admin-token` (미생성) | `salect-dev-admin-token` | Cloud Run 환경변수 `ADMIN_TOKEN`으로 주입. [운영진 가격 등록](#운영진-가격-등록), [행사·쿠폰 등록](#운영진-행사쿠폰-등록), [분류 규칙 등록](#운영진-분류-규칙-등록)에 쓴다 |
 | Secret Manager | `salect-demo-login-password` (미생성) | `salect-dev-demo-login-password` (미생성) | Cloud Run 환경변수 `DEMO_LOGIN_PASSWORD`로 주입. [심사용 데모 로그인](#심사용-데모-로그인)에 쓴다 |
 | Cloud Scheduler | `salect-cleanup` (미생성) | `salect-dev-cleanup` | 매일 10:00(KST)에 정리 작업을 부른다 |
 | 실행 계정 | `salect-run` | `salect-run-dev` | Cloud SQL 접속 + 자기 환경 Secret만 읽기 |
@@ -48,7 +48,7 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID` | Cloud Run 일반 환경변수 | 서버는 뜨고 탈퇴도 되지만, 애플 연결을 끊지 않는다(재시도 대상으로도 남기지 않는다) |
 | `APPLE_PRIVATE_KEY` | Secret Manager (`.p8` 파일 내용 그대로) | 위와 같다. 값이 있는데 형식이 틀리면 서버가 뜨지 않아 배포가 실패한다 |
 | `JOB_TOKEN` | Secret Manager | 서버는 뜨지만 예약 정리 작업을 모두 거부한다(A001) |
-| `ADMIN_TOKEN` | Secret Manager | 서버는 뜨지만 운영진 가격 등록과 행사·쿠폰 등록을 모두 거부한다(A001) |
+| `ADMIN_TOKEN` | Secret Manager | 서버는 뜨지만 운영진 가격 등록, 행사·쿠폰 등록, 분류 규칙 등록을 모두 거부한다(A001) |
 | `DEMO_LOGIN_ENABLED` | Cloud Run 일반 환경변수 (`true`/`false`) | 데모 로그인이 꺼진다(C003) |
 | `DEMO_LOGIN_ID`, `DEMO_LOGIN_ITEMS` | Cloud Run 일반 환경변수 | 데모 로그인을 켰을 때만 필요하다. 비었거나 틀리면 서버가 뜨지 않아 배포가 실패한다 |
 | `DEMO_LOGIN_PASSWORD` | Secret Manager (20~100자) | 위와 같다 |
@@ -296,6 +296,52 @@ CSV는 UTF-8이고 첫 줄이 열 이름이다. 아래 열만 쓰고 나머지�
 | `maxDiscountAmount` | 없어도 된다. `discountRate`가 있을 때만 쓴다. 1원부터 1억 원까지 |
 | `minAmount`, `minCount` | 없어도 된다. 최소 주문 금액은 1원부터 1억 원까지, 최소 상품 개수는 1~100 |
 | `isStackable` | 필수. 회원이 가진 쿠폰과 함께 쓸 수 있으면 `true` |
+
+## 운영진 분류 규칙 등록
+
+앱이 분류를 읽지 못했고 상품명에도 종류가 없을 때 브랜드와 모델명으로 분류를 채우는 규칙을 JSON 파일로 등록한다. 배포하지 않아도 다음 요청부터 쓴다. 토큰은 [운영진 가격 등록](#토큰-만들기-환경마다-한-번)과 같은 것을 쓴다.
+
+1. JSON 파일을 저장소 밖에 만든다. 실제 브랜드와 모델명은 저장소에 적지 않는다. 아래는 형식을 보여 주려고 **지어낸 값**이다.
+   ```json
+   {
+     "models": [
+       {"brand": "구름상점", "model": "별빛 7", "category": "SHOES", "isBeforeWords": false}
+     ],
+     "brands": [
+       {"brand": "바람상점", "category": "BAG", "isUsableWhenTruncated": true}
+     ],
+     "words": [
+       {"brand": "구름상점", "namePart": "별털", "lastWord": "후디", "category": "OUTER"},
+       {"brand": null, "namePart": "달털", "lastWord": "half zip", "category": "OUTER"}
+     ]
+   }
+   ```
+2. 보낸다(개발 서버 기준). 토큰은 화면과 명령 기록에 남지 않는다.
+   ```bash
+   P=salect-518504
+   gcloud secrets versions access latest --secret=salect-dev-admin-token --project ${P} \
+     | sed 's/^/X-Admin-Token: /' \
+     | curl -sS -X PUT -H @- -H 'Content-Type: application/json' --data-binary @<JSON 파일> \
+       -w '\n%{http_code}\n' \
+       https://salect-server-dev-226054046865.asia-northeast3.run.app/internal/admin/category-rules
+   ```
+3. `200`이면 `{"modelCount": 1, "brandCount": 1, "wordCount": 2}`처럼 등록한 수가 나온다. **파일의 수와 같은지 확인한다.**
+
+- **보낼 때마다 전체가 바뀐다.** 규칙 하나만 고칠 때도 모든 규칙을 보낸다. 세 목록을 모두 빈 목록으로 보내면 모든 규칙이 지워진다.
+- `400`이면 아무것도 바뀌지 않는다. 조건이 같은 규칙이 둘이면 분류가 같아도 `400`이다. `401`이면 토큰이 다른 것이다.
+- 이미 담긴 상품의 분류는 바뀌지 않고, 회원이 다시 캡처할 때 새 규칙으로 채운다. 앱이 읽었거나 회원이 바꾼 분류는 그대로다.
+- 여러 규칙에 맞으면 파일에서 먼저 적은 것을 쓴다.
+
+| 항목 | 값 |
+|---|---|
+| `models`, `brands`, `words` | 필수. 각각 1,000개까지 |
+| `brand` | 100자까지. 캡처에 나오는 브랜드와 같아야 하고 영문 대소문자만 무시한다. `words`에서만 `null`일 수 있고, 그러면 모든 브랜드에 쓴다. **`words`에서 항목 이름을 잘못 적어도 `null`로 본다** |
+| `model` | 필수, 100자까지. 한글 앞뒤와 띄어 적은 자리의 띄어쓰기, 영문 대소문자를 무시한다. `777`은 `777GR`에서 찾지만 `7777`과 `U777`에서는 찾지 않는다 |
+| `namePart` | 필수, 100자까지. 이름 어디에든 있으면 된다. 띄어쓰기도 같아야 한다 |
+| `lastWord` | 필수, 50자까지. 서버가 분류를 찾는 단어(`CategoryWords`의 1순위 단어)여야 한다. 다른 말을 적으면 쓰이지 않는다 |
+| `category` | 필수. `TOP`, `OUTER`, `PANTS`, `DRESS_SKIRT`, `SHOES`, `BAG`, `ACCESSORY`, `ETC` |
+| `isBeforeWords` | 필수. 모델명에 다른 종류의 단어가 들어 있어 상품명의 단어보다 먼저 봐야 하면 `true` |
+| `isUsableWhenTruncated` | 필수. 이름이 `...`으로 잘렸을 때도 쓰면 `true`. 여러 종류를 파는 브랜드는 `false` |
 
 ## 심사용 데모 로그인
 
