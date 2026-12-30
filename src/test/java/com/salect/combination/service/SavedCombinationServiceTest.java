@@ -691,6 +691,24 @@ class SavedCombinationServiceTest {
                 budget);
     }
 
+    @Test
+    @DisplayName("저장한 뒤 다른 회원이 본 가격으로 바뀌면 목록과 상품 변경이 모두 그 가격으로 계산한다")
+    void getCombinations_priceChangedByOther_usesLatestPrice() {
+        Long item = addItem(userId, 159_000);
+        Long combinationId = service.save(userId, CUSTOM, List.of(item)).combination().id();
+        jdbc.update(
+                "insert into product_prices (product_id, sale_price, priced_at, changed_at)"
+                        + " select product_id, 139000, priced_at + interval '1 second',"
+                        + " priced_at + interval '1 second' from wishlist_items where id = ?",
+                item);
+
+        assertThat(service.getCombinations(userId).combinations())
+                .extracting(SavedCombinationResponse::paymentAmount)
+                .containsExactly(139_000L);
+        assertThat(service.changeItems(userId, combinationId, List.of(item), false).paymentAmount())
+                .isEqualTo(139_000);
+    }
+
     private List<Long> addItems(int count) {
         return Stream.generate(() -> addItem(userId, 10_000)).limit(count).toList();
     }

@@ -33,16 +33,20 @@ public final class CapturePairing {
     /** captures와 같은 순서로 돌려준다. 담긴 상품 하나는 캡처 하나하고만 짝짓는다. */
     public static List<Pair> pair(List<Price> captures, List<Saved> existing) {
         CapturePairing pairing = new CapturePairing(captures, existing);
-        pairing.pairSame(Price::equals);
-        pairing.pairSame((capture, saved) -> capture.salePrice() == saved.salePrice());
+        pairing.pairSame((capture, saved) -> saved.isPriceSeen() && capture.equals(saved.price()));
+        pairing.pairSame((capture, saved) -> saved.isPriceSeen() && saved.isSeenAs(capture));
+        // 방금 찍은 상품은 내 화면에서 가격이 그대로일 것이므로, 따라간 가격보다 내가 본 가격을 먼저 견준다
+        pairing.pairSame((capture, saved) -> saved.isJustCaptured() && saved.isSeenAs(capture));
+        pairing.pairSame((capture, saved) -> saved.isFollowedTo(capture));
+        pairing.pairSame((capture, saved) -> saved.isSeenAs(capture));
         pairing.pairRemaining();
         return Arrays.asList(pairing.pairs);
     }
 
-    private void pairSame(BiPredicate<Price, Price> isSame) {
+    private void pairSame(BiPredicate<Price, Saved> isSame) {
         for (int capture : remainingCaptures()) {
             for (int saved : remainingExisting()) {
-                if (isSame.test(captures.get(capture), existing.get(saved).price())) {
+                if (isSame.test(captures.get(capture), existing.get(saved))) {
                     pairs[capture] = new Pair(Kind.SAME, saved);
                     isPaired[saved] = true;
                     break;
@@ -94,8 +98,25 @@ public final class CapturePairing {
     /** 쿠폰가는 없을 수 있다(null). */
     public record Price(int salePrice, Integer couponPrice) {}
 
-    /** 이미 담긴 상품의 가격. isJustCaptured는 그 가격을 이번 화면과 거의 같은 때에 찍었는지다. */
-    public record Saved(Price price, boolean isJustCaptured) {}
+    /**
+     * 이미 담긴 상품에서 회원이 마지막으로 본 가격. isJustCaptured는 그 가격을 이번 화면과 거의 같은 때에 찍었는지다. followedPrice는 다른 사람을
+     * 따라간 판매가고, 이번 화면을 그보다 나중에 찍어 화면에 그 가격이 보일 수 있을 때만 있다(아니면 null).
+     */
+    public record Saved(Price price, boolean isJustCaptured, Integer followedPrice) {
+
+        // 지금 가격이 회원이 본 가격인 상품을, 따라간 상품보다 먼저 짝짓는다
+        private boolean isPriceSeen() {
+            return followedPrice == null;
+        }
+
+        private boolean isSeenAs(Price capture) {
+            return price.salePrice() == capture.salePrice();
+        }
+
+        private boolean isFollowedTo(Price capture) {
+            return followedPrice != null && followedPrice == capture.salePrice();
+        }
+    }
 
     /** 캡처 하나를 짝지은 결과. existingIndex는 담긴 상품의 자리이고, 새 상품이면 null이다. */
     public record Pair(Kind kind, Integer existingIndex) {}

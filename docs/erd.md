@@ -1,6 +1,6 @@
 # ERD
 
-`src/main/resources/db/migration`의 V1~V21를 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
+`src/main/resources/db/migration`의 V1~V22를 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
 
 - 시각은 모두 `timestamptz`(UTC)다.
 - 정확한 제약과 인덱스는 마이그레이션 파일이 기준이다.
@@ -66,6 +66,7 @@ erDiagram
 ```mermaid
 erDiagram
     products ||--o{ price_records : ""
+    products ||--o| product_prices : ""
     products ||--o{ wishlist_items : ""
     users ||--o{ wishlist_items : ""
     wishlist_items {
@@ -86,6 +87,11 @@ erDiagram
         boolean is_price_check_needed "회원의 가격 확인을 기다림"
         boolean is_added_price_recorded
         boolean is_recordable_on_confirm
+        varchar(20) price_source "CAPTURED, EDITED, FOLLOWED"
+        integer added_price "변화를 견줄 담았을 때 판매가. null 가능"
+        timestamptz price_changed_at "지금 가격으로 바뀐 시각. null 가능"
+        integer own_price "따라가기 전에 내가 본 판매가. null 가능"
+        timestamptz own_priced_at "own_price를 본 시각. null 가능"
         timestamptz created_at
         timestamptz updated_at
     }
@@ -105,6 +111,12 @@ erDiagram
         varchar(20) source "USER_CAPTURE, USER_CONFIRMED, ADMIN"
         date captured_on "시각 없이 날짜만 저장"
     }
+    product_prices {
+        bigint product_id PK, FK
+        integer sale_price "가장 최근에 본 판매가"
+        timestamptz priced_at "이 가격을 본 시각"
+        timestamptz changed_at "지금 판매가로 바뀐 시각"
+    }
 ```
 
 - `products`는 모든 회원이 함께 쓴다. 회원이 고친 이름과 가격, 메모는 `wishlist_items`에만 남는다.
@@ -112,6 +124,10 @@ erDiagram
 - `products`는 (`name`, `brand`)가 유일하다. `wishlist_items`는 `truncated_name`이 null일 때만 (`user_id`, `product_id`)가 유일하다. 잘린 이름만으로는 다른 상품인지 알 수 없어 같은 상품 행을 여러 번 담을 수 있다.
 - 이름이 "..."으로 잘린 `products` 행에는 가격을 기록하지 않고, 색만 다른 상품들의 `price_group_key`를 빌려 비교만 한다. 이유는 [ADR 0006](adr/0006-truncated-product-names.md)에 있다.
 - `price_records`에는 누가 기록했는지 알 수 있는 값을 넣지 않는다.
+- `product_prices`는 상품마다 하나인 최근 판매가다. 회원이 위시리스트를 읽을 때 자기 `priced_at`보다 나중 가격이면 그 가격으로 계산하고, 담기·수정처럼 쓰는 요청에서 저장한다. 이유는 [ADR 0008](adr/0008-latest-price-per-product.md)에 있다.
+- `price_source`는 지금 가격이 어디서 왔는지다. `CAPTURED`는 내 캡처, `EDITED`는 직접 입력하거나 고친 것, `FOLLOWED`는 `product_prices`를 따라간 것이다. `EDITED`는 따라가지 않는다.
+- `added_price`는 담은 캡처의 판매가다. 회원의 확인을 기다리는 가격으로 담았으면 그때 `product_prices`의 가격이고, 처음 담은 가격을 확인하면 그 가격으로 바뀐다. 직접 입력해 담았거나 `product_prices`에 가격이 없었으면 null이고, 처음 캡처하거나 확인한 가격 또는 따라간 가격으로 채운다.
+- `own_price`와 `own_priced_at`은 `FOLLOWED`일 때만 있다. 잘린 이름의 상품을 짝지을 때 다른 회원의 가격 대신 내가 본 가격으로 견주려고 둔다. 내 캡처나 수정으로 가격이 바뀌면 비운다.
 
 ## 보유 쿠폰
 

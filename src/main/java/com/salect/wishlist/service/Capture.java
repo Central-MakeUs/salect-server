@@ -52,6 +52,11 @@ record Capture(
         return item.isPricedBy(salePrice, couponPrice, capturedAt);
     }
 
+    /** 이 회원이 이미 보낸 캡처인지. 그 뒤에 다른 회원의 가격을 따라갔어도 알아본다. */
+    boolean isResentFor(WishlistItem item) {
+        return item.isSeenBy(salePrice, couponPrice, capturedAt);
+    }
+
     boolean isPriceCheckNeeded(PriceCheck check) {
         return check.isOutlier() && !isManualInput;
     }

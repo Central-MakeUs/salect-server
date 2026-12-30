@@ -23,6 +23,7 @@ import com.salect.global.security.SecurityConfig;
 import com.salect.product.domain.PriceLevel;
 import com.salect.product.domain.PriceReliability;
 import com.salect.wishlist.domain.ProductCategory;
+import com.salect.wishlist.dto.PriceChangeResponse;
 import com.salect.wishlist.dto.PriceCheckResponse;
 import com.salect.wishlist.dto.PriceComparisonResponse;
 import com.salect.wishlist.dto.WishlistAddItemRequest;
@@ -89,7 +90,9 @@ class WishlistControllerTest {
                     new PriceComparisonResponse(
                             PriceReliability.OBSERVED, 51_000, LocalDate.parse("2026-12-02"), 4),
                     new PriceCheckResponse(98_000),
-                    "Navy");
+                    "Navy",
+                    new PriceChangeResponse(
+                            51_000, -2_000, Instant.parse("2026-12-21T05:12:00.123456Z")));
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtEncoder jwtEncoder;
@@ -145,7 +148,10 @@ class WishlistControllerTest {
                                               "lowestRecordedOn": "2026-12-02",
                                               "discountRate": 4},
                                             "priceCheck": {"usualPrice": 98000},
-                                            "colorName": "Navy"},
+                                            "colorName": "Navy",
+                                            "priceChange": {"addedPrice": 51000,
+                                              "changeAmount": -2000,
+                                              "changedAt": "2026-12-21T05:12:00Z"}},
                                           "priceCheck": {"usualPrice": 100000}}]}""",
                                         JsonCompareMode.STRICT));
     }

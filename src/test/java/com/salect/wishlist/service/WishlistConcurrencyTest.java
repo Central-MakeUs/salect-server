@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
+import com.salect.product.dto.AdminPriceRecordItemRequest;
+import com.salect.product.dto.AdminPriceRecordRequest;
+import com.salect.product.service.AdminPriceRecordService;
 import com.salect.support.Concurrently;
 import com.salect.support.MutableClock;
 import com.salect.support.ServiceDbTest;
@@ -15,6 +18,7 @@ import com.salect.wishlist.dto.WishlistAddStatus;
 import com.salect.wishlist.dto.WishlistItemResponse;
 import com.salect.wishlist.dto.WishlistUpdateRequest;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -50,6 +54,7 @@ class WishlistConcurrencyTest {
             "do $$ begin perform 1 from products where name = '상품 15' for no key update; end $$";
 
     @Autowired private WishlistService wishlistService;
+    @Autowired private AdminPriceRecordService adminPriceRecordService;
     @Autowired private MutableClock clock;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate transactionTemplate;
@@ -352,12 +357,129 @@ class WishlistConcurrencyTest {
         assertThat(count("wishlist_items where user_id = " + userId)).isZero();
     }
 
+    @Test
+    @DisplayName("같은 상품들의 최근 가격을 반대 순서로 바꾸는 두 회원이 모두 중간에서 멈췄다 이어져도 교착이 없다")
+    void add_latestPricesInReverseOrder_locksInSameOrder() throws Exception {
+        wishlistService.add(createUser(), new WishlistAddRequest(ITEMS));
+
+        List<Object> results =
+                addInReverseOrderWhileHolding(
+                        "do $$ begin perform 1 from product_prices where product_id ="
+                                + " (select id from products where name = '상품 15')"
+                                + " for update; end $$");
+
+        assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
+    }
+
+    @RepeatedTest(3)
+    @DisplayName("여러 회원이 같은 상품 200개를 동시에 담고 고치고 등록해도 교착이 없고, 가장 나중 가격과 고친 가격이 모두 남는다")
+    void addUpdateRegister_200ItemsConcurrently_loseNothing() throws Exception {
+        List<Long> itemIds =
+                wishlistService.add(userId, prices(1_000, 0, false)).results().stream()
+                        .map(result -> result.item().id())
+                        .toList();
+        wishlistService.add(otherUserId, prices(1_000, 0, true));
+        Long third = createUser();
+
+        List<Object> results =
+                Concurrently.run(
+                        () -> wishlistService.add(otherUserId, prices(900, 60, true)),
+                        () -> wishlistService.add(third, prices(800, 120, false)),
+                        () -> wishlistService.add(createUser(), prices(950, 30, true)),
+                        () -> register(700),
+                        () -> {
+                            for (Long itemId : itemIds.subList(0, 20)) {
+                                wishlistService.update(
+                                        userId,
+                                        itemId,
+                                        new WishlistUpdateRequest(null, 555, null, null, null));
+                            }
+                            return "done";
+                        },
+                        () -> {
+                            for (Long itemId : itemIds.subList(20, 40)) {
+                                wishlistService.update(
+                                        userId,
+                                        itemId,
+                                        new WishlistUpdateRequest("내 이름", null, null, null, null));
+                            }
+                            return wishlistService.getItems(userId);
+                        });
+
+        assertThat(results).doesNotHaveAnyElementsOfTypes(Exception.class);
+        assertThat(count("product_prices where sale_price = 800")).isEqualTo(200);
+        List<WishlistItemResponse> items = wishlistService.getItems(userId).items();
+        assertThat(items).filteredOn(item -> item.salePrice() == 555).hasSize(20);
+        assertThat(items).filteredOn(item -> item.salePrice() == 800).hasSize(180);
+        assertThat(items).filteredOn(item -> item.name().equals("내 이름")).hasSize(20);
+        for (Long owner : List.of(otherUserId, third)) {
+            assertThat(wishlistService.getItems(owner).items())
+                    .hasSize(200)
+                    .allMatch(item -> item.salePrice() == 800);
+        }
+    }
+
+    @RepeatedTest(10)
+    @DisplayName("두 회원이 다른 날의 비슷한 가격을 동시에 확인해도 최근 가격에 반영된다")
+    void confirmPrice_onOtherDaysConcurrently_updatesLatestPrice() throws Exception {
+        Long mine = addWaitingItem(userId);
+        Long others =
+                addWaitingItem(otherUserId, CAPTURED_AT.plusSeconds(TimeUnit.DAYS.toSeconds(1)));
+
+        List<Object> results =
+                Concurrently.run(
+                        () -> wishlistService.confirmPrice(userId, mine, 400),
+                        () -> wishlistService.confirmPrice(otherUserId, others, 400));
+
+        assertThat(results).hasOnlyElementsOfType(WishlistItemResponse.class);
+        assertThat(count("price_records where source = 'USER_CONFIRMED'")).isEqualTo(2);
+        assertThat(count("product_prices where sale_price = 400")).isEqualTo(1);
+    }
+
+    private Object register(int salePrice) {
+        return adminPriceRecordService.register(
+                new AdminPriceRecordRequest(
+                        IntStream.range(0, 200)
+                                .mapToObj(
+                                        n ->
+                                                new AdminPriceRecordItemRequest(
+                                                        "브랜드",
+                                                        "상품 " + n,
+                                                        salePrice,
+                                                        null,
+                                                        LocalDate.of(2026, 12, 20)))
+                                .toList()));
+    }
+
+    private static WishlistAddRequest prices(int salePrice, int secondsLater, boolean isReversed) {
+        List<WishlistAddItemRequest> items =
+                IntStream.range(0, 200)
+                        .mapToObj(
+                                n ->
+                                        new WishlistAddItemRequest(
+                                                "브랜드",
+                                                "상품 " + n,
+                                                null,
+                                                null,
+                                                salePrice,
+                                                null,
+                                                CAPTURED_AT.plusSeconds(secondsLater),
+                                                false,
+                                                false))
+                        .toList();
+        return new WishlistAddRequest(isReversed ? items.reversed() : items);
+    }
+
     // 1,000원 기록이 있는 상품을 400원에 담아 확인을 기다리게 한다
     private Long addWaitingItem(Long owner) {
+        return addWaitingItem(owner, CAPTURED_AT);
+    }
+
+    private Long addWaitingItem(Long owner, Instant capturedAt) {
         wishlistService.add(createUser(), new WishlistAddRequest(List.of(item(1))));
         WishlistAddItemRequest outlier =
                 new WishlistAddItemRequest(
-                        "브랜드", "상품 1", null, null, 400, null, CAPTURED_AT, false, false);
+                        "브랜드", "상품 1", null, null, 400, null, capturedAt, false, false);
         WishlistAddResult result =
                 wishlistService
                         .add(owner, new WishlistAddRequest(List.of(outlier)))

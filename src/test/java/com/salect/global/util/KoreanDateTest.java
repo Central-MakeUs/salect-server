@@ -18,4 +18,14 @@ class KoreanDateTest {
         assertThat(KoreanDate.of(end)).isEqualTo(LocalDate.of(2026, 12, 31));
         assertThat(KoreanDate.of(end.plusSeconds(1))).isEqualTo(LocalDate.of(2027, 1, 1));
     }
+
+    @Test
+    @DisplayName("하루의 첫 시각은 한국 시각 0시다")
+    void startOf_isMidnightInKorea() {
+        Instant start = KoreanDate.startOf(LocalDate.of(2026, 12, 31));
+
+        assertThat(start).isEqualTo(Instant.parse("2026-12-30T15:00:00Z"));
+        assertThat(KoreanDate.of(start)).isEqualTo(LocalDate.of(2026, 12, 31));
+        assertThat(KoreanDate.of(start.minusSeconds(1))).isEqualTo(LocalDate.of(2026, 12, 30));
+    }
 }

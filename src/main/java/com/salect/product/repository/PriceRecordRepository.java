@@ -47,8 +47,44 @@ public interface PriceRecordRepository extends JpaRepository<PriceRecord, UUID> 
                     """)
     int lockAdminPrices();
 
+    /** 회원이 확인한 가격을 쓰는 다른 트랜잭션이 끝날 때까지 기다린다. 잠금은 이 트랜잭션이 끝나면 풀린다. */
+    @Query(
+            nativeQuery = true,
+            value =
+                    """
+                    select 1
+                    from pg_advisory_xact_lock(hashtextextended('price_records.USER_CONFIRMED', 0))
+                    """)
+    int lockConfirmedPrices();
+
     /**
-     * 배열의 같은 자리 값들이 가격 하나다. 상품·날짜마다 하나인 운영진 가격을 넣고, 이미 있으면 값이 다를 때만 바꾼다. {@link
+     * 회원이 확인한 이 가격과 다른 날 확인한 10% 이내의 가격이 또 있는지. 색만 다른 상품의 확인도 센다. {@link #findUsualPrices}가 확인한 가격을
+     * 넣는 규칙과 같아야 한다.
+     */
+    @Query(
+            nativeQuery = true,
+            value =
+                    """
+                    select exists (
+                        select 1
+                        from products mine
+                        join products p
+                            on p.id = mine.id or p.price_group_key = mine.price_group_key
+                        join price_records r on r.product_id = p.id
+                        where mine.id = :productId
+                            and r.source = 'USER_CONFIRMED'
+                            and cast(:capturedOn as date) >= :firstDay
+                            and r.captured_on >= :firstDay
+                            and r.captured_on <> :capturedOn
+                            and least(r.sale_price, :salePrice) * bigint '10'
+                                >= greatest(r.sale_price, :salePrice) * bigint '9'
+                    )
+                    """)
+    boolean existsSimilarConfirmedOnOtherDay(
+            Long productId, int salePrice, LocalDate capturedOn, LocalDate firstDay);
+
+    /**
+     * 배열의 같은 자리 값들이 가격 하나다. 상품·날짜마다 하나인 운영진 가격을 넣고, 이미 있으면 값이 다를 때만 바꾼다. 넣거나 바꾼 것만 돌려준다. {@link
      * #lockAdminPrices()}를 먼저 불러야 한다.
      */
     @Query(
@@ -56,7 +92,7 @@ public interface PriceRecordRepository extends JpaRepository<PriceRecord, UUID> 
             value =
                     """
                     with price as materialized (
-                        select gen_random_uuid() as id, t.*
+                        select *
                         from unnest(
                                 cast(:productIds as bigint[]),
                                 cast(:salePrices as integer[]),
@@ -64,10 +100,18 @@ public interface PriceRecordRepository extends JpaRepository<PriceRecord, UUID> 
                                 cast(:capturedOns as date[]))
                             as t (product_id, sale_price, coupon_price, captured_on)
                     ),
+                    previous as materialized (
+                        select r.product_id, r.captured_on, r.sale_price
+                        from price p
+                        join price_records r
+                            on r.product_id = p.product_id and r.captured_on = p.captured_on
+                        where r.source = 'ADMIN'
+                    ),
                     written as (
                         insert into price_records as r
                             (id, product_id, sale_price, coupon_price, source, captured_on)
-                        select id, product_id, sale_price, coupon_price, 'ADMIN', captured_on
+                        select gen_random_uuid(), product_id, sale_price, coupon_price, 'ADMIN',
+                            captured_on
                         from price
                         on conflict (product_id, captured_on) where source = 'ADMIN'
                         do update set
@@ -75,15 +119,16 @@ public interface PriceRecordRepository extends JpaRepository<PriceRecord, UUID> 
                             coupon_price = excluded.coupon_price
                         where (r.sale_price, r.coupon_price)
                             is distinct from (excluded.sale_price, excluded.coupon_price)
-                        returning r.id
+                        returning r.product_id, r.sale_price, r.captured_on
                     )
-                    select
-                        count(price.id) as added_count,
-                        count(*) - count(price.id) as replaced_count
-                    from written
-                    left join price on price.id = written.id
+                    select w.product_id, w.sale_price, w.captured_on as observed_on,
+                        previous.sale_price as previous_sale_price
+                    from written w
+                    left join previous
+                        on previous.product_id = w.product_id
+                            and previous.captured_on = w.captured_on
                     """)
-    AdminPriceUpsertCount upsertAdminPrices(
+    List<WrittenAdminPrice> upsertAdminPrices(
             Long[] productIds,
             Integer[] salePrices,
             Integer[] couponPrices,

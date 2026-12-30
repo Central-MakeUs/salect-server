@@ -35,6 +35,7 @@ class WishlistAdder {
 
     private final UserRepository userRepository;
     private final WishlistItemRepository wishlistItemRepository;
+    private final WishlistItemFinder wishlistItemFinder;
     private final CapturedProductFinder capturedProductFinder;
     private final PriceRecordService priceRecordService;
     private final PriceHistoryService priceHistoryService;
@@ -54,46 +55,50 @@ class WishlistAdder {
         List<Capture> captures =
                 request.items().stream().map(item -> Capture.of(item, now)).toList();
         List<Screen> screens = Screen.of(captures);
-        WishlistItems items = new WishlistItems(wishlistItemRepository.findAllByUser(userId));
+        WishlistItems items = new WishlistItems(wishlistItemFinder.findAll(userId));
         CapturedProducts products = capturedProductFinder.find(captures, screens, items);
-        if (!user.isDemo()) {
-            recordPrices(captures, products, items);
-        }
+        List<CapturedPrice> recordedPrices =
+                user.isDemo() ? List.of() : findRecordable(captures, products, items);
+        priceRecordService.record(recordedPrices);
         WishlistAddition addition =
                 new WishlistAddition(
                         user,
                         items,
                         products,
                         gradeDiscountProperties.unitPricingOf(user.getMusinsaGrade()),
-                        wishlistItemRepository);
-        return new WishlistAddResponse(toResults(addition.addAll(captures, screens)));
+                        wishlistItemRepository,
+                        now);
+        WishlistAddResponse response =
+                new WishlistAddResponse(toResults(addition.addAll(captures, screens)));
+        // 최근 가격의 행 잠금을 커밋 직전에만 잡도록, 미뤄 둔 저장까지 끝낸 뒤에 쓴다. 인기 상품을 함께 담는 회원끼리 오래 기다리지 않는다
+        wishlistItemRepository.flush();
+        priceRecordService.updateLatestPrices(recordedPrices);
+        return response;
     }
 
     // 회원이 직접 입력한 값은 확인된 가격이 아니라서 모두가 쓰는 기록에 남기지 않는다. 다시 보낸 캡처는 이미 기록했거나 확인을 기다리는
     // 가격이라 건너뛴다. 그 사이 보통 가격이 바뀌었다고 여기서 넣으면 회원의 확인을 건너뛰거나 확인한 기록과 겹친다
-    private void recordPrices(
+    private static List<CapturedPrice> findRecordable(
             List<Capture> captures, CapturedProducts products, WishlistItems items) {
-        priceRecordService.record(
-                captures.stream()
-                        .filter(capture -> !capture.isTruncated())
-                        .filter(
-                                capture ->
-                                        capture.isRecordable(
-                                                products.check(
-                                                        capture, products.fullName(capture))))
-                        .filter(
-                                capture ->
-                                        items.findByProduct(products.fullName(capture))
-                                                .filter(capture::isPriceOf)
-                                                .isEmpty())
-                        .map(
-                                capture ->
-                                        new CapturedPrice(
-                                                products.fullName(capture).getId(),
-                                                capture.salePrice(),
-                                                capture.couponPrice(),
-                                                capture.capturedAt()))
-                        .toList());
+        return captures.stream()
+                .filter(capture -> !capture.isTruncated())
+                .filter(
+                        capture ->
+                                capture.isRecordable(
+                                        products.check(capture, products.fullName(capture))))
+                .filter(
+                        capture ->
+                                items.findByProduct(products.fullName(capture))
+                                        .filter(capture::isResentFor)
+                                        .isEmpty())
+                .map(
+                        capture ->
+                                new CapturedPrice(
+                                        products.fullName(capture).getId(),
+                                        capture.salePrice(),
+                                        capture.couponPrice(),
+                                        capture.capturedAt()))
+                .toList();
     }
 
     private List<WishlistAddResult> toResults(List<AddedItem> added) {

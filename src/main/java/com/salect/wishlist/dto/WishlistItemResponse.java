@@ -35,7 +35,13 @@ public record WishlistItemResponse(
                         description =
                                 "캡처한 상품명에 적힌 색 그대로. 여러 색 묶음은 \"5 COLOR\"처럼 적힌 그대로고, 색이 없으면 null이다."
                                         + " 회원이 이름을 고쳐도 바뀌지 않는다.")
-                String colorName) {
+                String colorName,
+        @Schema(
+                        nullable = true,
+                        description =
+                                "담았을 때와 판매가가 다르고 바뀐 지 7일이 넘지 않았을 때만 있다."
+                                        + " 회원이 직접 고친 가격이거나 확인을 기다리는 가격이면 null이다.")
+                PriceChangeResponse priceChange) {
 
     /** 가격 기록과 비교하는 지금 가격. 비교 결과를 구할 때와 그 결과를 읽을 때 같은 가격을 보도록 여기에서만 정한다. */
     public int comparedPrice() {
@@ -66,11 +72,13 @@ public record WishlistItemResponse(
                 addedAt,
                 PriceComparisonResponse.from(comparison),
                 priceCheck,
-                colorName);
+                colorName,
+                priceChange);
     }
 
     /** 가격 비교와 보통 가격은 여러 상품을 한 번에 조회하므로 비워 두고, withPriceRecords로 채운다. */
-    public static WishlistItemResponse from(WishlistItem item, UnitPricing unitPricing) {
+    public static WishlistItemResponse from(
+            WishlistItem item, UnitPricing unitPricing, Instant now) {
         Product product = item.getProduct();
         return new WishlistItemResponse(
                 item.getId(),
@@ -87,6 +95,7 @@ public record WishlistItemResponse(
                 item.getAddedAt(),
                 null,
                 null,
-                ColorRule.split(product.getName()).colorName());
+                ColorRule.split(product.getName()).colorName(),
+                PriceChangeResponse.from(item, now));
     }
 }

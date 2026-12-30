@@ -315,6 +315,7 @@ class CombinationPreviewServiceTest {
                         new PriceComparisonResponse(
                                 PriceReliability.INSUFFICIENT, null, null, null),
                         null,
+                        null,
                         null);
         items.add(item);
         return item;

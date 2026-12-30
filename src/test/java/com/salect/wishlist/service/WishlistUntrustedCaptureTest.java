@@ -123,7 +123,11 @@ class WishlistUntrustedCaptureTest {
     @MethodSource("untrustedOutliers")
     @DisplayName("이상한 가격이면 똑같이 묻고, 확인하면 대기만 풀리고 기록하지 않는다")
     void confirmPrice_untrustedOutlier_stopsAskingWithoutRecord(WishlistAddItemRequest request) {
-        recordUsualPrice();
+        // 캡처보다 나중에 본 가격이 있으면 묻지 않고 그 가격을 따라가므로, 가장 오래된 캡처보다 먼저 기록한다
+        Instant beforeAll = TOO_OLD.minus(Duration.ofDays(1));
+        clock.set(beforeAll);
+        add(otherUserId, captured(60_000, beforeAll));
+        clock.set(NOW);
         List<String> before = records();
 
         WishlistAddResult result = add(request);

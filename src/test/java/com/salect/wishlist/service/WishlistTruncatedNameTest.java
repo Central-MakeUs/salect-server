@@ -503,7 +503,7 @@ class WishlistTruncatedNameTest {
         assertThat(results)
                 .extracting(WishlistAddResult::status)
                 .containsExactly(WishlistAddStatus.ALREADY_IN, WishlistAddStatus.ADDED);
-        assertThat(results.getFirst().previousSalePrice()).isEqualTo(50_000);
+        assertThat(results.getFirst().previousSalePrice()).isNull();
         assertThat(prices()).containsExactly(45_000);
     }
 
@@ -795,7 +795,7 @@ class WishlistTruncatedNameTest {
 
         long twoHundred = countStatements(() -> add(userId, truncated(1, 201))) - 200;
 
-        assertThat(twoHundred).isEqualTo(one).isEqualTo(10);
+        assertThat(twoHundred).isEqualTo(one).isEqualTo(11);
     }
 
     @Test

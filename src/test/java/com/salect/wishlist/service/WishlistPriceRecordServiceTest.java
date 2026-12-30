@@ -23,7 +23,6 @@ import com.salect.wishlist.dto.WishlistPriceRangeResponse;
 import com.salect.wishlist.dto.WishlistPriceRecordResponse;
 import com.salect.wishlist.dto.WishlistPriceRecordsResponse;
 import com.salect.wishlist.dto.WishlistUpdateRequest;
-import com.salect.wishlist.repository.WishlistItemRepository;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Clock;
 import java.time.Duration;
@@ -52,7 +51,7 @@ class WishlistPriceRecordServiceTest {
 
     @Autowired private WishlistPriceRecordService priceRecordService;
     @Autowired private WishlistService wishlistService;
-    @Autowired private WishlistItemRepository wishlistItemRepository;
+    @Autowired private WishlistItemFinder wishlistItemFinder;
     @Autowired private PriceRecordRepository priceRecordRepository;
     @Autowired private MutableClock clock;
     @Autowired private JdbcTemplate jdbc;
@@ -439,29 +438,29 @@ class WishlistPriceRecordServiceTest {
     }
 
     @Test
-    @DisplayName("상세는 상품, 비교, 가격 기록을 읽는 SQL 세 번으로 끝난다")
-    void getPriceRecords_usesThreeStatements() {
+    @DisplayName("상세는 상품, 최근 가격, 비교, 가격 기록을 읽는 SQL 네 번으로 끝난다")
+    void getPriceRecords_usesFourStatements() {
         add(otherUserId, "니트 네이비", 62_500, "2026-12-01");
         Long itemId = add(userId, "니트 블랙", 60_000, "2026-12-05").id();
 
-        assertThat(countStatements(itemId)).isEqualTo(3);
+        assertThat(countStatements(itemId)).isEqualTo(4);
     }
 
     @Test
-    @DisplayName("기록이 1건이라 INSUFFICIENT면 SQL 세 번으로 끝난다")
-    void getPriceRecords_insufficient_usesThreeStatements() {
+    @DisplayName("기록이 1건이라 INSUFFICIENT면 SQL 네 번으로 끝난다")
+    void getPriceRecords_insufficient_usesFourStatements() {
         Long itemId = add(userId, "니트", 60_000, "2026-12-05").id();
 
-        assertThat(countStatements(itemId)).isEqualTo(3);
+        assertThat(countStatements(itemId)).isEqualTo(4);
     }
 
     @Test
     @DisplayName("SUFFICIENT면 보통 가격을 읽는 SQL이 한 번 더 나간다")
-    void getPriceRecords_sufficient_usesFourStatements() {
+    void getPriceRecords_sufficient_usesFiveStatements() {
         addUsually60000();
         Long itemId = addManual("니트", 60_000);
 
-        assertThat(countStatements(itemId)).isEqualTo(4);
+        assertThat(countStatements(itemId)).isEqualTo(5);
     }
 
     @ParameterizedTest
@@ -694,8 +693,8 @@ class WishlistPriceRecordServiceTest {
     }
 
     @Test
-    @DisplayName("상품이 500개여도 목록은 등급, 상품, 가격 기록을 읽는 SQL 세 번으로 끝난다")
-    void getItems_500Items_usesThreeStatements() {
+    @DisplayName("상품이 500개여도 목록은 등급, 상품, 최근 가격, 가격 기록을 읽는 SQL 네 번으로 끝난다")
+    void getItems_500Items_usesFourStatements() {
         jdbc.update(
                 "insert into products (brand, name, price_group_key, created_at, updated_at)"
                         + " select '브랜드', '상품 ' || n, 'key ' || n, now(), now()"
@@ -719,7 +718,7 @@ class WishlistPriceRecordServiceTest {
                     .extracting(PriceComparisonResponse::discountRate)
                     .containsOnly(10);
 
-            assertThat(statistics.getPrepareStatementCount()).isEqualTo(3);
+            assertThat(statistics.getPrepareStatementCount()).isEqualTo(4);
         } finally {
             statistics.setStatisticsEnabled(false);
         }
@@ -809,8 +808,7 @@ class WishlistPriceRecordServiceTest {
         given(passing.instant())
                 .willReturn(clock.instant(), clock.instant().plus(Duration.ofSeconds(1)));
         return new WishlistPriceRecordService(
-                        wishlistItemRepository,
-                        new PriceHistoryService(priceRecordRepository, passing))
+                        wishlistItemFinder, new PriceHistoryService(priceRecordRepository, passing))
                 .getPriceRecords(userId, itemId);
     }
 

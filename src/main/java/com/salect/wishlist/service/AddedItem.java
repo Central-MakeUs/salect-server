@@ -8,14 +8,15 @@ import com.salect.wishlist.dto.PriceCheckResponse;
 import com.salect.wishlist.dto.WishlistAddResult;
 import com.salect.wishlist.dto.WishlistAddStatus;
 import com.salect.wishlist.dto.WishlistItemResponse;
+import java.time.Instant;
 
 /**
- * 담은 직후의 상품. 같은 상품이 한 요청에 또 있으면 값이 다시 바뀌므로 그때의 값을 따로 남긴다. usualPrice는 캡처한 가격을 견준 보통 가격이고, 견줄 기록이
- * 없으면 null이다.
+ * 담은 직후의 상품. 같은 상품이 한 요청에 또 있으면 값이 다시 바뀌므로 그때의 값을 따로 남긴다. salePriceBefore는 이 캡처를 담기 전 판매가고, 이번 요청에서
+ * 새로 담았거나 어느 상품인지 모르면 null이다. usualPrice는 캡처한 가격을 견준 보통 가격이고, 견줄 기록이 없으면 null이다.
  */
 record AddedItem(
         WishlistAddStatus status,
-        Integer previousSalePrice,
+        Integer salePriceBefore,
         CurrentPrice currentPrice,
         WishlistItemResponse item,
         WishlistItem savedItem,
@@ -24,15 +25,16 @@ record AddedItem(
 
     static AddedItem of(
             WishlistAddStatus status,
-            Integer previousSalePrice,
+            Integer salePriceBefore,
             WishlistItem item,
             Capture capture,
             Integer usualPrice,
-            UnitPricing unitPricing) {
-        WishlistItemResponse response = WishlistItemResponse.from(item, unitPricing);
+            UnitPricing unitPricing,
+            Instant now) {
+        WishlistItemResponse response = WishlistItemResponse.from(item, unitPricing, now);
         return new AddedItem(
                 status,
-                previousSalePrice,
+                salePriceBefore,
                 WaitingPriceChecks.currentPriceOf(item, response),
                 response,
                 item,
@@ -44,13 +46,19 @@ record AddedItem(
     WishlistAddResult toResult(PriceComparison comparison, PriceCheckResponse savedPriceCheck) {
         return new WishlistAddResult(
                 status,
-                previousSalePrice,
+                previousSalePrice(),
                 item.withPriceRecords(comparison, isPriceKept() ? savedPriceCheck : null),
                 priceCheck());
     }
 
+    private Integer previousSalePrice() {
+        return salePriceBefore == null || salePriceBefore == item.salePrice()
+                ? null
+                : salePriceBefore;
+    }
+
     /** 이 결과의 가격이 같은 요청의 뒤 상품으로 바뀌지 않았는지. */
-    private boolean isPriceKept() {
+    boolean isPriceKept() {
         return savedItem.isPricedBy(item.salePrice(), item.couponPrice(), currentPrice.pricedAt());
     }
 

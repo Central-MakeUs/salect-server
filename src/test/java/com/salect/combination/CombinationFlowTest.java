@@ -122,6 +122,23 @@ class CombinationFlowTest {
     }
 
     @Test
+    @DisplayName("다른 회원이 더 나중에 본 가격이 있으면 그 가격으로 추천한다")
+    void recommendations_priceChangedByOther_usesLatestPrice() throws Exception {
+        long item = addItem(userId, "TOP", 159_000, false);
+        jdbc.update(
+                "insert into product_prices (product_id, sale_price, priced_at, changed_at)"
+                        + " select product_id, 13900, priced_at + interval '1 second',"
+                        + " priced_at + interval '1 second' from wishlist_items where id = ?",
+                item);
+
+        recommend(userId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.wishlist.paymentAmount").value(13_900))
+                .andExpect(jsonPath("$.combinations[0].paymentAmount").value(13_900))
+                .andExpect(jsonPath("$.combinations[0].items[0].salePrice").value(13_900));
+    }
+
+    @Test
     @DisplayName("탈퇴한 회원의 토큰이면 401(A001)이다")
     void recommendations_withdrawnUser_isUnauthorized() throws Exception {
         mockMvc.perform(

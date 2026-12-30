@@ -225,7 +225,18 @@ class WishlistFlowTest {
                                                 "addedAt",
                                                 "priceComparison",
                                                 "priceCheck",
-                                                "colorName")))
+                                                "colorName",
+                                                "priceChange")))
+                .andExpect(
+                        jsonPath(
+                                        SCHEMAS
+                                                + "WishlistItemResponse.properties.priceChange.oneOf[1].type")
+                                .value("null"))
+                .andExpect(
+                        jsonPath(SCHEMAS + "PriceChangeResponse.properties.keys()")
+                                .value(
+                                        containsInAnyOrder(
+                                                "addedPrice", "changeAmount", "changedAt")))
                 .andExpect(
                         jsonPath(SCHEMAS + "WishlistItemResponse.properties.priceCheck.description")
                                 .isNotEmpty())

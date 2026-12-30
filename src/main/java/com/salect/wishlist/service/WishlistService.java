@@ -19,6 +19,7 @@ import com.salect.wishlist.dto.WishlistResponse;
 import com.salect.wishlist.dto.WishlistUpdateRequest;
 import com.salect.wishlist.repository.WishlistItemRepository;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -42,6 +43,7 @@ public class WishlistService {
 
     private final UserRepository userRepository;
     private final WishlistItemRepository wishlistItemRepository;
+    private final WishlistItemFinder wishlistItemFinder;
     private final WishlistAdder wishlistAdder;
     private final WaitingPriceChecks waitingPriceChecks;
     private final PriceRecordService priceRecordService;
@@ -57,8 +59,7 @@ public class WishlistService {
     public WishlistResponse getItems(Long userId) {
         // 등급을 먼저 읽으면, 읽는 사이 탈퇴해도 상품이 등급 할인 없는 금액으로 나가지 않는다
         Integer grade = userRepository.findMusinsaGradeById(userId).orElse(null);
-        return new WishlistResponse(
-                toResponses(wishlistItemRepository.findAllByUser(userId), grade));
+        return new WishlistResponse(toResponses(wishlistItemFinder.findAll(userId), grade));
     }
 
     public boolean isEmpty(Long userId) {
@@ -70,7 +71,7 @@ public class WishlistService {
     public WishlistItemResponse update(Long userId, Long itemId, WishlistUpdateRequest request) {
         Integer grade =
                 userRepository.findByIdForUpdate(userId).map(User::getMusinsaGrade).orElse(null);
-        WishlistItem item = findOwned(userId, itemId);
+        WishlistItem item = wishlistItemFinder.findOwned(userId, itemId);
         if (request.name() != null) {
             item.rename(request.name());
         }
@@ -100,7 +101,7 @@ public class WishlistService {
                         .findByIdForUpdate(userId)
                         .orElseThrow(
                                 () -> new BusinessException(ErrorCode.WISHLIST_ITEM_NOT_FOUND));
-        WishlistItem item = findOwned(userId, itemId);
+        WishlistItem item = wishlistItemFinder.findOwned(userId, itemId);
         if (item.isPriceCheckNeeded() && item.getSalePrice() == salePrice) {
             // 잘린 이름을 알아보기 전에 담은 상품은 isRecordableOnConfirm이 true일 수 있다
             boolean isRecordable =
@@ -136,16 +137,13 @@ public class WishlistService {
         wishlistItemRepository.deleteByUser(userId);
     }
 
-    private WishlistItem findOwned(Long userId, Long itemId) {
-        return wishlistItemRepository
-                .findOwned(itemId, userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.WISHLIST_ITEM_NOT_FOUND));
-    }
-
     private List<WishlistItemResponse> toResponses(List<WishlistItem> items, Integer grade) {
         UnitPricing unitPricing = gradeDiscountProperties.unitPricingOf(grade);
+        Instant now = clock.instant();
         List<WishlistItemResponse> responses =
-                items.stream().map(item -> WishlistItemResponse.from(item, unitPricing)).toList();
+                items.stream()
+                        .map(item -> WishlistItemResponse.from(item, unitPricing, now))
+                        .toList();
         List<PriceComparison> comparisons =
                 priceHistoryService.compareAll(
                         IntStream.range(0, items.size())

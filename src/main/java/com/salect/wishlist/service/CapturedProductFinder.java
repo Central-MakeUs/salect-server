@@ -1,6 +1,7 @@
 package com.salect.wishlist.service;
 
 import com.salect.product.domain.Product;
+import com.salect.product.service.LatestPriceService;
 import com.salect.product.service.PriceCheckService;
 import com.salect.product.service.ProductCandidate;
 import com.salect.product.service.ProductService;
@@ -20,7 +21,7 @@ import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/** 담기 전에, 캡처한 상품들의 공용 상품과 보통 가격, 채울 분류를 한꺼번에 찾는다. 캡처가 몇 개든 SQL 수는 같다. */
+/** 담기 전에, 캡처한 상품들의 공용 상품과 보통 가격, 최근 가격, 채울 분류를 한꺼번에 찾는다. 캡처가 몇 개든 SQL 수는 같다. */
 @Component
 @RequiredArgsConstructor
 class CapturedProductFinder {
@@ -28,6 +29,7 @@ class CapturedProductFinder {
     private final ProductService productService;
     private final TruncatedProductService truncatedProductService;
     private final PriceCheckService priceCheckService;
+    private final LatestPriceService latestPriceService;
     private final CategoryGuessFinder categoryGuessFinder;
 
     /** 없는 상품은 만든다. 같은 요청의 전체 이름 상품도 잘린 이름에 맞는 상품이 되도록 전체 이름부터 찾는다. */
@@ -46,6 +48,7 @@ class CapturedProductFinder {
                 fullNames,
                 truncatedNames,
                 priceCheckService.findUsualPrices(productIds),
+                latestPriceService.findAll(productIds),
                 categoryGuessFinder.find(productIds));
     }
 
@@ -79,9 +82,9 @@ class CapturedProductFinder {
         long minSaved = Math.max(saved.size(), adding);
         List<Instant> otherTimes =
                 Stream.of(
-                                saved.stream().map(WishlistItem::getPricedAt),
+                                saved.stream().map(WishlistItem::getSeenAt),
                                 items.findUnlinkedSimilar(name).stream()
-                                        .map(WishlistItem::getPricedAt),
+                                        .map(WishlistItem::getSeenAt),
                                 captures.stream()
                                         .filter(capture -> !capture.isTruncated())
                                         .filter(
