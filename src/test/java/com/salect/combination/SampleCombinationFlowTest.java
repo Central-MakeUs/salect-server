@@ -443,10 +443,16 @@ class SampleCombinationFlowTest {
                         .andExpect(status().isOk()));
     }
 
-    /** 두 API의 상품에서 서로 다른 필드만 뺀 조합 목록. */
+    /** 두 API에서 서로 다른 필드만 뺀 조합 목록. */
     private static JsonNode comparable(JsonNode response) {
         JsonNode combinations = response.get("combinations").deepCopy();
         for (JsonNode combination : combinations) {
+            ((ObjectNode) combination)
+                    .remove(
+                            List.of(
+                                    "productCouponDiscountAmount",
+                                    "gradeDiscountAmount",
+                                    "cartCouponDiscountAmount"));
             for (JsonNode item : combination.get("items")) {
                 ((ObjectNode) item)
                         .remove(List.of("wishlistItemId", "isMustBuy", "requestIndex", "isSample"));

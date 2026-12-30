@@ -68,6 +68,9 @@ class CombinationPreviewControllerTest {
                                 50_000_000_000L,
                                 10_000,
                                 -49_999_700_000L,
+                                3_000,
+                                2_000,
+                                5_000,
                                 true,
                                 new AppliedCartCouponResponse(
                                         CouponSource.OWNED,
@@ -100,6 +103,9 @@ class CombinationPreviewControllerTest {
                                          "paymentAmount": 50000000000,
                                          "savedAmount": 10000,
                                          "remainingBudget": -49999700000,
+                                         "productCouponDiscountAmount": 3000,
+                                         "gradeDiscountAmount": 2000,
+                                         "cartCouponDiscountAmount": 5000,
                                          "isCartCouponAvailable": true,
                                          "cartCoupon": {"source": "OWNED", "name": "생일 할인",
    "minAmount": 50000, "minCount": null,
@@ -125,6 +131,9 @@ class CombinationPreviewControllerTest {
                                 0,
                                 0,
                                 null,
+                                0,
+                                0,
+                                0,
                                 false,
                                 null,
                                 List.of()));
@@ -137,7 +146,9 @@ class CombinationPreviewControllerTest {
                                         """
                                         {"calculatedAt": "2026-12-26T05:00:00Z", "budget": null,
                                          "paymentAmount": 0, "savedAmount": 0,
-                                         "remainingBudget": null, "isCartCouponAvailable": false,
+                                         "remainingBudget": null, "productCouponDiscountAmount": 0,
+                                         "gradeDiscountAmount": 0, "cartCouponDiscountAmount": 0,
+                                         "isCartCouponAvailable": false,
                                          "cartCoupon": null, "items": []}
                                         """,
                                         JsonCompareMode.STRICT));

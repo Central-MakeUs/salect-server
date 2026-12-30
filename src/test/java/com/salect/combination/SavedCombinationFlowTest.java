@@ -59,7 +59,7 @@ class SavedCombinationFlowTest {
     }
 
     @Test
-    @DisplayName("추천 조합을 그대로 저장하면 금액, 쿠폰, 상품별 예상가가 추천과 같고, 할인 3개의 합은 아낀 금액이다")
+    @DisplayName("추천 조합을 그대로 저장하면 금액, 할인 3개, 쿠폰, 상품별 예상가가 추천과 같고, 할인 3개의 합은 아낀 금액이다")
     void save_recommendedItems_matchesRecommendation() throws Exception {
         addItem(userId, "BAG", 40_000, true);
         addItem(userId, "TOP", 50_000, false);
@@ -84,6 +84,11 @@ class SavedCombinationFlowTest {
                                     save(userId, (String) combination.get("kind"), ids)
                                             .andExpect(status().isCreated())),
                             "$");
+            assertThat(combination)
+                    .containsKeys(
+                            "productCouponDiscountAmount",
+                            "gradeDiscountAmount",
+                            "cartCouponDiscountAmount");
             assertThat(saved).containsAllEntriesOf(combination);
             assertThat(saved.get("cartCoupon")).isNotNull();
         }

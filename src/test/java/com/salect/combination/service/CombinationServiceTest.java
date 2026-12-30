@@ -104,6 +104,9 @@ class CombinationServiceTest {
                                 51_000,
                                 4_000,
                                 -1_000,
+                                0,
+                                0,
+                                4_000,
                                 new AppliedCartCouponResponse(
                                         CouponSource.EVENT,
                                         null,
@@ -197,7 +200,7 @@ class CombinationServiceTest {
     }
 
     @Test
-    @DisplayName("쿠폰 적용가, 등급 할인, 보유 쿠폰을 모두 뺀 금액으로 추천하고 전체 금액을 계산한다")
+    @DisplayName("쿠폰 적용가, 등급 할인, 보유 쿠폰을 모두 뺀 금액으로 추천하고, 아낀 금액을 할인 종류별로 나눠 준다")
     void recommend_allDiscounts_areApplied() {
         WishlistItemResponse first = addItem(ProductCategory.TOP, 100_000, 90_000, null, true);
         addItem(ProductCategory.SHOES, 60_000, null, null, false);
@@ -226,12 +229,34 @@ class CombinationServiceTest {
                         combination -> {
                             assertThat(combination.paymentAmount()).isEqualTo(83_200);
                             assertThat(combination.savedAmount()).isEqualTo(16_800);
+                            assertThat(combination.productCouponDiscountAmount()).isEqualTo(10_000);
+                            assertThat(combination.gradeDiscountAmount()).isEqualTo(1_800);
+                            assertThat(combination.cartCouponDiscountAmount()).isEqualTo(5_000);
                             assertThat(combination.remainingBudget()).isZero();
                             assertThat(combination.cartCoupon().name()).isEqualTo("생일 할인");
                             assertThat(combination.items())
                                     .containsExactly(CombinationItemResponse.from(first, 83_200));
                         });
         assertThat(recommend(83_199).status()).isEqualTo(RecommendationStatus.MUST_BUY_OVER_BUDGET);
+    }
+
+    @Test
+    @DisplayName("고정 상품만 담은 조합도 아낀 금액을 할인 종류별로 나눠 준다")
+    void recommend_mustBuyOnly_separatesDiscounts() {
+        addItem(ProductCategory.TOP, 100_000, 90_000, null, true);
+        unitPricing = new UnitPricing(200);
+        addCoupon(50_000, null, 5_000);
+
+        assertThat(recommend(83_199).combinations())
+                .singleElement()
+                .satisfies(
+                        combination -> {
+                            assertThat(combination.kind()).isEqualTo(CombinationKind.MUST_BUY_ONLY);
+                            assertThat(combination.savedAmount()).isEqualTo(16_800);
+                            assertThat(combination.productCouponDiscountAmount()).isEqualTo(10_000);
+                            assertThat(combination.gradeDiscountAmount()).isEqualTo(1_800);
+                            assertThat(combination.cartCouponDiscountAmount()).isEqualTo(5_000);
+                        });
     }
 
     @Test
@@ -284,6 +309,9 @@ class CombinationServiceTest {
                 paymentAmount,
                 0,
                 remainingBudget,
+                0,
+                0,
+                0,
                 null,
                 List.of(items).stream()
                         .map(item -> CombinationItemResponse.from(item, item.salePrice()))
