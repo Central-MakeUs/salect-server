@@ -160,6 +160,6 @@ final class MaxCountKnapsack {
 
     private boolean offer(CartTotals chosen) {
         CartTotals cart = mustBuyTotals.plus(chosen);
-        return best.offer(cart.itemCount(), cart);
+        return best.offer(cart);
     }
 }

@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,7 +50,7 @@ public class SavedCombinationService {
         Instant now = clock.instant();
         CombinationInput input = inputReader.read(userId, now);
         Combination selected = combineSelected(input, wishlistItemIds);
-        Map<Long, Integer> expectedPrices = expectedPricesById(selected);
+        Map<Long, Integer> expectedPrices = selected.expectedPricesById();
         List<SavedCombination> existing =
                 deleteEmpty(savedCombinationRepository.findAllByUser(userId));
 
@@ -87,6 +86,8 @@ public class SavedCombinationService {
                 existing.stream()
                         .map(
                                 saved -> {
+                                    // 가상 스레드는 계산하는 동안 CPU를 놓지 않아, 조합마다 다른 요청에 양보한다
+                                    Thread.yield();
                                     Combination current = combineRemaining(saved, input, discount);
                                     return toResponse(
                                             saved,
@@ -117,7 +118,7 @@ public class SavedCombinationService {
         Instant now = clock.instant();
         CombinationInput input = inputReader.read(userId, now);
         Combination selected = combineSelected(input, wishlistItemIds);
-        Map<Long, Integer> expectedPrices = expectedPricesById(selected);
+        Map<Long, Integer> expectedPrices = selected.expectedPricesById();
         if (isCheaperCombination) {
             saved.changeToCheaper(expectedPrices, now);
         } else {
@@ -166,15 +167,6 @@ public class SavedCombinationService {
         return Combination.of(
                 input.toCombinationItems(input.findRemaining(saved.getWishlistItemIds())),
                 discount);
-    }
-
-    private static Map<Long, Integer> expectedPricesById(Combination combination) {
-        List<Integer> expectedPrices = combination.expectedPrices();
-        return IntStream.range(0, expectedPrices.size())
-                .boxed()
-                .collect(
-                        Collectors.toMap(
-                                i -> combination.items().get(i).id(), expectedPrices::get));
     }
 
     // 저장하거나 바꿀 때는 회원 행을 잠그고 있어, 오래 걸리는 더 싼 조합은 계산하지 않는다

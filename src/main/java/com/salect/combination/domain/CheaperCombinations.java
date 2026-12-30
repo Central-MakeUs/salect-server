@@ -22,13 +22,16 @@ public class CheaperCombinations {
     private final Map<Integer, Recommendation> recommendations = new HashMap<>();
 
     /**
-     * 직접 고른 조합과 고정 상품만 담은 조합, 예산 없이 저장한 조합은 비교하지 않는다.
+     * 직접 고른 조합과 고정 상품만 담은 조합, 예산 없이 저장한 조합은 비교하지 않는다. 저장한 상품의 가격, 쿠폰, 등급이 그대로면 새 상품을 담아 더 싼 조합이 생겨도
+     * 주지 않는다.
      *
      * @param current 저장한 조합에 남아 있는 상품을 지금 값으로 계산한 조합
      */
     public Optional<Combination> find(SavedCombination saved, Combination current) {
         Optional<CombinationKind> kind = recommendedKindOf(saved.getKind());
-        if (kind.isEmpty() || saved.getBudget() == null || current.items().isEmpty()) {
+        if (kind.isEmpty()
+                || saved.getBudget() == null
+                || !saved.hasChangedPrice(current.expectedPricesById())) {
             return Optional.empty();
         }
         return recommendations
@@ -58,8 +61,7 @@ public class CheaperCombinations {
             return false;
         }
         return switch (picked.kind()) {
-            case MAX_DISCOUNT -> true;
-            case MAX_COUNT -> candidate.items().size() >= current.items().size();
+            case MAX_DISCOUNT, MAX_COUNT -> candidate.items().size() >= current.items().size();
             case VARIETY -> candidate.categoryCount() >= current.categoryCount();
             case MUST_BUY_ONLY -> false;
         };

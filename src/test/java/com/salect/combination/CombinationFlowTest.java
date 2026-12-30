@@ -93,7 +93,8 @@ class CombinationFlowTest {
                         // 수와 할인액이 같으면 덜 내는 쪽
                         .andExpect(ids(1, bag, cap, shoes))
                         .andExpect(jsonPath("$.combinations[1].paymentAmount").value(95_000))
-                        .andExpect(ids(2, bag, cap, shoes))
+                        // 분류 수가 같으면 덜 내는 쪽이 아니라 할인율이 높은 쪽
+                        .andExpect(ids(2, bag, cap, top))
                         .andReturn()
                         .getResponse()
                         .getContentAsString();

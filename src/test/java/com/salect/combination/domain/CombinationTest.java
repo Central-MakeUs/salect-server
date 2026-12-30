@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.salect.pricing.domain.UnitPricing;
 import com.salect.wishlist.domain.ProductCategory;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.DisplayName;
@@ -65,6 +66,44 @@ class CombinationTest {
                         new CartDiscount(List.of(amountCoupon(null, null, 5_000))));
 
         assertThat(combination.expectedPrices()).containsExactly(76_000, 19_000);
+    }
+
+    @Test
+    @DisplayName("상품 번호별 예상가는 상품의 순서가 달라도 같고, 합은 예상 결제 금액과 같다")
+    void expectedPricesById_ignoresOrder() {
+        CombinationItem first = item(1, 50_000, 50_000);
+        CombinationItem second = item(2, 50_000, 50_000);
+        CartDiscount discount = new CartDiscount(List.of(amountCoupon(null, null, 5_001)));
+
+        Combination combination = Combination.of(List.of(second, first), discount);
+
+        assertThat(combination.expectedPricesById())
+                .isEqualTo(Map.of(1L, 47_499, 2L, 47_500))
+                .isEqualTo(Combination.of(List.of(first, second), discount).expectedPricesById());
+        // 응답에 쓰는 값은 앞의 상품에서 1원을 뺀다
+        assertThat(combination.expectedPrices()).containsExactly(47_499, 47_500);
+    }
+
+    @Test
+    @DisplayName("고정 상품은 같은 분류에 여럿이어도 되고, 나머지는 고정 상품이 없는 분류에 하나씩이어야 한다")
+    void isOnePerCategory_checksUnpinnedItems() {
+        CartDiscount discount = new CartDiscount(List.of());
+        CombinationItem top = item(1, 10_000, 10_000);
+        CombinationItem otherTop = item(2, 10_000, 10_000);
+        CombinationItem pinnedTop =
+                new CombinationItem(3L, ProductCategory.TOP, 10_000, 10_000, 0, true);
+        CombinationItem otherPinnedTop =
+                new CombinationItem(4L, ProductCategory.TOP, 10_000, 10_000, 0, true);
+        CombinationItem shoes =
+                new CombinationItem(5L, ProductCategory.SHOES, 10_000, 10_000, 0, false);
+
+        assertThat(Combination.of(List.of(top, shoes), discount).isOnePerCategory()).isTrue();
+        assertThat(
+                        Combination.of(List.of(pinnedTop, otherPinnedTop, shoes), discount)
+                                .isOnePerCategory())
+                .isTrue();
+        assertThat(Combination.of(List.of(top, otherTop), discount).isOnePerCategory()).isFalse();
+        assertThat(Combination.of(List.of(pinnedTop, top), discount).isOnePerCategory()).isFalse();
     }
 
     @Test
