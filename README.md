@@ -49,7 +49,7 @@ flowchart LR
 | `coupon` | 회원이 가진 쿠폰 관리 |
 | `event` | 행사와 장바구니 쿠폰 등록 |
 | `pricing` | 상품 쿠폰과 등급 할인을 뺀 상품 단가 계산 |
-| `combination` | 예산 안 추천 조합과 직접 고른 상품의 금액 계산 |
+| `combination` | 예산 안 추천 조합과 직접 고른 상품의 금액 계산, 조합 저장 |
 | `notification` | 알림 받을 기기 |
 | `global` | 보안, 에러 처리, 공통 설정 |
 
@@ -67,6 +67,9 @@ erDiagram
     products ||--o{ wishlist_items : ""
     users ||--o{ wishlist_items : ""
     users ||--o{ owned_coupons : ""
+    users ||--o{ saved_combinations : ""
+    saved_combinations ||--o{ saved_combination_items : ""
+    wishlist_items ||--o{ saved_combination_items : ""
     events ||--o{ cart_coupons : ""
     users {
         bigint id PK
@@ -156,6 +159,24 @@ erDiagram
         integer min_count "최소 상품 수. null 가능"
         integer max_discount_amount "null 가능"
         date valid_until "이날(한국 날짜)까지 쓸 수 있음"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    saved_combinations {
+        bigint id PK
+        bigint user_id FK
+        varchar(20) kind "MAX_DISCOUNT, MAX_COUNT, VARIETY, MUST_BUY_ONLY, CUSTOM"
+        integer budget "저장할 때의 예산(원). null 가능"
+        integer item_count "저장할 때의 상품 수"
+        timestamptz saved_at "마지막으로 저장하거나 상품을 바꾼 시각"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    saved_combination_items {
+        bigint id PK
+        bigint saved_combination_id FK
+        bigint wishlist_item_id FK
+        integer saved_expected_price "저장할 때의 추가 할인 예상가"
         timestamptz created_at
         timestamptz updated_at
     }

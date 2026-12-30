@@ -4,14 +4,11 @@ import com.salect.combination.domain.CartPrice;
 import com.salect.combination.domain.Combination;
 import com.salect.combination.dto.AppliedCartCouponResponse;
 import com.salect.combination.dto.CombinationPreviewResponse;
-import com.salect.global.error.BusinessException;
-import com.salect.global.error.ErrorCode;
 import com.salect.wishlist.dto.WishlistItemResponse;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -27,7 +24,7 @@ public class CombinationPreviewService {
     public CombinationPreviewResponse preview(Long userId, List<Long> wishlistItemIds) {
         Instant now = clock.instant();
         CombinationInput input = inputReader.read(userId, now);
-        List<WishlistItemResponse> selected = select(input.items(), new HashSet<>(wishlistItemIds));
+        List<WishlistItemResponse> selected = input.select(new HashSet<>(wishlistItemIds));
         Combination combination =
                 Combination.of(input.toCombinationItems(selected), input.toCartDiscount());
         CartPrice price = combination.price();
@@ -41,16 +38,5 @@ public class CombinationPreviewService {
                 input.isCartCouponAvailable(),
                 AppliedCartCouponResponse.from(price.coupon()),
                 input.toItemResponses(combination));
-    }
-
-    // 없는 상품을 빼고 계산하면 틀린 금액을 맞는 것처럼 보여 주게 된다
-    private static List<WishlistItemResponse> select(
-            List<WishlistItemResponse> items, Set<Long> ids) {
-        List<WishlistItemResponse> selected =
-                items.stream().filter(item -> ids.contains(item.id())).toList();
-        if (selected.size() != ids.size()) {
-            throw new BusinessException(ErrorCode.WISHLIST_ITEM_NOT_FOUND);
-        }
-        return selected;
     }
 }

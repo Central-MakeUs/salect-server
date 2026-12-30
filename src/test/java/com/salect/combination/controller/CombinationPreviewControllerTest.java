@@ -17,6 +17,7 @@ import com.salect.combination.dto.CombinationPreviewResponse;
 import com.salect.combination.service.CombinationPreviewService;
 import com.salect.combination.service.CombinationService;
 import com.salect.combination.service.SampleCombinationService;
+import com.salect.combination.service.SavedCombinationService;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
 import com.salect.global.security.RestAccessDeniedHandler;
@@ -54,6 +55,7 @@ class CombinationPreviewControllerTest {
     @MockitoBean private CombinationService combinationService;
     @MockitoBean private CombinationPreviewService previewService;
     @MockitoBean private SampleCombinationService sampleService;
+    @MockitoBean private SavedCombinationService savedCombinationService;
 
     @Test
     @DisplayName("계산 결과를 정해진 필드 이름과 형식으로 주고, int 범위를 넘는 금액도 그대로 나온다")

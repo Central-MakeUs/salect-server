@@ -17,8 +17,10 @@ import com.salect.auth.dto.TokenResponse;
 import com.salect.auth.service.SignupService;
 import com.salect.auth.service.SocialLoginService;
 import com.salect.auth.service.TokenService;
+import com.salect.combination.service.SavedCombinationService;
 import com.salect.coupon.dto.OwnedCouponRequest;
 import com.salect.coupon.service.OwnedCouponService;
+import com.salect.event.service.CartCouponService;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
 import com.salect.global.security.JwtConfig;
@@ -387,6 +389,8 @@ class WithdrawalServiceTest {
                 WithdrawalService.class,
                 WishlistService.class,
                 OwnedCouponService.class,
+                CartCouponService.class,
+                SavedCombinationService.class,
                 ProductService.class,
                 UserDeviceService.class
             })

@@ -7,10 +7,13 @@ import com.salect.combination.domain.CombinationItem;
 import com.salect.combination.dto.CombinationItemResponse;
 import com.salect.coupon.domain.OwnedCoupon;
 import com.salect.event.domain.CartCoupon;
+import com.salect.global.error.BusinessException;
+import com.salect.global.error.ErrorCode;
 import com.salect.pricing.domain.UnitPricing;
 import com.salect.wishlist.dto.WishlistItemResponse;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -36,6 +39,20 @@ record CombinationInput(
     /** 지금 유효한 행사 쿠폰이 있는지. 보유 쿠폰은 세지 않는다. */
     boolean isCartCouponAvailable() {
         return !cartCoupons.isEmpty();
+    }
+
+    /** 고른 상품을 위시리스트 순서로 준다. 빼고 계산하면 틀린 금액을 맞는 것처럼 보여 주게 되므로, 하나라도 없으면 W001이다. */
+    List<WishlistItemResponse> select(Set<Long> ids) {
+        List<WishlistItemResponse> selected = findRemaining(ids);
+        if (selected.size() != ids.size()) {
+            throw new BusinessException(ErrorCode.WISHLIST_ITEM_NOT_FOUND);
+        }
+        return selected;
+    }
+
+    /** 고른 상품 중 위시리스트에 남아 있는 것만 위시리스트 순서로 준다. */
+    List<WishlistItemResponse> findRemaining(Set<Long> ids) {
+        return items.stream().filter(item -> ids.contains(item.id())).toList();
     }
 
     List<CombinationItem> toCombinationItems(List<WishlistItemResponse> items) {
