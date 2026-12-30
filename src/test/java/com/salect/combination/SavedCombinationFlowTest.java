@@ -200,6 +200,32 @@ class SavedCombinationFlowTest {
     }
 
     @Test
+    @DisplayName("추천이 기준보다 조금만 싸지면 null이고, 3% 싸지면 세 종류 모두 준다")
+    void cheaperCombination_needsThreshold() throws Exception {
+        long item = addItem(userId, "TOP", 80_000, false);
+        for (String kind : List.of("MAX_DISCOUNT", "MAX_COUNT", "VARIETY")) {
+            save(userId, kind, List.of(item)).andExpect(status().isCreated());
+        }
+
+        // 80,000원의 3%는 2,400원이다
+        long cheaper = addItem(userId, "TOP", 77_601, false);
+        assertThat(savedCombinations())
+                .hasSize(3)
+                .allSatisfy(saved -> assertThat(saved).containsEntry("cheaperCombination", null));
+
+        jdbc.update("update wishlist_items set sale_price = 77600 where id = ?", cheaper);
+        assertThat(savedCombinations())
+                .hasSize(3)
+                .allSatisfy(
+                        saved ->
+                                assertThat(
+                                                JsonPath.<Integer>read(
+                                                        saved,
+                                                        "$.cheaperCombination.paymentAmount"))
+                                        .isEqualTo(77_600));
+    }
+
+    @Test
     @DisplayName("상품 30개에서 예산이 모두 다른 조합 10개를 비교해도 1초 안에 끝난다")
     void getSavedCombinations_thirtyItems_isFast() throws Exception {
         for (int i = 0; i < 30; i++) {
@@ -342,6 +368,9 @@ class SavedCombinationFlowTest {
                 .andExpect(
                         jsonPath("$.paths['" + PATH + "'].get.description")
                                 .value(containsString("cheaperCombination")))
+                .andExpect(
+                        jsonPath("$.paths['" + PATH + "'].get.description")
+                                .value(containsString("5,000원 이상이거나")))
                 .andExpect(
                         jsonPath(change + ".description")
                                 .value(containsString("isCheaperCombination")));

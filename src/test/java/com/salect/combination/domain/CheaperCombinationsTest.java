@@ -20,6 +20,7 @@ import java.util.stream.LongStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.MockedStatic;
 
@@ -102,6 +103,41 @@ class CheaperCombinationsTest {
         long bag = add(ProductCategory.BAG, 20_000);
 
         assertThat(find(VARIETY, 50_000, top, shoes, bag)).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}원보다 {1}원 싸면 {2}")
+    @CsvSource({
+        // 3%는 8,970원이라 5,000원이 기준이다
+        "299000, 4999, false",
+        "299000, 5000, true",
+        // 3%인 3,000원이 기준이다
+        "100000, 2999, false",
+        "100000, 3000, true",
+        // 3%는 999.99원이다
+        "33333, 999, false",
+        "33333, 1000, true"
+    })
+    @DisplayName("세 종류 모두 5,000원 이상이거나 3% 이상 쌀 때만 준다")
+    void find_difference_needsThreshold(int payment, int difference, boolean isGiven) {
+        long saved = add(ProductCategory.TOP, payment);
+        add(ProductCategory.TOP, payment - difference);
+
+        for (SavedCombinationKind kind : List.of(MAX_DISCOUNT, MAX_COUNT, VARIETY)) {
+            // 예산에는 하나만 든다
+            assertThat(find(kind, payment, saved).isPresent()).as(kind.name()).isEqualTo(isGiven);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"MAX_DISCOUNT", "MAX_COUNT", "VARIETY"})
+    @DisplayName("저장한 조합이 0원이면 주지 않는다")
+    void find_freeCombination_isEmpty(SavedCombinationKind kind) {
+        long saved = add(ProductCategory.TOP, 10_000);
+        add(ProductCategory.TOP, 5_000);
+        coupons.add(amountCoupon(null, null, 10_000));
+
+        assertThat(combine(new CartDiscount(coupons), saved).price().paymentAmount()).isZero();
+        assertThat(find(kind, 10_000, saved)).isEmpty();
     }
 
     @ParameterizedTest

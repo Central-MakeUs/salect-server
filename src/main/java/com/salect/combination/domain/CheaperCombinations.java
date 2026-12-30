@@ -12,6 +12,9 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class CheaperCombinations {
 
+    private static final long MIN_DIFFERENCE = 5_000;
+    private static final long MIN_DIFFERENCE_PERCENT = 3;
+
     private final List<CombinationItem> items;
     private final CartDiscount discount;
 
@@ -51,7 +54,7 @@ public class CheaperCombinations {
     // 덜 담아서 싸진 조합은 그 종류의 목적에 맞지 않는다
     private static boolean isCheaper(PickedCombination picked, Combination current) {
         Combination candidate = picked.combination();
-        if (candidate.price().paymentAmount() >= current.price().paymentAmount()) {
+        if (!isCheaperEnough(candidate.price().paymentAmount(), current.price().paymentAmount())) {
             return false;
         }
         return switch (picked.kind()) {
@@ -60,5 +63,14 @@ public class CheaperCombinations {
             case VARIETY -> candidate.categoryCount() >= current.categoryCount();
             case MUST_BUY_ONLY -> false;
         };
+    }
+
+    private static boolean isCheaperEnough(long candidateAmount, long currentAmount) {
+        long difference = currentAmount - candidateAmount;
+        if (difference <= 0) {
+            return false;
+        }
+        return difference >= MIN_DIFFERENCE
+                || difference * 100 >= currentAmount * MIN_DIFFERENCE_PERCENT;
     }
 }
