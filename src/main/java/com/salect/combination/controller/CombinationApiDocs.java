@@ -201,8 +201,9 @@ public interface CombinationApiDocs {
                     - cheaperCombination: 저장한 조합보다 싸게 살 수 있는 같은 kind의 새 추천 조합이다. 회원의 지금 예산이
                       아니라 저장한 조합의 budget으로, 지금 위시리스트, 쿠폰, 등급을 써서 추천 조합 조회와 같은 방법으로 고른다.
                       필드의 뜻은 저장한 조합의 같은 이름과 같고, remainingBudget도 저장한 조합의 budget에서 뺀 값이다.
-                      paymentAmount가 저장한 조합보다 작고, MAX_COUNT면 상품 수가, VARIETY면 분류 수가 저장한 조합에 남은
-                      상품보다 적지 않을 때만 준다. 금액이 같으면 주지 않는다.
+                      paymentAmount가 저장한 조합보다 5,000원 이상이거나 저장한 조합의 paymentAmount의 3% 이상 작고,
+                      MAX_COUNT면 상품 수가, VARIETY면 분류 수가 저장한 조합에 남은 상품보다 적지 않을 때만 준다.
+                      3%는 반올림하지 않고 비교한다.
                       kind가 CUSTOM이나 MUST_BUY_ONLY일 때, budget이 null일 때, 그 budget으로 다시 추천한 status가
                       RECOMMENDED가 아닐 때도 null이다.
                       이 조합으로 바꾸려면 저장한 조합의 상품 바꾸기에 isCheaperCombination을 true로 보낸다.""")

@@ -24,6 +24,6 @@ public record SavedCombinationResponse(
         @Schema(
                         nullable = true,
                         description =
-                                "같은 budget으로 다시 추천한 같은 kind의 더 싼 조합. 없으면 null이다. 저장한 조합 조회에만"
-                                        + " 있고, 저장과 상품 바꾸기의 응답에서는 항상 null이다.")
+                                "같은 budget으로 다시 추천한 같은 kind의 조합. 5,000원 이상이거나 3% 이상 쌀 때만 있고, 없으면"
+                                        + " null이다. 저장한 조합 조회에만 있고, 저장과 상품 바꾸기의 응답에서는 항상 null이다.")
                 CheaperCombinationResponse cheaperCombination) {}
