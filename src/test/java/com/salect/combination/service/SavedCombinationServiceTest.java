@@ -2,11 +2,16 @@ package com.salect.combination.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.willAnswer;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 import com.salect.auth.service.SocialAccountService;
 import com.salect.combination.domain.CouponSource;
+import com.salect.combination.domain.Recommendation;
 import com.salect.combination.domain.SavedCombinationKind;
+import com.salect.combination.dto.CheaperCombinationResponse;
 import com.salect.combination.dto.CombinationItemResponse;
 import com.salect.combination.dto.SavedCombinationResponse;
 import com.salect.combination.dto.SavedCombinationsResponse;
@@ -23,6 +28,7 @@ import com.salect.user.service.UserService;
 import com.salect.wishlist.service.WishlistService;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -34,12 +40,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.MockedStatic;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 저장한 조합의 금액, 개수 제한, 소유권, 겹친 요청을 실제 PostgreSQL에서 확인한다. */
@@ -101,6 +111,8 @@ class SavedCombinationServiceTest {
         assertThat(saved.isItemRemoved()).isFalse();
         assertThat(saved.cartCoupon()).isNull();
         assertThat(service.getCombinations(userId))
+                .usingRecursiveComparison()
+                .ignoringFields("combinations.cheaperCombination")
                 .isEqualTo(new SavedCombinationsResponse(NOW, 10, List.of(saved)));
     }
 
@@ -206,7 +218,7 @@ class SavedCombinationServiceTest {
         assertThat(after.id()).isEqualTo(before.id());
         assertThat(after.budget()).isEqualTo(200_000);
         assertThat(after.savedAt()).isEqualTo(NOW.plus(Duration.ofDays(1)));
-        assertThat(onlyOne()).isEqualTo(after);
+        assertSameExceptCheaper(onlyOne(), after);
         assertThat(
                         jdbc.queryForList(
                                 "select saved_expected_price from saved_combination_items"
@@ -387,7 +399,7 @@ class SavedCombinationServiceTest {
         userService.changeBudget(userId, 50_000);
 
         SavedCombinationResponse changed =
-                service.changeItems(userId, id, List.of(items.get(1), items.get(2)));
+                service.changeItems(userId, id, List.of(items.get(1), items.get(2)), false);
 
         assertThat(changed.id()).isEqualTo(id);
         assertThat(changed.kind()).isEqualTo(CUSTOM);
@@ -406,11 +418,114 @@ class SavedCombinationServiceTest {
         deleteItems(items.get(0));
 
         SavedCombinationResponse changed =
-                service.changeItems(userId, id, List.of(items.get(2), items.get(1), items.get(2)));
+                service.changeItems(
+                        userId, id, List.of(items.get(2), items.get(1), items.get(2)), false);
 
         assertThat(changed.kind()).isEqualTo(VARIETY);
         assertThat(changed.isItemRemoved()).isFalse();
+        assertSameExceptCheaper(onlyOne(), changed);
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"MAX_DISCOUNT", "MAX_COUNT", "VARIETY"})
+    @DisplayName("저장한 뒤 다른 상품이 싸지면 저장할 때의 예산으로 고른 더 싼 조합을 주고, 그 상품으로 바꾸면 종류와 예산이 그대로며 다시 조회하면 없다")
+    void getCombinations_cheaper_isGivenUntilChanged(SavedCombinationKind kind) {
+        Long saved = addItem(userId, 60_000);
+        Long other = addItem(userId, 70_000);
+        Long id = save(kind, saved).id();
+        assertThat(onlyOne().cheaperCombination()).isNull();
+        clock.advance(Duration.ofDays(1));
+        // 지금 예산으로는 둘 다 담을 수 없다
+        userService.changeBudget(userId, 10_000);
+        jdbc.update("update wishlist_items set sale_price = 50000 where id = ?", other);
+
+        // 100,000원으로는 하나만 담을 수 있다
+        CheaperCombinationResponse cheaper = onlyOne().cheaperCombination();
+
+        assertThat(cheaper.paymentAmount()).isEqualTo(50_000);
+        assertThat(cheaper.remainingBudget()).isEqualTo(50_000);
+        assertThat(cheaper.items())
+                .extracting(CombinationItemResponse::wishlistItemId)
+                .containsExactly(other);
+
+        SavedCombinationResponse changed = service.changeItems(userId, id, List.of(other), true);
+
+        assertThat(changed.kind()).isEqualTo(kind);
+        assertThat(changed.budget()).isEqualTo(100_000);
+        assertThat(changed.remainingBudget()).isEqualTo(50_000);
+        assertThat(changed.savedAt()).isEqualTo(NOW.plus(Duration.ofDays(1)));
+        assertThat(changed.cheaperCombination()).isNull();
         assertThat(onlyOne()).isEqualTo(changed);
+    }
+
+    @Test
+    @DisplayName("더 싼 조합으로 바꾼다고 같은 상품을 보내도 저장할 때의 예산을 그대로 둔다")
+    void changeItems_cheaperWithSameItems_keepsBudget() {
+        Long item = addItem(userId, 60_000);
+        Long id = save(VARIETY, item).id();
+        userService.changeBudget(userId, 200_000);
+
+        SavedCombinationResponse changed = service.changeItems(userId, id, List.of(item), true);
+
+        assertThat(changed.kind()).isEqualTo(VARIETY);
+        assertThat(changed.budget()).isEqualTo(100_000);
+        assertThat(changed.remainingBudget()).isEqualTo(40_000);
+    }
+
+    @Test
+    @DisplayName("상품이 지워진 조합은 남은 상품의 금액과 수로 비교한다")
+    void getCombinations_itemDeleted_comparesRemaining() {
+        Long deleted = addItem(userId, 45_000);
+        Long remaining = addItem(userId, 50_000);
+        SavedCombinationKind maxCount = SavedCombinationKind.MAX_COUNT;
+        save(maxCount, deleted, remaining);
+        deleteItems(deleted);
+
+        Long moreExpensive = addItem(userId, 60_000);
+        assertThat(onlyOne().cheaperCombination()).isNull();
+
+        // 저장한 상품은 둘이었지만 남은 것은 하나라, 하나만 담은 조합도 비교한다
+        jdbc.update("update wishlist_items set sale_price = 95000 where id = ?", remaining);
+        SavedCombinationResponse combination = onlyOne();
+        assertThat(combination.paymentAmount()).isEqualTo(95_000);
+        assertThat(combination.cheaperCombination().items())
+                .extracting(CombinationItemResponse::wishlistItemId)
+                .containsExactly(moreExpensive);
+    }
+
+    @Test
+    @DisplayName("다시 저장할 때 더 싼 조합이 있어도 저장한 응답에는 주지 않는다")
+    void save_withCheaper_isNull() {
+        Long item = addItem(userId, 60_000);
+        addItem(userId, 50_000);
+
+        assertThat(save(VARIETY, item).cheaperCombination()).isNull();
+        assertThat(onlyOne().cheaperCombination()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("더 싼 조합을 계산하는 동안 트랜잭션을 열어 두지 않는다")
+    void getCombinations_calculatesOutsideTransaction() {
+        Long item = addItem(userId, 60_000);
+        addItem(userId, 50_000);
+        save(VARIETY, item);
+        List<Boolean> isInTransaction = new ArrayList<>();
+
+        try (MockedStatic<Recommendation> recommendation =
+                mockStatic(Recommendation.class, CALLS_REAL_METHODS)) {
+            recommendation
+                    .when(() -> Recommendation.of(any(), any(), any()))
+                    .thenAnswer(
+                            invocation -> {
+                                isInTransaction.add(
+                                        TransactionSynchronizationManager
+                                                .isActualTransactionActive());
+                                return invocation.callRealMethod();
+                            });
+            assertThat(onlyOne().cheaperCombination()).isNotNull();
+        }
+
+        assertThat(isInTransaction).containsExactly(false);
     }
 
     @Test
@@ -426,7 +541,7 @@ class SavedCombinationServiceTest {
 
         for (Long id : List.of(others, empty, 999L)) {
             assertErrorCode(
-                    () -> service.changeItems(userId, id, List.of(items.get(1))),
+                    () -> service.changeItems(userId, id, List.of(items.get(1)), false),
                     ErrorCode.SAVED_COMBINATION_NOT_FOUND);
         }
         assertThat(service.getCombinations(otherUserId).combinations()).hasSize(1);
@@ -444,7 +559,7 @@ class SavedCombinationServiceTest {
             assertErrorCode(
                     () -> save(CUSTOM, items.get(0), id), ErrorCode.WISHLIST_ITEM_NOT_FOUND);
             assertErrorCode(
-                    () -> service.changeItems(userId, saved.id(), List.of(items.get(0), id)),
+                    () -> service.changeItems(userId, saved.id(), List.of(items.get(0), id), false),
                     ErrorCode.WISHLIST_ITEM_NOT_FOUND);
         }
         assertThat(service.getCombinations(userId).combinations()).containsExactly(saved);
@@ -493,7 +608,8 @@ class SavedCombinationServiceTest {
     void withdrawnUser_isUnauthorized() {
         assertErrorCode(() -> service.save(999L, CUSTOM, List.of(1L)), ErrorCode.UNAUTHORIZED);
         assertErrorCode(() -> service.getCombinations(999L), ErrorCode.UNAUTHORIZED);
-        assertErrorCode(() -> service.changeItems(999L, 1L, List.of(1L)), ErrorCode.UNAUTHORIZED);
+        assertErrorCode(
+                () -> service.changeItems(999L, 1L, List.of(1L), false), ErrorCode.UNAUTHORIZED);
     }
 
     private SavedCombinationResponse save(SavedCombinationKind kind, Long... itemIds) {
@@ -505,6 +621,15 @@ class SavedCombinationServiceTest {
                 service.getCombinations(userId).combinations();
         assertThat(combinations).hasSize(1);
         return combinations.getFirst();
+    }
+
+    /** 더 싼 조합은 목록에서만 계산하므로 저장하거나 바꾼 응답과 다를 수 있다. */
+    private static void assertSameExceptCheaper(
+            SavedCombinationResponse actual, SavedCombinationResponse expected) {
+        assertThat(actual)
+                .usingRecursiveComparison()
+                .ignoringFields("cheaperCombination")
+                .isEqualTo(expected);
     }
 
     private List<Long> savedIds() {

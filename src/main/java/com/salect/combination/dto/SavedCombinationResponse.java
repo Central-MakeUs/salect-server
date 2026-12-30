@@ -20,4 +20,10 @@ public record SavedCombinationResponse(
         @Schema(description = "저장한 뒤 위시리스트에서 지워 빠진 상품이 있는지.") boolean isItemRemoved,
         @Schema(nullable = true, description = "적용한 주문 쿠폰(행사 쿠폰이나 보유 쿠폰). 쓰지 않았으면 null이다.")
                 AppliedCartCouponResponse cartCoupon,
-        List<CombinationItemResponse> items) {}
+        List<CombinationItemResponse> items,
+        @Schema(
+                        nullable = true,
+                        description =
+                                "같은 budget으로 다시 추천한 같은 kind의 더 싼 조합. 없으면 null이다. 저장한 조합 조회에만"
+                                        + " 있고, 저장과 상품 바꾸기의 응답에서는 항상 null이다.")
+                CheaperCombinationResponse cheaperCombination) {}

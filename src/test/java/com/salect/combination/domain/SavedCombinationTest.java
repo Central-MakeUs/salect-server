@@ -66,6 +66,20 @@ class SavedCombinationTest {
     }
 
     @Test
+    @DisplayName("더 싼 추천 조합으로 바꾸면 상품이 달라도 종류와 예산은 그대로고 나머지만 새 값이 된다")
+    void changeToCheaper_differentItems_keepsKindAndBudget() {
+        SavedCombination combination = saved(SavedCombinationKind.VARIETY, 300_000);
+
+        combination.changeToCheaper(Map.of(2L, 7_000, 3L, 6_000, 4L, 5_000), LATER);
+
+        assertThat(combination.getKind()).isEqualTo(SavedCombinationKind.VARIETY);
+        assertThat(combination.getBudget()).isEqualTo(300_000);
+        assertThat(combination.getItemCount()).isEqualTo(3);
+        assertThat(combination.getSavedAt()).isEqualTo(LATER);
+        assertThat(expectedPrices(combination)).isEqualTo(Map.of(2L, 7_000, 3L, 6_000, 4L, 5_000));
+    }
+
+    @Test
     @DisplayName("종류와 상품이 모두 같아야 같은 조합이다")
     void isSame_needsKindAndItems() {
         SavedCombination combination = saved(SavedCombinationKind.VARIETY, 300_000);

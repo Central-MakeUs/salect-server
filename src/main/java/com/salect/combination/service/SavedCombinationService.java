@@ -2,11 +2,13 @@ package com.salect.combination.service;
 
 import com.salect.combination.domain.CartDiscount;
 import com.salect.combination.domain.CartPrice;
+import com.salect.combination.domain.CheaperCombinations;
 import com.salect.combination.domain.Combination;
 import com.salect.combination.domain.DiscountBreakdown;
 import com.salect.combination.domain.SavedCombination;
 import com.salect.combination.domain.SavedCombinationKind;
 import com.salect.combination.dto.AppliedCartCouponResponse;
+import com.salect.combination.dto.CheaperCombinationResponse;
 import com.salect.combination.dto.SavedCombinationResponse;
 import com.salect.combination.dto.SavedCombinationsResponse;
 import com.salect.combination.repository.SavedCombinationRepository;
@@ -77,24 +79,35 @@ public class SavedCombinationService {
         List<SavedCombination> existing = savedCombinationRepository.findAllByUser(userId);
         CombinationInput input = inputReader.read(userId, now);
         CartDiscount discount = input.toCartDiscount();
+        CheaperCombinations cheaperCombinations =
+                new CheaperCombinations(input.toCombinationItems(input.items()), discount);
         return new SavedCombinationsResponse(
                 now,
                 MAX_COMBINATIONS,
                 existing.stream()
                         .map(
-                                saved ->
-                                        toResponse(
-                                                saved,
-                                                combineRemaining(saved, input, discount),
-                                                input))
+                                saved -> {
+                                    Combination current = combineRemaining(saved, input, discount);
+                                    return toResponse(
+                                            saved,
+                                            current,
+                                            cheaperCombinations.find(saved, current),
+                                            input);
+                                })
                         .filter(response -> !response.items().isEmpty())
                         .toList());
     }
 
-    /** 보낸 상품으로 전체를 바꾼다. 없는 조합, 남의 조합, 상품이 모두 지워진 조합은 구분하지 않는다. */
+    /**
+     * 보낸 상품으로 전체를 바꾼다. 더 싼 추천 조합으로 바꾸는 것이면 종류와 저장할 때의 예산을 그대로 둔다. 없는 조합, 남의 조합, 상품이 모두 지워진 조합은 구분하지
+     * 않는다.
+     */
     @Transactional
     public SavedCombinationResponse changeItems(
-            Long userId, Long combinationId, List<Long> wishlistItemIds) {
+            Long userId,
+            Long combinationId,
+            List<Long> wishlistItemIds,
+            boolean isCheaperCombination) {
         lockUser(userId);
         SavedCombination saved =
                 savedCombinationRepository
@@ -104,7 +117,12 @@ public class SavedCombinationService {
         Instant now = clock.instant();
         CombinationInput input = inputReader.read(userId, now);
         Combination selected = combineSelected(input, wishlistItemIds);
-        saved.changeItems(input.budget(), expectedPricesById(selected), now);
+        Map<Long, Integer> expectedPrices = expectedPricesById(selected);
+        if (isCheaperCombination) {
+            saved.changeToCheaper(expectedPrices, now);
+        } else {
+            saved.changeItems(input.budget(), expectedPrices, now);
+        }
         return toResponse(saved, selected, input);
     }
 
@@ -159,8 +177,17 @@ public class SavedCombinationService {
                                 i -> combination.items().get(i).id(), expectedPrices::get));
     }
 
+    // 저장하거나 바꿀 때는 회원 행을 잠그고 있어, 오래 걸리는 더 싼 조합은 계산하지 않는다
     private static SavedCombinationResponse toResponse(
             SavedCombination saved, Combination combination, CombinationInput input) {
+        return toResponse(saved, combination, Optional.empty(), input);
+    }
+
+    private static SavedCombinationResponse toResponse(
+            SavedCombination saved,
+            Combination combination,
+            Optional<Combination> cheaper,
+            CombinationInput input) {
         CartPrice price = combination.price();
         DiscountBreakdown discounts = combination.discounts();
         Integer budget = saved.getBudget();
@@ -176,6 +203,11 @@ public class SavedCombinationService {
                 discounts.cartCouponDiscountAmount(),
                 saved.getItemCount() > combination.items().size(),
                 AppliedCartCouponResponse.from(price.coupon()),
-                input.toItemResponses(combination));
+                input.toItemResponses(combination),
+                cheaper.map(
+                                found ->
+                                        CheaperCombinationResponse.of(
+                                                found, budget, input.toItemResponses(found)))
+                        .orElse(null));
     }
 }

@@ -163,6 +163,8 @@ public interface CombinationApiDocs {
                     - 예산은 받지 않고 서버에 저장된 지금 예산을 함께 저장한다. 나중에 예산을 바꿔도 저장한 조합의
                       budget은 그대로다.
 
+                    응답의 cheaperCombination은 항상 null이다. 저장한 조합 조회에서만 계산한다.
+
                     kind와 상품이 모두 같은 조합이 이미 있으면 새로 만들지 않고, 그 조합의 예산과 저장 시각을 지금 값으로
                     바꿔 200으로 준다. 이때는 10개가 있어도 된다. 새로 저장했으면 201이다.
 
@@ -195,7 +197,15 @@ public interface CombinationApiDocs {
                       음수다. 예산을 정하지 않고 저장했으면 둘 다 null이다.
                     - isItemRemoved: 저장한 뒤 위시리스트에서 지워 빠진 상품이 있으면 true다. 상품을 바꾸거나 같은 조합을
                       다시 저장하면 false로 돌아간다. 상품이 모두 지워진 조합은 목록에 나오지 않고 개수에도 세지 않는다.
-                    - items: 위시리스트 조회와 같은 순서다.""")
+                    - items: 위시리스트 조회와 같은 순서다.
+                    - cheaperCombination: 저장한 조합보다 싸게 살 수 있는 같은 kind의 새 추천 조합이다. 회원의 지금 예산이
+                      아니라 저장한 조합의 budget으로, 지금 위시리스트, 쿠폰, 등급을 써서 추천 조합 조회와 같은 방법으로 고른다.
+                      필드의 뜻은 저장한 조합의 같은 이름과 같고, remainingBudget도 저장한 조합의 budget에서 뺀 값이다.
+                      paymentAmount가 저장한 조합보다 작고, MAX_COUNT면 상품 수가, VARIETY면 분류 수가 저장한 조합에 남은
+                      상품보다 적지 않을 때만 준다. 금액이 같으면 주지 않는다.
+                      kind가 CUSTOM이나 MUST_BUY_ONLY일 때, budget이 null일 때, 그 budget으로 다시 추천한 status가
+                      RECOMMENDED가 아닐 때도 null이다.
+                      이 조합으로 바꾸려면 저장한 조합의 상품 바꾸기에 isCheaperCombination을 true로 보낸다.""")
     SavedCombinationsResponse getSavedCombinations(Long userId);
 
     @Operation(
@@ -205,8 +215,13 @@ public interface CombinationApiDocs {
                     보낸 상품으로 조합 전체를 바꾸고 바뀐 조합을 준다. 빼지 않을 상품도 함께 보낸다.
                     wishlistItemIds의 기준은 조합 저장과 같다.
 
-                    지금 상품과 다르면 kind가 CUSTOM이 되고, 같으면 그대로다. 예산과 저장 시각은 어느 쪽이든 지금 값으로
-                    바뀐다.
+                    저장 시각은 항상 지금 시각으로 바뀐다. kind와 예산은 isCheaperCombination에 따라 다르다.
+                    - false(보내지 않거나 null이어도 같다): 지금 상품과 다르면 kind가 CUSTOM이 되고, 같으면 그대로다.
+                      예산은 어느 쪽이든 지금 예산으로 바뀐다.
+                    - true: 저장한 조합 조회의 cheaperCombination에 있는 상품으로 바꿀 때 보낸다. 상품이 달라도 kind와
+                      저장할 때의 budget이 그대로다. 보낸 상품이 추천 결과인지는 확인하지 않는다.
+
+                    응답의 cheaperCombination은 항상 null이다. 필요하면 저장한 조합을 다시 조회한다.
 
                     없는 조합, 남의 조합, 상품이 모두 지워진 조합은 똑같이 B001이다. 내 위시리스트에 없는 번호가
                     하나라도 있으면 바꾸지 않고 W001이다.""")

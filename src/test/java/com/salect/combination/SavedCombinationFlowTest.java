@@ -1,7 +1,9 @@
 package com.salect.combination;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -12,7 +14,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.salect.TestcontainersConfiguration;
 import com.salect.auth.service.AccessTokenIssuer;
+import com.salect.wishlist.domain.ProductCategory;
 import jakarta.persistence.EntityManagerFactory;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +48,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 class SavedCombinationFlowTest {
 
     private static final String PATH = "/api/v1/combinations";
+    private static final List<String> CATEGORIES =
+            Stream.of(ProductCategory.values()).map(ProductCategory::name).toList();
 
     @Autowired private MockMvc mockMvc;
     @Autowired private AccessTokenIssuer accessTokenIssuer;
@@ -105,6 +113,8 @@ class SavedCombinationFlowTest {
         List<Map<String, Object>> listed = JsonPath.read(read(send(get(PATH))), "$.combinations");
         assertThat(listed)
                 .hasSize(3)
+                // 추천을 그대로 저장했으므로 더 싼 조합이 없다
+                .allSatisfy(saved -> assertThat(saved).containsEntry("cheaperCombination", null))
                 .allSatisfy(
                         saved ->
                                 assertThat(
@@ -119,6 +129,96 @@ class SavedCombinationFlowTest {
                                                 JsonPath.<List<Integer>>read(
                                                         saved, "$.items[*].couponPrice"))
                                         .contains(43_210, (Integer) null));
+    }
+
+    @Test
+    @DisplayName("저장한 뒤 쿠폰과 상품이 늘어 더 싸지면 같은 예산의 추천 조합과 같은 값을 주고, 지금 예산을 바꿔도 그대로다")
+    void cheaperCombination_matchesRecommendation() throws Exception {
+        addItem(userId, "BAG", 40_000, true);
+        addItem(userId, "TOP", 50_000, false);
+        addItem(userId, "SHOES", 43_000, false);
+        jdbc.update("update users set musinsa_grade = 5 where id = ?", userId);
+        saveRecommendations();
+        addItem(userId, "ACCESSORY", 8_000, false);
+        addCoupon(20_000, 3);
+        Map<Object, Map<String, Object>> expected = new HashMap<>();
+        for (Map<String, Object> recommended : recommendations()) {
+            Map<String, Object> shared = new HashMap<>(recommended);
+            shared.keySet()
+                    .removeAll(
+                            List.of(
+                                    "kind",
+                                    "belowLowestPriceCount",
+                                    "itemCountAfterCouponEnds",
+                                    "categoryCountAfterCouponEnds"));
+            expected.put(recommended.get("kind"), shared);
+        }
+
+        List<Map<String, Object>> listed = savedCombinations();
+        jdbc.update("update users set budget = 50000 where id = ?", userId);
+        List<Map<String, Object>> afterBudgetChange = savedCombinations();
+
+        assertThat(listed)
+                .hasSize(3)
+                .allSatisfy(
+                        saved -> {
+                            Object cheaper = saved.get("cheaperCombination");
+                            assertThat(cheaper).isEqualTo(expected.get(saved.get("kind")));
+                            assertThat(JsonPath.<Integer>read(cheaper, "$.paymentAmount"))
+                                    .isLessThan((Integer) saved.get("paymentAmount"));
+                            assertThat(JsonPath.<Integer>read(cheaper, "$.cartCoupon.minCount"))
+                                    .isEqualTo(3);
+                        });
+        assertThat(afterBudgetChange).isEqualTo(listed);
+    }
+
+    @Test
+    @DisplayName("isCheaperCombination을 true로 보내 바꾸면 종류와 예산이 그대로고 더 싼 조합이 없어진다")
+    void changeToCheaper_flow() throws Exception {
+        long expensive = addItem(userId, "TOP", 80_000, false);
+        addItem(userId, "TOP", 60_000, false);
+        save(userId, "MAX_COUNT", List.of(expensive)).andExpect(status().isCreated());
+        jdbc.update("update users set budget = 200000 where id = ?", userId);
+        Map<String, Object> saved = savedCombinations().getFirst();
+        List<Integer> ids = JsonPath.read(saved, "$.cheaperCombination.items[*].wishlistItemId");
+
+        send(put(PATH + "/" + saved.get("id") + "/items")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                                "{\"wishlistItemIds\": %s, \"isCheaperCombination\": true}"
+                                        .formatted(ids)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.kind").value("MAX_COUNT"))
+                .andExpect(jsonPath("$.budget").value(100_000))
+                .andExpect(jsonPath("$.paymentAmount").value(60_000))
+                .andExpect(jsonPath("$.cheaperCombination").isEmpty());
+
+        assertThat(savedCombinations().getFirst())
+                .containsEntry("kind", "MAX_COUNT")
+                .containsEntry("budget", 100_000)
+                .containsEntry("cheaperCombination", null);
+    }
+
+    @Test
+    @DisplayName("상품 30개에서 예산이 모두 다른 조합 10개를 비교해도 1초 안에 끝난다")
+    void getSavedCombinations_thirtyItems_isFast() throws Exception {
+        for (int i = 0; i < 30; i++) {
+            addItem(userId, CATEGORIES.get(i % CATEGORIES.size()), 20_100 + 3_700 * i, false);
+        }
+        addDistinctOwnedCoupons();
+
+        assertFast(1_000_000, 10_000, Duration.ofSeconds(1));
+    }
+
+    @Test
+    @DisplayName("상품 500개, 보유 쿠폰 100장에서 예산이 모두 다른 조합 10개를 비교해도 3초 안에 끝난다")
+    void getSavedCombinations_fullWishlist_isFast() throws Exception {
+        for (int i = 0; i < 500; i++) {
+            addItem(userId, CATEGORIES.get(i % CATEGORIES.size()), 90_001 + 397 * i, false);
+        }
+        addDistinctOwnedCoupons();
+
+        assertFast(10_000_000, 1_000_000, Duration.ofSeconds(3));
     }
 
     @Test
@@ -212,6 +312,39 @@ class SavedCombinationFlowTest {
         String change = "$.paths['" + PATH + "/{combinationId}/items'].put";
         String schemas = "$.components.schemas.";
         ResultActions docs = mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
+        docs.andExpect(
+                        jsonPath(
+                                        schemas
+                                                + "SavedCombinationResponse.properties"
+                                                + ".cheaperCombination.oneOf[0]['$ref']")
+                                .value("#/components/schemas/CheaperCombinationResponse"))
+                .andExpect(
+                        jsonPath(
+                                        schemas
+                                                + "SavedCombinationResponse.properties"
+                                                + ".cheaperCombination.oneOf[1].type")
+                                .value("null"))
+                .andExpect(
+                        jsonPath(
+                                        schemas
+                                                + "CheaperCombinationResponse.properties"
+                                                + ".cartCoupon.oneOf[1].type")
+                                .value("null"))
+                .andExpect(
+                        jsonPath(
+                                        schemas
+                                                + "SavedCombinationItemsUpdateRequest.properties"
+                                                + ".isCheaperCombination.type")
+                                .value(containsInAnyOrder("boolean", "null")))
+                .andExpect(
+                        jsonPath(schemas + "SavedCombinationItemsUpdateRequest.required")
+                                .value(contains("wishlistItemIds")))
+                .andExpect(
+                        jsonPath("$.paths['" + PATH + "'].get.description")
+                                .value(containsString("cheaperCombination")))
+                .andExpect(
+                        jsonPath(change + ".description")
+                                .value(containsString("isCheaperCombination")));
         for (String code : List.of("201", "200")) {
             docs.andExpect(
                     jsonPath(save + ".responses['" + code + "'].content..['$ref']")
@@ -256,6 +389,50 @@ class SavedCombinationFlowTest {
                                                 "MAX_COUNT",
                                                 "VARIETY",
                                                 "MUST_BUY_ONLY")));
+    }
+
+    /** 예산이 모두 다른 조합 10개를 저장하고, 모두 비교해 더 싼 조합을 찾는 데 걸린 시간을 본다. 첫 요청에만 드는 준비 시간은 재지 않는다. */
+    private void assertFast(int firstBudget, int budgetStep, Duration limit) throws Exception {
+        List<Long> all = jdbc.queryForList("select id from wishlist_items order by id", Long.class);
+        jdbc.update("update users set musinsa_grade = 7 where id = ?", userId);
+        for (int i = 0; i < 10; i++) {
+            jdbc.update(
+                    "update users set budget = ? where id = ?",
+                    firstBudget + budgetStep * i,
+                    userId);
+            List<Long> allButOne = new ArrayList<>(all);
+            allButOne.remove(i);
+            save(userId, "MAX_DISCOUNT", allButOne).andExpect(status().isCreated());
+        }
+        send(createUser(), get(PATH)).andExpect(status().isOk());
+
+        Instant start = Instant.now();
+        List<Map<String, Object>> listed = savedCombinations();
+        Duration elapsed = Duration.between(start, Instant.now());
+
+        assertThat(listed)
+                .hasSize(10)
+                .allSatisfy(saved -> assertThat(saved.get("cheaperCombination")).isNotNull());
+        assertThat(elapsed).isLessThan(limit);
+    }
+
+    /** 지금 추천을 종류까지 그대로 저장한다. */
+    private void saveRecommendations() throws Exception {
+        for (Map<String, Object> recommended : recommendations()) {
+            save(
+                            userId,
+                            (String) recommended.get("kind"),
+                            JsonPath.read(recommended, "$.items[*].wishlistItemId"))
+                    .andExpect(status().isCreated());
+        }
+    }
+
+    private List<Map<String, Object>> recommendations() throws Exception {
+        return JsonPath.read(read(send(get(PATH + "/recommendations"))), "$.combinations");
+    }
+
+    private List<Map<String, Object>> savedCombinations() throws Exception {
+        return JsonPath.read(read(send(get(PATH))), "$.combinations");
     }
 
     private long countQueriesOfList(int expectedCount) throws Exception {
@@ -305,6 +482,26 @@ class SavedCombinationFlowTest {
 
     private Integer count(String table) {
         return jdbc.queryForObject("select count(*) from " + table, Integer.class);
+    }
+
+    private void addCoupon(int discountAmount, int minCount) {
+        jdbc.update(
+                "insert into cart_coupons (event_id, code, min_count, discount_amount,"
+                        + " is_stackable, valid_from, valid_until, collected_at, created_at, updated_at)"
+                        + " select id, 'new', ?, ?, true, starts_at, ends_at, now(), now(), now()"
+                        + " from events",
+                minCount,
+                discountAmount);
+    }
+
+    /** 최소 주문 금액이 클수록 많이 깎아, 어느 것도 다른 쿠폰보다 항상 유리하지는 않은 보유 쿠폰 100장. */
+    private void addDistinctOwnedCoupons() {
+        jdbc.update(
+                "insert into owned_coupons (user_id, name, discount_amount, min_amount,"
+                        + " valid_until, created_at, updated_at)"
+                        + " select ?, '쿠폰 ' || i, 500 * i, 10000 * i, current_date + 30, now(), now()"
+                        + " from generate_series(1, 100) i",
+                userId);
     }
 
     private Long createUser() {

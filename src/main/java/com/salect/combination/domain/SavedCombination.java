@@ -80,6 +80,11 @@ public class SavedCombination extends BaseTimeEntity {
         replaceItems(budget, expectedPrices, savedAt);
     }
 
+    /** 같은 예산으로 다시 추천한 같은 종류의 더 싼 조합으로 바꾼다. 상품이 달라도 종류와 예산은 그대로다. */
+    public void changeToCheaper(Map<Long, Integer> expectedPrices, Instant savedAt) {
+        replaceItems(budget, expectedPrices, savedAt);
+    }
+
     public Set<Long> getWishlistItemIds() {
         return items.stream()
                 .map(SavedCombinationItem::getWishlistItemId)

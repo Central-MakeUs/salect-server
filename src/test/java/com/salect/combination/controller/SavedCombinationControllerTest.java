@@ -1,6 +1,7 @@
 package com.salect.combination.controller;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.never;
@@ -16,6 +17,7 @@ import com.salect.auth.service.AccessTokenIssuer;
 import com.salect.combination.domain.CouponSource;
 import com.salect.combination.domain.SavedCombinationKind;
 import com.salect.combination.dto.AppliedCartCouponResponse;
+import com.salect.combination.dto.CheaperCombinationResponse;
 import com.salect.combination.dto.CombinationItemResponse;
 import com.salect.combination.dto.SavedCombinationResponse;
 import com.salect.combination.dto.SavedCombinationsResponse;
@@ -37,6 +39,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -88,7 +91,8 @@ class SavedCombinationControllerTest {
                                     159_000,
                                     null,
                                     149_000,
-                                    true)));
+                                    true)),
+                    null);
     private static final String COMBINATION_JSON =
             """
             {"id": 7, "kind": "MAX_DISCOUNT", "savedAt": "2026-12-20T03:00:00Z", "budget": 300000,
@@ -99,7 +103,8 @@ class SavedCombinationControllerTest {
                "minCount": null, "discountAmount": 10000, "discountRate": null,
                "maxDiscountAmount": null, "validUntil": "2026-12-31T14:59:59Z", "collectedAt": null},
              "items": [{"wishlistItemId": 12, "brand": null, "name": "상품", "category": "OUTER",
-               "salePrice": 159000, "couponPrice": null, "expectedPrice": 149000, "isMustBuy": true}]}
+               "salePrice": 159000, "couponPrice": null, "expectedPrice": 149000, "isMustBuy": true}],
+             "cheaperCombination": null}
             """;
 
     @Autowired private MockMvc mockMvc;
@@ -168,15 +173,21 @@ class SavedCombinationControllerTest {
                 "{}",
                 "{\"wishlistItemIds\": null}",
                 "{\"wishlistItemIds\": []}",
-                "{\"wishlistItemIds\": [1, null]}"
+                "{\"wishlistItemIds\": [1, null]}",
+                "{\"wishlistItemIds\": [1], \"isCheaperCombination\": \"true\"}",
+                "{\"wishlistItemIds\": [1], \"isCheaperCombination\": \"a\"}",
+                "{\"wishlistItemIds\": [1], \"isCheaperCombination\": 1}",
+                "{\"wishlistItemIds\": [1], \"isCheaperCombination\": {}}"
             })
-    @DisplayName("바꿀 번호 목록이 잘못됐으면 400(C001)이다")
+    @DisplayName("바꿀 번호 목록이나 isCheaperCombination이 잘못됐으면 400(C001)이다")
     void changeItems_invalidBody_isBadRequest(String body) throws Exception {
         send(put(ITEMS_PATH), body)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("C001"));
 
-        then(savedCombinationService).should(never()).changeItems(any(), any(), any());
+        then(savedCombinationService)
+                .should(never())
+                .changeItems(any(), any(), any(), anyBoolean());
     }
 
     @Test
@@ -236,7 +247,7 @@ class SavedCombinationControllerTest {
     @Test
     @DisplayName("상품을 바꾸면 200과 조합을 주고, 없는 조합이면 404(B001)다")
     void changeItems_returnsCombinationOrNotFound() throws Exception {
-        given(savedCombinationService.changeItems(42L, 7L, List.of(1L)))
+        given(savedCombinationService.changeItems(42L, 7L, List.of(1L), false))
                 .willReturn(COMBINATION)
                 .willThrow(new BusinessException(ErrorCode.SAVED_COMBINATION_NOT_FOUND));
 
@@ -247,6 +258,69 @@ class SavedCombinationControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("B001"))
                 .andExpect(jsonPath("$.detail").value("저장한 조합을 찾을 수 없습니다."));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "'', false",
+        "', \"isCheaperCombination\": null', false",
+        "', \"isCheaperCombination\": false', false",
+        "', \"isCheaperCombination\": true', true"
+    })
+    @DisplayName("isCheaperCombination을 보내지 않거나 null이면 false로 본다")
+    void changeItems_isCheaperCombination_isOptional(String field, boolean expected)
+            throws Exception {
+        send(put(ITEMS_PATH), "{\"wishlistItemIds\": [1]%s}".formatted(field))
+                .andExpect(status().isOk());
+
+        then(savedCombinationService).should().changeItems(42L, 7L, List.of(1L), expected);
+    }
+
+    @Test
+    @DisplayName("더 싼 조합이 있으면 cheaperCombination의 모든 필드를 준다")
+    void getSavedCombinations_withCheaper_returnsAllFields() throws Exception {
+        SavedCombinationResponse withCheaper =
+                new SavedCombinationResponse(
+                        7L,
+                        SavedCombinationKind.MAX_COUNT,
+                        Instant.parse("2026-12-20T03:00:00Z"),
+                        300_000,
+                        159_000,
+                        0,
+                        141_000L,
+                        0,
+                        0,
+                        false,
+                        null,
+                        COMBINATION.items(),
+                        new CheaperCombinationResponse(
+                                149_000,
+                                10_000,
+                                151_000,
+                                4_000,
+                                6_000,
+                                COMBINATION.cartCoupon(),
+                                COMBINATION.items()));
+        given(savedCombinationService.getCombinations(42L))
+                .willReturn(
+                        new SavedCombinationsResponse(
+                                Instant.parse("2026-12-30T05:12:00Z"), 10, List.of(withCheaper)));
+
+        send(get(PATH))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.combinations[0].cheaperCombination.length()").value(7))
+                .andExpect(
+                        content()
+                                .json(
+                                        """
+                                        {"combinations": [{"cheaperCombination":
+                                          {"paymentAmount": 149000, "savedAmount": 10000,
+                                           "remainingBudget": 151000, "gradeDiscountAmount": 4000,
+                                           "cartCouponDiscountAmount": 6000,
+                                           "cartCoupon": {"source": "OWNED", "name": "생일 할인"},
+                                           "items": [{"wishlistItemId": 12,
+                                                      "expectedPrice": 149000}]}}]}
+                                        """));
     }
 
     @Test
