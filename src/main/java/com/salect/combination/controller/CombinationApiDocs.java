@@ -36,6 +36,8 @@ public interface CombinationApiDocs {
                     할인액은 단계마다 1원 미만을 버린다.
                     - paymentAmount: 3까지 뺀 예상 결제 금액이다.
                     - savedAmount: salePrice의 합계에서 paymentAmount를 뺀 값이다.
+                    - productCouponDiscountAmount, gradeDiscountAmount, cartCouponDiscountAmount: savedAmount를 1의 상품 쿠폰,
+                      2의 등급 할인, 3의 주문 쿠폰으로 나눈 값이다. 셋을 더하면 항상 savedAmount와 같고, 없는 할인은 0이다.
                     - items의 expectedPrice: 3의 쿠폰 할인을 상품에 나눠 뺀 추가 할인 예상가다.
                       모두 더하면 항상 paymentAmount와 같다.
                     - cheapestSalePrice: 할인을 빼지 않은 salePrice 중 가장 싼 값이다.
@@ -176,8 +178,6 @@ public interface CombinationApiDocs {
 
                     - budget: 저장할 때의 예산이다. remainingBudget은 여기서 paymentAmount를 뺀 값이라 예산을 넘으면
                       음수다. 예산을 정하지 않고 저장했으면 둘 다 null이다.
-                    - productCouponDiscountAmount, gradeDiscountAmount, cartCouponDiscountAmount: 아낀 금액을 상품 쿠폰,
-                      등급 할인, 주문 쿠폰으로 나눈 값이다. 셋을 더하면 항상 savedAmount와 같다.
                     - isItemRemoved: 저장한 뒤 위시리스트에서 지워 빠진 상품이 있으면 true다. 상품을 바꾸거나 같은 조합을
                       다시 저장하면 false로 돌아간다. 상품이 모두 지워진 조합은 목록에 나오지 않고 개수에도 세지 않는다.
                     - items: 위시리스트 조회와 같은 순서다.""")

@@ -3,6 +3,7 @@ package com.salect.combination.service;
 import com.salect.combination.domain.CartDiscount;
 import com.salect.combination.domain.Combination;
 import com.salect.combination.domain.CombinationItem;
+import com.salect.combination.domain.DiscountBreakdown;
 import com.salect.combination.domain.PickedCombination;
 import com.salect.combination.domain.Recommendation;
 import com.salect.combination.dto.AppliedCartCouponResponse;
@@ -54,12 +55,16 @@ public class CombinationService {
     private static CombinationResponse toResponse(
             PickedCombination picked, CombinationInput input) {
         Combination combination = picked.combination();
+        DiscountBreakdown discounts = combination.discounts();
         long paymentAmount = combination.price().paymentAmount();
         return new CombinationResponse(
                 picked.kind(),
                 paymentAmount,
                 combination.price().savedAmount(),
                 input.budget() - paymentAmount,
+                discounts.productCouponDiscountAmount(),
+                discounts.gradeDiscountAmount(),
+                discounts.cartCouponDiscountAmount(),
                 AppliedCartCouponResponse.from(combination.price().coupon()),
                 input.toItemResponses(combination));
     }

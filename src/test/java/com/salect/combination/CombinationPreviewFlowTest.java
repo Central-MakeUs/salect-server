@@ -58,7 +58,7 @@ class CombinationPreviewFlowTest {
     }
 
     @Test
-    @DisplayName("추천 조합의 상품을 그대로 보내면 추천 조합과 금액, 쿠폰, 상품별 예상가가 모두 같고 예상가의 합은 결제 금액이다")
+    @DisplayName("추천 조합의 상품을 그대로 보내면 추천 조합과 금액, 할인 3개, 쿠폰, 상품별 예상가가 모두 같고 예상가의 합은 결제 금액이다")
     void preview_recommendedItems_matchesRecommendation() throws Exception {
         addItem(userId, "BAG", 40_000, true);
         addItem(userId, "TOP", 50_000, false);
@@ -97,6 +97,10 @@ class CombinationPreviewFlowTest {
             Map<String, Object> preview = JsonPath.read(previewed(userId, ids), "$");
             assertThat(preview)
                     .containsAllEntriesOf(withoutKind(combinations.get(i)))
+                    .containsKeys(
+                            "productCouponDiscountAmount",
+                            "gradeDiscountAmount",
+                            "cartCouponDiscountAmount")
                     .containsEntry("budget", 100_000)
                     .containsEntry("isCartCouponAvailable", true);
         }
@@ -213,7 +217,11 @@ class CombinationPreviewFlowTest {
                 .andExpect(
                         jsonPath(response + ".remainingBudget.type")
                                 .value(containsInAnyOrder("integer", "null")))
-                .andExpect(jsonPath(response + ".cartCoupon.oneOf[1].type").value("null"));
+                .andExpect(jsonPath(response + ".cartCoupon.oneOf[1].type").value("null"))
+                .andExpect(
+                        jsonPath(response + ".productCouponDiscountAmount.format").value("int64"))
+                .andExpect(jsonPath(response + ".gradeDiscountAmount.format").value("int64"))
+                .andExpect(jsonPath(response + ".cartCouponDiscountAmount.format").value("int64"));
     }
 
     private String wishlist() throws Exception {

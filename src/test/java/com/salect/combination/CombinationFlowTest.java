@@ -214,13 +214,25 @@ class CombinationFlowTest {
                                 .value(containsInAnyOrder("integer", "null")))
                 .andExpect(
                         jsonPath(schemas + "CombinationResponse.properties.paymentAmount.format")
-                                .value("int64"))
-                .andExpect(
-                        jsonPath(
-                                        schemas
-                                                + "CombinationResponse"
-                                                + ".properties.cartCoupon.oneOf[1].type")
-                                .value("null"));
+                                .value("int64"));
+        for (String property :
+                new String[] {
+                    "productCouponDiscountAmount", "gradeDiscountAmount", "cartCouponDiscountAmount"
+                }) {
+            docs.andExpect(
+                            jsonPath(
+                                            schemas
+                                                    + "CombinationResponse.properties."
+                                                    + property
+                                                    + ".format")
+                                    .value("int64"))
+                    .andExpect(
+                            jsonPath(schemas + "SampleCombinationResponse.properties." + property)
+                                    .doesNotExist());
+        }
+        docs.andExpect(
+                jsonPath(schemas + "CombinationResponse" + ".properties.cartCoupon.oneOf[1].type")
+                        .value("null"));
     }
 
     /** 첫 요청에만 드는 준비 시간은 재지 않는다. */
