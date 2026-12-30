@@ -480,7 +480,13 @@ class SampleCombinationFlowTest {
         JsonNode combinations = response.get("combinations").deepCopy();
         for (JsonNode combination : combinations) {
             ((ObjectNode) combination)
-                    .remove(List.of("gradeDiscountAmount", "cartCouponDiscountAmount"));
+                    .remove(
+                            List.of(
+                                    "gradeDiscountAmount",
+                                    "cartCouponDiscountAmount",
+                                    "belowLowestPriceCount",
+                                    "itemCountAfterCouponEnds",
+                                    "categoryCountAfterCouponEnds"));
             for (JsonNode item : combination.get("items")) {
                 ((ObjectNode) item)
                         .remove(List.of("wishlistItemId", "isMustBuy", "requestIndex", "isSample"));

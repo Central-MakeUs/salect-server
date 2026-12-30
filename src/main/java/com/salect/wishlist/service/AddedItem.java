@@ -29,11 +29,12 @@ record AddedItem(
             Capture capture,
             Integer usualPrice,
             UnitPricing unitPricing) {
+        WishlistItemResponse response = WishlistItemResponse.from(item, unitPricing);
         return new AddedItem(
                 status,
                 previousSalePrice,
-                WaitingPriceChecks.currentPriceOf(item),
-                WishlistItemResponse.from(item, unitPricing),
+                WaitingPriceChecks.currentPriceOf(item, response),
+                response,
                 item,
                 capture,
                 usualPrice);

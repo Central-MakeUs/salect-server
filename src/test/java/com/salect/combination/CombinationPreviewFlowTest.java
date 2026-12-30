@@ -104,9 +104,13 @@ class CombinationPreviewFlowTest {
                             "$.combinations[%d].items[*].wishlistItemId".formatted(i));
             Map<String, Object> preview = JsonPath.read(previewed(userId, ids), "$");
             assertThat(preview)
-                    .containsAllEntriesOf(withoutKind(combinations.get(i)))
+                    .containsAllEntriesOf(withoutRecommendationOnly(combinations.get(i)))
                     .containsKeys("gradeDiscountAmount", "cartCouponDiscountAmount")
-                    .doesNotContainKey("productCouponDiscountAmount")
+                    .doesNotContainKeys(
+                            "productCouponDiscountAmount",
+                            "belowLowestPriceCount",
+                            "itemCountAfterCouponEnds",
+                            "categoryCountAfterCouponEnds")
                     .containsEntry("budget", 100_000)
                     .containsEntry("isCartCouponAvailable", true);
         }
@@ -251,9 +255,16 @@ class CombinationPreviewFlowTest {
         return prices.stream().mapToInt(Integer::intValue).sum();
     }
 
-    private static Map<String, Object> withoutKind(Map<String, Object> combination) {
+    /** 추천 조합에만 있는 필드를 뺀다. */
+    private static Map<String, Object> withoutRecommendationOnly(Map<String, Object> combination) {
         Map<String, Object> copy = new HashMap<>(combination);
-        copy.remove("kind");
+        copy.keySet()
+                .removeAll(
+                        List.of(
+                                "kind",
+                                "belowLowestPriceCount",
+                                "itemCountAfterCouponEnds",
+                                "categoryCountAfterCouponEnds"));
         return copy;
     }
 

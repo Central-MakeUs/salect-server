@@ -25,6 +25,21 @@ final class Coupons {
         return used != null && used.minAmount() != null && unitPriceTotal < used.minAmount();
     }
 
+    /** 조건과 할인은 그대로 두고 출처와 끝나는 시각만 바꾼다. */
+    static CartCouponOffer withEnd(
+            CartCouponOffer coupon, CouponSource source, Instant validUntil) {
+        return new CartCouponOffer(
+                source,
+                coupon.name(),
+                coupon.minAmount(),
+                coupon.minCount(),
+                coupon.discountAmount(),
+                coupon.discountRate(),
+                coupon.maxDiscountAmount(),
+                validUntil,
+                coupon.collectedAt());
+    }
+
     static CartCouponOffer amountCoupon(Integer minAmount, Integer minCount, int discountAmount) {
         return new CartCouponOffer(
                 CouponSource.EVENT,

@@ -1,5 +1,6 @@
 package com.salect.combination.domain;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -16,6 +17,12 @@ public class CartDiscount {
     public CartDiscount(List<CartCouponOffer> coupons) {
         this.coupons = List.copyOf(coupons);
         this.usefulCoupons = UsefulCoupons.of(coupons);
+    }
+
+    /** 이 시각보다 늦게 끝나는 쿠폰만 순서대로 남긴다. 같은 시각에 끝나는 쿠폰은 뺀다. */
+    CartDiscount endingAfter(Instant time) {
+        return new CartDiscount(
+                coupons.stream().filter(coupon -> coupon.validUntil().isAfter(time)).toList());
     }
 
     /** savedAmount는 쿠폰 할인액만이다. */

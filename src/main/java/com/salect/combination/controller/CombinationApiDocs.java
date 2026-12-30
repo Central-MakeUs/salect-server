@@ -75,6 +75,16 @@ public interface CombinationApiDocs {
                       source가 EVENT(행사 쿠폰)면 name이 null이고, OWNED(보유 쿠폰)면 collectedAt이 null이다.
                     - isCartCouponAvailable: 지금 유효한 행사 쿠폰이 하나라도 있으면 true다. 보유 쿠폰은 세지 않는다.
                       false면 행사 할인이 반영되지 않은 금액이다.
+                    - belowLowestPriceCount: items 중 지금 판매가(salePrice)가 위시리스트의 priceComparison.lowestPrice보다
+                      싼 상품 수다. 가격이 같은 상품과 lowestPrice가 null인 상품은 세지 않는다. 모든 kind에 있고,
+                      없으면 0이다.
+                    - itemCountAfterCouponEnds: cartCoupon이 끝난 뒤 같은 예산으로 담을 수 있는 최다 상품 수다.
+                      kind가 MAX_COUNT일 때만 있고 나머지는 null이다.
+                    - categoryCountAfterCouponEnds: 같은 때의 최다 분류 수다. kind가 VARIETY일 때만 있고 나머지는 null이다.
+                    - 두 값은 지금 유효한 쿠폰 중 cartCoupon의 validUntil보다 늦게 끝나는 행사 쿠폰과 보유 쿠폰만으로 다시
+                      골라 센다. 아직 시작하지 않은 쿠폰은 넣지 않고, 지금 수보다 크지 않다.
+                      cartCoupon이 null이거나 OWNED(보유 쿠폰)일 때, 쿠폰이 끝나면 고정 상품만 사도 예산을 넘거나 담을 수
+                      있는 상품이 없을 때도 null이다.
                     - items: 위시리스트 조회와 같은 순서다.""")
     CombinationRecommendationsResponse getCombinationRecommendations(Long userId);
 

@@ -1,5 +1,6 @@
 package com.salect.combination.service;
 
+import com.salect.combination.domain.AfterCouponEnds;
 import com.salect.combination.domain.CartDiscount;
 import com.salect.combination.domain.Combination;
 import com.salect.combination.domain.CombinationItem;
@@ -31,6 +32,7 @@ public class CombinationService {
         CartDiscount discount = input.toCartDiscount();
         List<CombinationItem> items = input.toCombinationItems(input.items());
         Recommendation recommendation = Recommendation.of(budget, items, discount);
+        AfterCouponEnds afterCouponEnds = new AfterCouponEnds(budget, items, discount);
         return new CombinationRecommendationsResponse(
                 recommendation.status(),
                 now,
@@ -43,7 +45,7 @@ public class CombinationService {
                 input.isCartCouponAvailable(),
                 recommendation.isSameForAllKinds(),
                 recommendation.combinations().stream()
-                        .map(picked -> toResponse(picked, input))
+                        .map(picked -> toResponse(picked, input, afterCouponEnds))
                         .toList());
     }
 
@@ -56,7 +58,7 @@ public class CombinationService {
     }
 
     private static CombinationResponse toResponse(
-            PickedCombination picked, CombinationInput input) {
+            PickedCombination picked, CombinationInput input, AfterCouponEnds afterCouponEnds) {
         Combination combination = picked.combination();
         DiscountBreakdown discounts = combination.discounts();
         long paymentAmount = combination.price().paymentAmount();
@@ -68,6 +70,9 @@ public class CombinationService {
                 discounts.gradeDiscountAmount(),
                 discounts.cartCouponDiscountAmount(),
                 AppliedCartCouponResponse.from(combination.price().coupon()),
+                input.countBelowLowestPrice(combination),
+                afterCouponEnds.itemCount(picked),
+                afterCouponEnds.categoryCount(picked),
                 input.toItemResponses(combination));
     }
 }

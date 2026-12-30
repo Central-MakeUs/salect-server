@@ -2,10 +2,13 @@ package com.salect.combination.domain;
 
 import static com.salect.combination.domain.Coupons.amountCoupon;
 import static com.salect.combination.domain.Coupons.rateCoupon;
+import static com.salect.combination.domain.Coupons.withEnd;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.salect.pricing.domain.UnitPricing;
 import com.salect.wishlist.domain.ProductCategory;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -172,6 +175,70 @@ class CombinationPickerRandomTest {
         assertThat(usableOnlyBeforeGradeDiscount).isGreaterThan(50);
     }
 
+    @Test
+    @DisplayName("후보가 20개 이하면 쿠폰이 끝난 뒤의 수가 남은 쿠폰으로 전체 탐색한 정답과 같고, 지금 수보다 크지 않다")
+    void afterCouponEnds_fewCandidates_matchesBruteForce() {
+        Random random = new Random(SEED);
+        AfterCounts counts = new AfterCounts();
+        for (int round = 0; round < 5_000; round++) {
+            // 전체 탐색은 후보가 하나 늘 때마다 두 배 느려지므로 많은 후보는 가끔만 본다
+            int candidateCount = round % 100 == 0 ? 11 + random.nextInt(10) : random.nextInt(11);
+            Input input =
+                    Input.random(
+                                    random,
+                                    candidateCount,
+                                    round % 2 == 0 ? 100 : 1,
+                                    Coupons.randomGradeDiscountBasisPoints(random))
+                            .withRandomEnds(random);
+
+            input.checkAfterCouponEnds("round %d: %s".formatted(round, input), true, counts);
+        }
+        counts.assertVaried(300);
+    }
+
+    @Test
+    @DisplayName("후보가 20개를 넘어 근사로 골라도 쿠폰이 끝난 뒤의 수가 지금 수보다 크지 않다")
+    void afterCouponEnds_manyCandidates_isNotLargerThanNow() {
+        Random random = new Random(SEED);
+        AfterCounts counts = new AfterCounts();
+        for (int round = 0; round < 500; round++) {
+            Input input =
+                    Input.random(
+                                    random,
+                                    21 + random.nextInt(60),
+                                    1 + random.nextInt(100_000),
+                                    Coupons.randomGradeDiscountBasisPoints(random))
+                            .withRandomEnds(random);
+
+            input.checkAfterCouponEnds("round %d: %s".formatted(round, input), false, counts);
+        }
+        counts.assertVaried(20);
+    }
+
+    /** 무작위 입력이 한쪽으로 치우치지 않았는지 보려고 센 결과. */
+    private static final class AfterCounts {
+
+        private int decreased;
+        private int same;
+        private int missing;
+
+        void add(Integer after, int now) {
+            if (after == null) {
+                missing++;
+            } else if (after < now) {
+                decreased++;
+            } else {
+                same++;
+            }
+        }
+
+        void assertVaried(int minimum) {
+            assertThat(decreased).isGreaterThan(minimum);
+            assertThat(same).isGreaterThan(minimum);
+            assertThat(missing).isGreaterThan(minimum);
+        }
+    }
+
     /** primary가 클수록, 같으면 많이 아낄수록, 그다음 결제 금액이 작을수록 좋다. */
     private record Score(int primary, long saved, long payment) {
 
@@ -240,6 +307,81 @@ class CombinationPickerRandomTest {
                 coupons.add(tightCoupon);
             }
             return new Input(items, coupons, budget);
+        }
+
+        /** 상품과 할인은 그대로 두고, 쿠폰마다 출처와 끝나는 시각을 셋 중 하나로 정한다. */
+        Input withRandomEnds(Random random) {
+            Instant firstEnd = Instant.parse("2026-12-29T14:59:59Z");
+            return new Input(
+                    items,
+                    coupons.stream()
+                            .map(
+                                    coupon ->
+                                            withEnd(
+                                                    coupon,
+                                                    random.nextInt(4) == 0
+                                                            ? CouponSource.OWNED
+                                                            : CouponSource.EVENT,
+                                                    firstEnd.plus(
+                                                            random.nextInt(3), ChronoUnit.DAYS)))
+                            .toList(),
+                    budget);
+        }
+
+        void checkAfterCouponEnds(String description, boolean isExact, AfterCounts counts) {
+            CartDiscount discount = new CartDiscount(coupons);
+            int budget = Math.toIntExact(this.budget);
+            AfterCouponEnds after = new AfterCouponEnds(budget, items, discount);
+            for (PickedCombination picked :
+                    Recommendation.of(budget, items, discount).combinations()) {
+                if (picked.kind() == CombinationKind.MAX_COUNT) {
+                    check(picked, after.itemCount(picked), false, description, isExact, counts);
+                }
+                if (picked.kind() == CombinationKind.VARIETY) {
+                    check(picked, after.categoryCount(picked), true, description, isExact, counts);
+                }
+            }
+        }
+
+        private void check(
+                PickedCombination picked,
+                Integer after,
+                boolean isByCategory,
+                String description,
+                boolean isExact,
+                AfterCounts counts) {
+            CartCouponOffer applied = picked.combination().price().coupon();
+            if (applied == null || applied.source() == CouponSource.OWNED) {
+                assertThat(after).as(description).isNull();
+                return;
+            }
+            List<CombinationItem> chosen = picked.combination().items();
+            int now = isByCategory ? categoryCount(chosen) : count(chosen);
+            if (isExact) {
+                assertThat(after)
+                        .as(description)
+                        .isEqualTo(primaryAfter(applied.validUntil(), isByCategory));
+            }
+            if (after != null) {
+                assertThat(after).as(description).isBetween(1, now);
+            }
+            counts.add(after, now);
+        }
+
+        private Integer primaryAfter(Instant end, boolean isByCategory) {
+            Input remaining =
+                    new Input(
+                            items,
+                            coupons.stream()
+                                    .filter(coupon -> coupon.validUntil().isAfter(end))
+                                    .toList(),
+                            budget);
+            // 상품을 더 담으면 쿠폰을 쓸 수 있어 예산에 들더라도, 추천할 때처럼 고정 상품만의 금액을 먼저 본다
+            if (remaining.isMustBuyOverBudget()) {
+                return null;
+            }
+            Score best = remaining.bruteForce(isByCategory);
+            return best == null ? null : best.primary();
         }
 
         /** 예산을 넘는 어떤 조합이 등급 할인 전 합계로 조건을 꼭 채우고, 할인하면 예산과 같아지는 쿠폰. 그런 조합을 못 만들면 null이다. */

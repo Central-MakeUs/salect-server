@@ -13,6 +13,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.salect.TestcontainersConfiguration;
 import com.salect.auth.service.AccessTokenIssuer;
 import jakarta.persistence.EntityManagerFactory;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -86,9 +87,18 @@ class SavedCombinationFlowTest {
                                             .andExpect(status().isCreated())),
                             "$");
             assertThat(combination).containsKeys("gradeDiscountAmount", "cartCouponDiscountAmount");
+            // 추천 조합에만 있는 값은 저장한 조합에 없다
+            List<String> recommendationOnly =
+                    List.of(
+                            "belowLowestPriceCount",
+                            "itemCountAfterCouponEnds",
+                            "categoryCountAfterCouponEnds");
+            Map<String, Object> shared = new HashMap<>(combination);
+            shared.keySet().removeAll(recommendationOnly);
             assertThat(saved)
-                    .containsAllEntriesOf(combination)
-                    .doesNotContainKey("productCouponDiscountAmount");
+                    .containsAllEntriesOf(shared)
+                    .doesNotContainKey("productCouponDiscountAmount")
+                    .doesNotContainKeys(recommendationOnly.toArray(String[]::new));
             assertThat(saved.get("cartCoupon")).isNotNull();
         }
 
