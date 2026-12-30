@@ -83,7 +83,7 @@ public class CombinationController implements CombinationApiDocs {
             @PathVariable Long combinationId,
             @RequestBody @Valid SavedCombinationItemsUpdateRequest request) {
         return savedCombinationService.changeItems(
-                userId, combinationId, request.wishlistItemIds());
+                userId, combinationId, request.wishlistItemIds(), request.isCheaperCombination());
     }
 
     @Override
