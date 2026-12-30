@@ -435,6 +435,7 @@ class SavedCombinationServiceTest {
         Long id = save(kind, saved).id();
         assertThat(onlyOne().cheaperCombination()).isNull();
         clock.advance(Duration.ofDays(1));
+        jdbc.update("update wishlist_items set sale_price = 61000 where id = ?", saved);
         // 지금 예산으로는 둘 다 담을 수 없다
         userService.changeBudget(userId, 10_000);
         jdbc.update("update wishlist_items set sale_price = 50000 where id = ?", other);
@@ -456,6 +457,62 @@ class SavedCombinationServiceTest {
         assertThat(changed.savedAt()).isEqualTo(NOW.plus(Duration.ofDays(1)));
         assertThat(changed.cheaperCombination()).isNull();
         assertThat(onlyOne()).isEqualTo(changed);
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"MAX_DISCOUNT", "MAX_COUNT", "VARIETY"})
+    @DisplayName("저장한 상품의 가격이 그대로면 더 싼 상품을 담아도 주지 않고, 바뀌면 다시 저장할 때까지 준다")
+    void getCombinations_cheaper_needsChangedPrice(SavedCombinationKind kind) {
+        Long saved = addItem(userId, 60_000);
+        Long id = save(kind, saved).id();
+        Long cheaper = addItem(userId, 50_000);
+        assertThat(onlyOne().cheaperCombination()).isNull();
+
+        jdbc.update("update wishlist_items set sale_price = 59000 where id = ?", saved);
+        assertThat(onlyOne().cheaperCombination().items())
+                .extracting(CombinationItemResponse::wishlistItemId)
+                .containsExactly(cheaper);
+
+        // 지금 값으로 다시 저장하면 그 값이 기준이 된다
+        assertThat(save(kind, saved).id()).isEqualTo(id);
+        assertThat(onlyOne().cheaperCombination()).isNull();
+    }
+
+    @Test
+    @DisplayName("쿠폰 할인이 나누어떨어지지 않아도 고정 표시만 바꾼 것은 바뀐 것으로 보지 않는다")
+    void getCombinations_onlyMustBuyChanged_isEmpty() {
+        Long first = addItem(userId, 50_000);
+        Long second = addItem(userId, 50_000);
+        jdbc.update("update wishlist_items set category = 'PANTS' where id = ?", second);
+        addOwnedCoupon(5_001);
+        save(VARIETY, first, second);
+        addItem(userId, 30_000);
+        Long cheapPants = addItem(userId, 30_000);
+        jdbc.update("update wishlist_items set category = 'PANTS' where id = ?", cheapPants);
+        assertThat(onlyOne().cheaperCombination()).isNull();
+
+        // 고정한 상품이 앞으로 와서 남는 1원을 빼는 상품이 달라진다
+        for (Long pinned : List.of(first, second)) {
+            jdbc.update("update wishlist_items set is_must_buy = (id = ?)", pinned);
+            assertThat(onlyOne().cheaperCombination()).as("고정 %d", pinned).isNull();
+        }
+    }
+
+    @Test
+    @DisplayName("상품 가격이 그대로여도 등급이나 적용되는 쿠폰이 바뀌면 바뀐 것으로 본다")
+    void getCombinations_gradeOrCouponChanged_isGiven() {
+        Long item = addItem(userId, 60_000);
+        addItem(userId, 50_000);
+        save(VARIETY, item);
+        assertThat(onlyOne().cheaperCombination()).isNull();
+
+        jdbc.update("update users set musinsa_grade = 5 where id = ?", userId);
+        assertThat(onlyOne().cheaperCombination()).isNotNull();
+
+        save(VARIETY, item);
+        assertThat(onlyOne().cheaperCombination()).isNull();
+        addOwnedCoupon(5_000);
+        assertThat(onlyOne().cheaperCombination()).isNotNull();
     }
 
     @Test
@@ -494,13 +551,50 @@ class SavedCombinationServiceTest {
     }
 
     @Test
+    @DisplayName("상품을 지워 남은 상품의 쿠폰 몫이 달라지면, 가격과 쿠폰이 그대로여도 바뀐 것으로 보고 더 싼 조합을 준다")
+    void getCombinations_couponShareChangedByDeletion_isGiven() {
+        Long deleted = addItem(userId, 30_000);
+        Long remaining = addItem(userId, 20_000);
+        addOwnedCoupon(5_000);
+        SavedCombinationResponse saved = save(VARIETY, deleted, remaining);
+        assertThat(saved.items())
+                .extracting(CombinationItemResponse::expectedPrice)
+                .containsExactlyInAnyOrder(27_000, 18_000);
+        Long cheaper = addItem(userId, 10_000);
+        assertThat(onlyOne().cheaperCombination()).isNull();
+
+        deleteItems(deleted);
+
+        SavedCombinationResponse combination = onlyOne();
+        assertThat(combination.paymentAmount()).isEqualTo(15_000);
+        assertThat(combination.cheaperCombination().items())
+                .extracting(CombinationItemResponse::wishlistItemId)
+                .containsExactly(cheaper);
+    }
+
+    @Test
+    @DisplayName("쿠폰이 없으면 상품을 지워도 남은 상품의 예상가가 그대로라 더 싼 조합을 주지 않는다")
+    void getCombinations_deletedWithoutCoupon_isEmpty() {
+        Long deleted = addItem(userId, 30_000);
+        Long remaining = addItem(userId, 20_000);
+        save(VARIETY, deleted, remaining);
+        addItem(userId, 10_000);
+
+        deleteItems(deleted);
+
+        assertThat(onlyOne().cheaperCombination()).isNull();
+    }
+
+    @Test
     @DisplayName("다시 저장할 때 더 싼 조합이 있어도 저장한 응답에는 주지 않는다")
     void save_withCheaper_isNull() {
         Long item = addItem(userId, 60_000);
         addItem(userId, 50_000);
+        save(VARIETY, item);
+        jdbc.update("update wishlist_items set sale_price = 61000 where id = ?", item);
+        assertThat(onlyOne().cheaperCombination()).isNotNull();
 
         assertThat(save(VARIETY, item).cheaperCombination()).isNull();
-        assertThat(onlyOne().cheaperCombination()).isNotNull();
     }
 
     @Test
@@ -509,6 +603,7 @@ class SavedCombinationServiceTest {
         Long item = addItem(userId, 60_000);
         addItem(userId, 50_000);
         save(VARIETY, item);
+        jdbc.update("update wishlist_items set sale_price = 61000 where id = ?", item);
         List<Boolean> isInTransaction = new ArrayList<>();
 
         try (MockedStatic<Recommendation> recommendation =

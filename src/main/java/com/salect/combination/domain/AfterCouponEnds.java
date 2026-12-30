@@ -25,7 +25,7 @@ public class AfterCouponEnds {
         return count(picked, CombinationKind.MAX_COUNT, combination -> combination.items().size());
     }
 
-    /** 최다 분류 수. 최다 종류가 아니거나, 행사 쿠폰을 쓰지 않았거나, 쿠폰이 끝나면 예산에 드는 조합이 없으면 null이다. */
+    /** 다시 고른 최다 종류의 분류 수. 최다 종류가 아니거나, 행사 쿠폰을 쓰지 않았거나, 쿠폰이 끝나면 예산에 드는 조합이 없으면 null이다. */
     public Integer categoryCount(PickedCombination picked) {
         return count(picked, CombinationKind.VARIETY, Combination::categoryCount);
     }

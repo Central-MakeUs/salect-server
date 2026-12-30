@@ -97,6 +97,25 @@ class CartDiscountTest {
                 .isEqualTo(100_000);
     }
 
+    @Test
+    @DisplayName("예산에 드는 범위는 쿠폰을 쓰지 않을 때와 상품 수 조건을 채운 쿠폰마다 있다")
+    void affordableRanges_skipsCouponsShortOfItems() {
+        CartDiscount discount =
+                discount(amountCoupon(100_000, 3, 20_000), rateCoupon(null, null, 10, null));
+
+        assertThat(discount.affordableRanges(50_000, 3, 1_000_000))
+                .containsExactlyInAnyOrder(
+                        new AffordableRange(0, 50_000),
+                        new AffordableRange(100_000, 70_000),
+                        // 55,556원의 10%는 버림해서 5,555원이라 50,001원을 내야 한다
+                        new AffordableRange(0, 55_555));
+        assertThat(discount.affordableRanges(50_000, 2, 1_000_000))
+                .containsExactlyInAnyOrder(
+                        new AffordableRange(0, 50_000), new AffordableRange(0, 55_555));
+        assertThat(discount.affordableRanges(50_000, 2, 40_000))
+                .containsOnly(new AffordableRange(0, 40_000));
+    }
+
     @ParameterizedTest
     @CsvSource({"49999, 49999, 0", "50000, 49000, 5000", "50500, 49490, 5000"})
     @DisplayName("쿠폰의 금액 조건은 단가 합계가 아니라 등급 할인 전 합계로 본다")

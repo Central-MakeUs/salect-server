@@ -36,13 +36,96 @@ class CheaperCombinationsTest {
     private final List<CartCouponOffer> coupons = new ArrayList<>();
 
     @Test
-    @DisplayName("최대 할인은 상품 수와 분류 수가 줄어도 더 싸면 준다")
-    void find_maxDiscount_onlyNeedsLowerPayment() {
+    @DisplayName("최대 할인은 상품 수가 같고 더 싸면 분류 수가 줄어도 준다")
+    void find_maxDiscount_sameCount_isGiven() {
+        long top = add(ProductCategory.TOP, 30_000);
+        long shoes = add(ProductCategory.SHOES, 20_000);
+        long first = addDiscounted(ProductCategory.BAG, 20_000, 50);
+        long second = addDiscounted(ProductCategory.BAG, 20_000, 50);
+
+        assertThat(idsOf(find(MAX_DISCOUNT, 50_000, top, shoes))).containsExactly(first, second);
+    }
+
+    @Test
+    @DisplayName("최대 할인은 상품 수가 많고 더 싸면 준다")
+    void find_maxDiscount_moreItems_isGiven() {
+        long expensive = add(ProductCategory.TOP, 30_000);
+        long first = addDiscounted(ProductCategory.TOP, 10_000, 50);
+        long second = addDiscounted(ProductCategory.TOP, 10_000, 50);
+
+        assertThat(idsOf(find(MAX_DISCOUNT, 30_000, expensive))).containsExactly(first, second);
+    }
+
+    @Test
+    @DisplayName("최대 할인은 더 싸도 상품 수가 적으면 주지 않는다")
+    void find_maxDiscount_fewerItems_isEmpty() {
         long top = add(ProductCategory.TOP, 30_000);
         long shoes = addDiscounted(ProductCategory.SHOES, 20_000, 50);
 
         // 할인율이 높은 SHOES를 먼저 담으면 예산이 남지 않는다
-        assertThat(idsOf(find(MAX_DISCOUNT, 30_000, top, shoes))).containsExactly(shoes);
+        assertThat(find(MAX_DISCOUNT, 30_000, top, shoes)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"MAX_DISCOUNT", "MAX_COUNT", "VARIETY"})
+    @DisplayName("저장한 상품의 예상가가 저장할 때와 모두 같으면 더 싼 추천이 있어도 주지 않고 계산하지 않는다")
+    void find_unchangedPrices_isSkipped(SavedCombinationKind kind) {
+        long top = add(ProductCategory.TOP, 20_000);
+        long shoes = add(ProductCategory.SHOES, 20_000);
+        add(ProductCategory.TOP, 5_000);
+        add(ProductCategory.SHOES, 5_000);
+        CartDiscount discount = new CartDiscount(coupons);
+        Combination current = combine(discount, top, shoes);
+
+        try (MockedStatic<Recommendation> recommendation =
+                mockStatic(Recommendation.class, CALLS_REAL_METHODS)) {
+            assertThat(
+                            new CheaperCombinations(items, discount)
+                                    .find(
+                                            saved(kind, 40_000, Map.of(top, 20_000, shoes, 20_000)),
+                                            current))
+                    .isEmpty();
+            recommendation.verify(() -> Recommendation.of(any(), any(), any()), never());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"MAX_DISCOUNT", "MAX_COUNT", "VARIETY"})
+    @DisplayName("새 쿠폰이 저장한 조합에 적용되지 않으면, 더 담아 그 쿠폰을 쓸 수 있어도 주지 않는다")
+    void find_newCouponNotApplied_isEmpty(SavedCombinationKind kind) {
+        long top = add(ProductCategory.TOP, 20_000);
+        add(ProductCategory.SHOES, 20_000);
+        coupons.add(amountCoupon(40_000, null, 30_000));
+        CartDiscount discount = new CartDiscount(coupons);
+
+        assertThat(
+                        new CheaperCombinations(items, discount)
+                                .find(
+                                        saved(kind, 40_000, Map.of(top, 20_000)),
+                                        combine(discount, top)))
+                .isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"MAX_DISCOUNT", "MAX_COUNT", "VARIETY"})
+    @DisplayName("저장한 상품 중 하나라도 예상가가 저장할 때와 다르면 올랐든 내렸든 준다")
+    void find_onePriceChanged_isGiven(SavedCombinationKind kind) {
+        long top = add(ProductCategory.TOP, 20_000);
+        long shoes = add(ProductCategory.SHOES, 20_000);
+        // 할인율이 높아 최대 할인도 이 둘을 고른다
+        long cheapTop = addDiscounted(ProductCategory.TOP, 15_000, 10);
+        long cheapShoes = addDiscounted(ProductCategory.SHOES, 15_000, 10);
+        CartDiscount discount = new CartDiscount(coupons);
+
+        for (int savedPrice : List.of(19_999, 20_001)) {
+            Optional<Combination> cheaper =
+                    new CheaperCombinations(items, discount)
+                            .find(
+                                    saved(kind, 40_000, Map.of(top, savedPrice, shoes, 20_000)),
+                                    combine(discount, top, shoes));
+
+            assertThat(idsOf(cheaper)).containsExactly(cheapTop, cheapShoes);
+        }
     }
 
     @Test
@@ -233,12 +316,12 @@ class CheaperCombinationsTest {
 
         try (MockedStatic<Recommendation> recommendation =
                 mockStatic(Recommendation.class, CALLS_REAL_METHODS)) {
-            assertThat(cheaper.find(saved(MAX_DISCOUNT, 29_000), current)).isPresent();
-            assertThat(cheaper.find(saved(MAX_COUNT, 29_000), current)).isPresent();
-            assertThat(cheaper.find(saved(VARIETY, 29_000), current)).isPresent();
+            assertThat(cheaper.find(changed(MAX_DISCOUNT, 29_000, current), current)).isPresent();
+            assertThat(cheaper.find(changed(MAX_COUNT, 29_000, current), current)).isPresent();
+            assertThat(cheaper.find(changed(VARIETY, 29_000, current), current)).isPresent();
             recommendation.verify(() -> Recommendation.of(any(), any(), any()), times(1));
 
-            assertThat(cheaper.find(saved(VARIETY, 20_000), current)).isEmpty();
+            assertThat(cheaper.find(changed(VARIETY, 20_000, current), current)).isEmpty();
             recommendation.verify(() -> Recommendation.of(any(), any(), any()), times(2));
         }
     }
@@ -251,15 +334,29 @@ class CheaperCombinationsTest {
         }
     }
 
+    /** 저장한 뒤 상품의 예상가가 바뀐 조합으로 찾는다. */
     private Optional<Combination> find(SavedCombinationKind kind, Integer budget, long... ids) {
         CartDiscount discount = new CartDiscount(coupons);
+        Combination current = combine(discount, ids);
         return new CheaperCombinations(items, discount)
-                .find(saved(kind, budget), combine(discount, ids));
+                .find(changed(kind, budget, current), current);
     }
 
-    /** 상품은 조합의 지금 금액으로 비교하므로 저장할 때의 예상가는 보지 않는다. */
-    private static SavedCombination saved(SavedCombinationKind kind, Integer budget) {
-        return new SavedCombination(42L, kind, budget, Map.of(1L, 1), SAVED_AT);
+    /** current와 상품은 같고, 상품마다 저장할 때의 예상가만 다르다. */
+    private static SavedCombination changed(
+            SavedCombinationKind kind, Integer budget, Combination current) {
+        return saved(
+                kind,
+                budget,
+                current.items().stream()
+                        .collect(
+                                Collectors.toMap(
+                                        CombinationItem::id, item -> item.unitPrice() + 1)));
+    }
+
+    private static SavedCombination saved(
+            SavedCombinationKind kind, Integer budget, Map<Long, Integer> expectedPrices) {
+        return new SavedCombination(42L, kind, budget, expectedPrices, SAVED_AT);
     }
 
     private Combination combine(CartDiscount discount, long... ids) {

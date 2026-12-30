@@ -110,11 +110,12 @@ class CombinationPickerTest {
     @Test
     @DisplayName("상품 수가 같으면 결제 금액이 더 커도 등급 할인까지 합쳐 많이 아낀 쪽이다")
     void maxCount_sameCount_countsItemSaved() {
-        add(ProductCategory.TOP, 10_000, 0);
+        long cheaper = add(ProductCategory.TOP, 10_000, 0);
         long saved = addGradeDiscounted(ProductCategory.TOP, 30_000, 20_000, 0);
 
         assertThat(ids(pick(20_000).maxCount())).containsExactly(saved);
-        assertThat(ids(pick(20_000).variety())).containsExactly(saved);
+        // 최다 종류는 아낀 금액이 아니라 할인율과 결제 금액으로 고른다
+        assertThat(ids(pick(20_000).variety())).containsExactly(cheaper);
     }
 
     @Test
@@ -131,7 +132,6 @@ class CombinationPickerTest {
                         2L, ProductCategory.TOP, 30_000, null, null, false, unitPricing));
 
         assertThat(ids(pick(29_400).maxCount())).containsExactly(2L);
-        assertThat(ids(pick(29_400).variety())).containsExactly(2L);
     }
 
     @Test
@@ -170,15 +170,23 @@ class CombinationPickerTest {
     }
 
     @Test
-    @DisplayName("후보가 20개를 넘으면 최다 종류는 분류마다 판매가가 아니라 단가가 가장 싼 상품을 남긴다")
-    void variety_manyCandidates_keepsCheapestUnitPrice() {
-        for (int i = 0; i < 20; i++) {
-            add(ProductCategory.TOP, 10_000, 50);
+    @DisplayName("후보가 20개를 넘어 근사로 골라도, 할인율이 높은 상품 안에서 더 아낄 수 있으면 그 조합을 준다")
+    void maxCount_manyUnevenCandidates_checksHighestRatesExactly() {
+        for (int i = 0; i < 17; i++) {
+            add(ProductCategory.TOP, 100_000, 0);
         }
-        add(ProductCategory.SHOES, 9_000, 0);
-        long cheapest = addDiscounted(ProductCategory.SHOES, 12_000, 8_000, 0);
+        long first = add(ProductCategory.PANTS, 11_890, 10);
+        add(ProductCategory.PANTS, 11_874, 10);
+        long second = add(ProductCategory.PANTS, 16_207, 10);
+        long third = add(ProductCategory.PANTS, 16_572, 10);
+        CartCouponOffer coupon = rateCoupon(14_000, null, 24, null);
+        coupons.add(coupon);
 
-        assertThat(ids(pick(18_000).variety())).hasSize(2).contains(cheapest);
+        Combination picked = pick(34_000).maxCount();
+
+        // 11,874원을 담은 조합은 단가 합계가 100원도 차이 나지 않지만 4원 덜 아낀다
+        assertThat(ids(picked)).containsExactly(first, second, third);
+        assertThat(picked.price()).isEqualTo(new CartPrice(33_949, 10_720, coupon));
     }
 
     @Test
@@ -211,17 +219,151 @@ class CombinationPickerTest {
     }
 
     @Test
-    @DisplayName("최다 종류는 상품 수보다 분류 수를 먼저 보고, 기타도 한 분류로 센다")
-    void variety_prefersMoreCategories() {
-        add(ProductCategory.TOP, 5_000, 0);
-        long top = add(ProductCategory.TOP, 4_000, 0);
-        add(ProductCategory.TOP, 5_000, 0);
+    @DisplayName("예산이 넉넉하면 최다 종류는 분류마다 할인율이 가장 높은 상품 하나씩이고, 예산이 남아도 더 담지 않는다")
+    void variety_enoughBudget_takesHighestRateOfEachCategory() {
+        add(ProductCategory.TOP, 10_000, 5);
+        long top = add(ProductCategory.TOP, 50_000, 30);
+        long shoes = add(ProductCategory.SHOES, 40_000, -10);
+        add(ProductCategory.SHOES, 10_000, -20);
         long etc = add(ProductCategory.ETC, 10_000, 0);
 
-        RecommendedCombinations picked = pick(14_000);
+        RecommendedCombinations picked = pick(1_000_000);
 
-        assertThat(ids(picked.variety())).containsExactly(top, etc);
-        assertThat(picked.maxCount().items()).hasSize(3);
+        assertThat(ids(picked.variety())).containsExactly(top, shoes, etc);
+        assertThat(picked.maxCount().items()).hasSize(5);
+    }
+
+    @Test
+    @DisplayName("최다 종류는 할인율이 같으면 등급 할인으로 많이 아껴도 결제 금액이 작은 상품을 고른다")
+    void variety_sameRate_prefersLowerPayment() {
+        addGradeDiscounted(ProductCategory.TOP, 40_000, 30_000, 10);
+        long cheaper = addGradeDiscounted(ProductCategory.TOP, 20_000, 19_000, 10);
+
+        assertThat(ids(pick(100_000).variety())).containsExactly(cheaper);
+    }
+
+    @Test
+    @DisplayName("최다 종류는 할인율과 결제 금액까지 같으면 최근에 담은 상품을 고른다")
+    void variety_sameRateAndPayment_prefersRecent() {
+        long recentTop = add(ProductCategory.TOP, 10_000, 10);
+        long recentShoes = add(ProductCategory.SHOES, 10_000, 10);
+        add(ProductCategory.TOP, 10_000, 10);
+        add(ProductCategory.SHOES, 10_000, 10);
+        add(ProductCategory.BAG, 10_000, 10);
+
+        assertThat(ids(pick(20_000).variety())).containsExactly(recentTop, recentShoes);
+    }
+
+    @Test
+    @DisplayName("쿠폰으로 결제 금액이 같아지면 쿠폰을 빼기 전 금액이 달라도 최근에 담은 상품을 고른다")
+    void variety_samePaymentAfterCoupon_prefersRecent() {
+        long recent = add(ProductCategory.TOP, 10_000, 0);
+        add(ProductCategory.TOP, 9_000, 0);
+        coupons.add(amountCoupon(null, null, 10_000));
+
+        assertThat(ids(pick(10_000).variety())).containsExactly(recent);
+    }
+
+    @Test
+    @DisplayName("고정 상품은 같은 분류여도 모두 넣고, 고정 상품이 있는 분류에서는 더 담지 않는다")
+    void variety_mustBuyCategory_isNotAddedAgain() {
+        long firstMustBuy = addMustBuy(ProductCategory.TOP, 10_000, 0);
+        long secondMustBuy = addMustBuy(ProductCategory.TOP, 10_000, 0);
+        add(ProductCategory.TOP, 1_000, 90);
+        long shoes = add(ProductCategory.SHOES, 10_000, 0);
+
+        assertThat(ids(pick(100_000).variety()))
+                .containsExactly(firstMustBuy, secondMustBuy, shoes);
+    }
+
+    @Test
+    @DisplayName("예산이 모자라면 분류 수를 지키면서 할인율 합이 가장 높아지게 더 싼 상품으로 바꾼다")
+    void variety_shortBudget_keepsCategoriesWithCheaperItems() {
+        long bestTop = add(ProductCategory.TOP, 50_000, 40);
+        long cheapTop = add(ProductCategory.TOP, 20_000, 10);
+        long bestShoes = add(ProductCategory.SHOES, 50_000, 30);
+        long cheapShoes = add(ProductCategory.SHOES, 20_000, 5);
+
+        assertThat(ids(pick(100_000).variety())).containsExactly(bestTop, bestShoes);
+        // 40 + 5가 10 + 30보다 높다
+        assertThat(ids(pick(99_999).variety())).containsExactly(bestTop, cheapShoes);
+        assertThat(ids(pick(69_999).variety())).containsExactly(cheapTop, cheapShoes);
+        assertThat(ids(pick(39_999).variety())).containsExactly(cheapTop);
+    }
+
+    @Test
+    @DisplayName("최다 종류는 쿠폰의 금액 조건을 채워 분류를 늘릴 수 있으면 할인율이 낮고 비싼 상품을 고른다")
+    void variety_couponCondition_picksExpensiveItem() {
+        for (int i = 0; i < 20; i++) {
+            add(ProductCategory.TOP, 60_000, 10);
+        }
+        long shoes = add(ProductCategory.SHOES, 15_000, 10);
+        long top = add(ProductCategory.TOP, 85_000, 0);
+        coupons.add(amountCoupon(100_000, null, 30_000));
+
+        assertThat(ids(pick(70_000).variety())).containsExactly(shoes, top);
+    }
+
+    @Test
+    @DisplayName("다른 조합이 상품을 더 담아 분류가 더 많아도 최다 종류는 분류마다 하나씩만 담는다")
+    void variety_otherKindHasMoreCategories_keepsOnePerCategory() {
+        long accessory = add(ProductCategory.ACCESSORY, 1_000, 0);
+        long top = add(ProductCategory.TOP, 30_000, 0);
+        add(ProductCategory.TOP, 30_000, 0);
+        add(ProductCategory.BAG, 40_000, 0);
+        // 모두 담아야 쓸 수 있다
+        coupons.add(amountCoupon(101_000, null, 70_000));
+
+        RecommendedCombinations picked = pick(55_000);
+
+        assertThat(picked.maxCount().items()).hasSize(4);
+        assertThat(ids(picked.variety())).containsExactly(accessory, top);
+    }
+
+    @Test
+    @DisplayName("상품이 많아 근사로 골라도 최다 종류는 분류를 모두 담고, 쿠폰 조건을 거의 꼭 맞게 채운다")
+    void variety_manyItemsWithCoupon_isCloseToMinimum() {
+        for (int i = 0; i < 200; i++) {
+            add(categoryOf(i), 40_000 + i * 7_919 % 20_000, 0);
+        }
+        coupons.add(amountCoupon(400_000, null, 100_000));
+
+        Combination picked = pick(310_000).variety();
+
+        assertThat(picked.items()).extracting(CombinationItem::category).doesNotHaveDuplicates();
+        assertThat(picked.items()).hasSize(8);
+        // 쿠폰을 쓰면 300,000원보다 싸게 살 수 없다
+        assertThat(picked.price().paymentAmount()).isBetween(300_000L, 300_100L);
+    }
+
+    @Test
+    @DisplayName("최다 종류를 근사로 골랐을 때 최다 구매가 분류마다 하나씩이면서 할인율 합이 더 높으면 그 조합을 준다")
+    void variety_maxCountIsBetterOnePerCategory_usesIt() {
+        for (int i = 0; i < 77; i++) {
+            add(categoryOf(i), 42_000 + i * 1_162 % 7_743 * 7, i * 9 % 58);
+        }
+        // 등급 할인 전 합계가 347,256원과 347,258원 사이여야 여섯 분류를 담을 수 있다
+        coupons.add(amountCoupon(347_256, null, 92_737));
+
+        RecommendedCombinations picked = pick(254_521);
+
+        assertThat(picked.maxCount().items())
+                .hasSize(6)
+                .extracting(CombinationItem::category)
+                .doesNotHaveDuplicates();
+        assertThat(picked.variety()).isEqualTo(picked.maxCount());
+    }
+
+    @Test
+    @DisplayName("할인율이 아주 낮아 합이 int 범위를 벗어나도 최다 종류는 할인율이 높은 쪽을 고른다")
+    void variety_hugeNegativeRates_doNotOverflow() {
+        List<Long> expected = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            add(categoryOf(i), 10_000, -1_000_000_000);
+            expected.add(add(categoryOf(i), 20_000, -900_000_000));
+        }
+
+        assertThat(ids(pick(80_000).variety())).containsExactlyElementsOf(expected);
     }
 
     @Test
@@ -293,53 +435,6 @@ class CombinationPickerTest {
     }
 
     @Test
-    @DisplayName("후보가 20개를 넘으면 분류마다 가장 싼 상품과 할인율이 높은 상품 20개 안에서 종류를 고른다")
-    void variety_manyCandidates_keepsCheapestOfEachCategory() {
-        List<Long> expected = new ArrayList<>();
-        add(ProductCategory.SHOES, 3_000, -10);
-        expected.add(add(ProductCategory.SHOES, 2_000, -90));
-        expected.add(add(ProductCategory.TOP, 1_000, -90));
-        for (int i = 0; i < 18; i++) {
-            expected.add(add(ProductCategory.TOP, 10_000, 50 - i));
-        }
-        add(ProductCategory.TOP, 10_000, 32);
-        add(ProductCategory.TOP, 9_000, 0);
-        // 20개를 모두 담아야만 쓸 수 있어, 남긴 후보 20개가 그대로 결과가 된다
-        coupons.add(amountCoupon(null, 20, 100_000));
-
-        assertThat(ids(pick(1_000_000).variety())).containsExactlyElementsOf(expected);
-    }
-
-    @Test
-    @DisplayName("후보를 20개로 줄여 빠진 상품을 최대 할인이 담아 분류가 더 많으면, 최다 종류도 그 조합을 준다")
-    void variety_maxDiscountHasMoreCategories_usesIt() {
-        for (int i = 0; i < 20; i++) {
-            add(ProductCategory.TOP, 60_000, 10);
-        }
-        long shoes = add(ProductCategory.SHOES, 15_000, 10);
-        long top = add(ProductCategory.TOP, 85_000, 0);
-        coupons.add(amountCoupon(100_000, null, 30_000));
-
-        assertThat(ids(pick(70_000).variety())).containsExactly(shoes, top);
-    }
-
-    @Test
-    @DisplayName("후보를 20개로 줄여 최다 구매의 분류가 더 많으면, 최다 종류도 그만큼 많은 분류를 준다")
-    void variety_maxCountHasMoreCategories_usesIt() {
-        for (int i = 0; i < 20; i++) {
-            add(ProductCategory.ACCESSORY, 1_000, 0);
-        }
-        add(ProductCategory.TOP, 30_000, 0);
-        add(ProductCategory.TOP, 30_000, 0);
-        add(ProductCategory.BAG, 40_000, 0);
-        coupons.add(amountCoupon(100_000, null, 70_000));
-
-        assertThat(pick(55_000).variety().items())
-                .extracting(CombinationItem::category)
-                .contains(ProductCategory.ACCESSORY, ProductCategory.TOP, ProductCategory.BAG);
-    }
-
-    @Test
     @DisplayName("20개를 넘게 담아야만 예산에 들면 세 조합 모두 최다 구매와 같다")
     void pick_onlyManyItemsFit_usesMaxCountForAll() {
         for (int i = 0; i < 25; i++) {
@@ -363,6 +458,29 @@ class CombinationPickerTest {
 
         assertThat(pick(99_999_950).maxCount().items()).hasSize(50);
         assertThat(pick(99_999_949).maxCount().items()).hasSize(49);
+    }
+
+    private static ProductCategory categoryOf(int index) {
+        ProductCategory[] categories = ProductCategory.values();
+        return categories[index % categories.length];
+    }
+
+    @Test
+    @DisplayName("하나씩은 모두 예산을 넘고 분류마다 하나씩인 조합도 상한에 닿아 찾지 못하면, 최다 구매 조합을 최다 종류로 준다")
+    void variety_limitReached_fallsBackToMaxCount() {
+        long top = add(ProductCategory.TOP, 69_000, 0);
+        long cheapTop = add(ProductCategory.TOP, 51_000, 0);
+        long shoes = add(ProductCategory.SHOES, 52_000, 0);
+        coupons.add(amountCoupon(120_000, null, 80_000));
+
+        RecommendedCombinations picked =
+                new CombinationPicker(new CartDiscount(coupons), 0)
+                        .pick(items, 50_000)
+                        .orElseThrow();
+
+        assertThat(ids(picked.maxCount())).containsExactly(top, cheapTop);
+        assertThat(picked.variety()).isEqualTo(picked.maxCount());
+        assertThat(ids(pick(50_000).variety())).containsExactly(top, shoes);
     }
 
     private RecommendedCombinations pick(long budget) {

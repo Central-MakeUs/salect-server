@@ -11,10 +11,10 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
-import java.util.function.ToIntFunction;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +24,46 @@ class CombinationPickerRandomTest {
     private static final long SEED = 20261225L;
 
     @Test
+    @DisplayName(
+            "상한이 0이나 1이어도 예산에 드는 조합이 있으면 답이 있고, 고정 상품은 모두 있으며, 분류 수는 쿠폰 없이 가장 싼 상품부터 담을 때보다 적지 않다")
+    void pick_noVisitsLeft_hasAnswer() {
+        Random random = new Random(SEED);
+        int empty = 0;
+        int withMustBuy = 0;
+        for (int round = 0; round < 10_000; round++) {
+            Input input =
+                    Input.random(
+                            random,
+                            random.nextInt(11),
+                            round % 2 == 0 ? 100 : 1,
+                            Coupons.randomGradeDiscountBasisPoints(random));
+            if (input.isMustBuyOverBudget()) {
+                continue;
+            }
+
+            Optional<RecommendedCombinations> picked = input.pick(round % 4 / 2);
+
+            String description = "round %d: %s".formatted(round, input);
+            assertThat(picked.isPresent())
+                    .as(description)
+                    .isEqualTo(input.bruteForceCount() != null);
+            if (picked.isEmpty()) {
+                empty++;
+                continue;
+            }
+            input.assertValid(picked.get().maxDiscount(), description);
+            input.assertValid(picked.get().maxCount(), description);
+            input.assertValid(picked.get().variety(), description);
+            assertThat(Input.categoryCount(picked.get().variety().items()))
+                    .as(description)
+                    .isGreaterThanOrEqualTo(input.categoryCountWithoutCoupon());
+            withMustBuy += input.items().stream().anyMatch(CombinationItem::isMustBuy) ? 1 : 0;
+        }
+        assertThat(empty).isGreaterThan(100);
+        assertThat(withMustBuy).isGreaterThan(1_000);
+    }
+
+    @Test
     @DisplayName("후보가 20개 이하면 최다 구매와 최다 종류가 전체 탐색의 정답과 같다")
     void pick_fewCandidates_matchesBruteForce() {
         Random random = new Random(SEED);
@@ -31,6 +71,7 @@ class CombinationPickerRandomTest {
         int couponUsed = 0;
         int itemSaved = 0;
         int usableOnlyBeforeGradeDiscount = 0;
+        VarietyCounts varieties = new VarietyCounts();
         for (int round = 0; round < 20_000; round++) {
             Input input =
                     Input.random(
@@ -44,7 +85,7 @@ class CombinationPickerRandomTest {
 
             Optional<RecommendedCombinations> picked = input.pick();
 
-            Score maxCount = input.bruteForce(false);
+            Score maxCount = input.bruteForceCount();
             String description = "round %d: %s".formatted(round, input);
             assertThat(picked.isPresent()).as(description).isEqualTo(maxCount != null);
             if (picked.isEmpty()) {
@@ -55,12 +96,8 @@ class CombinationPickerRandomTest {
             itemSaved += Input.itemSaved(picked.get().maxCount().items()) > 0 ? 1 : 0;
             usableOnlyBeforeGradeDiscount +=
                     Input.isCouponUsableOnlyBeforeGradeDiscount(picked.get().maxCount()) ? 1 : 0;
-            assertThat(Score.of(picked.get().maxCount(), Input::count))
-                    .as(description)
-                    .isEqualTo(maxCount);
-            assertThat(Score.of(picked.get().variety(), Input::categoryCount))
-                    .as(description)
-                    .isEqualTo(input.bruteForce(true));
+            assertThat(Score.of(picked.get().maxCount())).as(description).isEqualTo(maxCount);
+            input.checkVariety(picked.get(), description, varieties);
             input.assertValid(picked.get().maxDiscount(), description);
         }
         // 한쪽으로 치우친 입력만 비교하고 통과하지 않게 한다
@@ -68,6 +105,48 @@ class CombinationPickerRandomTest {
         assertThat(couponUsed).isGreaterThan(2_000);
         assertThat(itemSaved).isGreaterThan(2_000);
         assertThat(usableOnlyBeforeGradeDiscount).isGreaterThan(1_000);
+        assertThat(varieties.minAmountCouponUsed).isGreaterThan(1_000);
+    }
+
+    @Test
+    @DisplayName("후보가 20개를 넘어도 최다 종류가 분류마다 하나씩 담는 모든 조합 중 정답과 같다")
+    void variety_manyCandidates_matchesBruteForce() {
+        Random random = new Random(SEED);
+        VarietyCounts varieties = new VarietyCounts();
+        for (int round = 0; round < 300; round++) {
+            Input input =
+                    Input.random(
+                            random,
+                            21 + random.nextInt(10),
+                            round % 2 == 0 ? 100 : 1 + random.nextInt(1_000),
+                            Coupons.randomGradeDiscountBasisPoints(random));
+            if (input.isMustBuyOverBudget()) {
+                continue;
+            }
+            String description = "round %d: %s".formatted(round, input);
+            input.pick().ifPresent(picked -> input.checkVariety(picked, description, varieties));
+        }
+        assertThat(varieties.minAmountCouponUsed).isGreaterThan(30);
+    }
+
+    @Test
+    @DisplayName("상품 하나만으로는 예산을 넘을 때도 최다 종류가 정답과 같고, 분류마다 하나씩으로 예산에 들지 않으면 최다 구매와 같다")
+    void variety_nothingFitsAlone_matchesBruteForceOrMaxCount() {
+        Random random = new Random(SEED);
+        VarietyCounts varieties = new VarietyCounts();
+        for (int round = 0; round < 1_000; round++) {
+            Input input =
+                    Input.random(
+                                    random,
+                                    1 + random.nextInt(10),
+                                    100,
+                                    Coupons.randomGradeDiscountBasisPoints(random))
+                            .withNothingFittingAlone(random);
+            String description = "round %d: %s".formatted(round, input);
+            input.pick().ifPresent(picked -> input.checkVariety(picked, description, varieties));
+        }
+        assertThat(varieties.onePerCategory).isGreaterThan(100);
+        assertThat(varieties.sameAsMaxCount).isGreaterThan(50);
     }
 
     @Test
@@ -84,9 +163,9 @@ class CombinationPickerRandomTest {
 
             Optional<RecommendedCombinations> picked = input.pick();
 
-            Score expected = input.bruteForce(false);
+            Score expected = input.bruteForceCount();
             String description = "round %d: %s".formatted(round, input);
-            assertThat(picked.map(result -> Score.of(result.maxCount(), Input::count)).orElse(null))
+            assertThat(picked.map(result -> Score.of(result.maxCount())).orElse(null))
                     .as(description)
                     .isEqualTo(expected);
             if (picked.isPresent()) {
@@ -115,7 +194,7 @@ class CombinationPickerRandomTest {
                             21,
                             round % 2 == 0 ? 100 : 1 + random.nextInt(1_000),
                             Coupons.randomGradeDiscountBasisPoints(random));
-            Score expected = input.isMustBuyOverBudget() ? null : input.bruteForce(false);
+            Score expected = input.isMustBuyOverBudget() ? null : input.bruteForceCount();
             if (expected == null) {
                 continue;
             }
@@ -126,9 +205,9 @@ class CombinationPickerRandomTest {
             }
             String description = "round %d: %s".formatted(round, input);
             input.assertValid(maxCount, description);
-            Score score = Score.of(maxCount, Input::count);
+            Score score = Score.of(maxCount);
             assertThat(score.isBetterThan(expected)).as(description).isFalse();
-            sameCount += score.primary() == expected.primary() ? 1 : 0;
+            sameCount += score.count() == expected.count() ? 1 : 0;
             sameScore += score.equals(expected) ? 1 : 0;
             usableOnlyBeforeGradeDiscount +=
                     Input.isCouponUsableOnlyBeforeGradeDiscount(maxCount) ? 1 : 0;
@@ -140,8 +219,8 @@ class CombinationPickerRandomTest {
     }
 
     @Test
-    @DisplayName("상품이 많고 단가가 100원 단위가 아니어도 예산을 넘지 않고, 최다 구매의 상품 수와 최다 종류의 분류 수가 다른 조합보다 적지 않다")
-    void pick_manyUnevenPrices_isBestForEachKind() {
+    @DisplayName("상품이 많고 단가가 100원 단위가 아니어도 예산을 넘지 않고, 최다 구매의 상품 수가 다른 조합보다 적지 않다")
+    void pick_manyUnevenPrices_hasMostItems() {
         Random random = new Random(SEED);
         int usableOnlyBeforeGradeDiscount = 0;
         for (int round = 0; round < 300; round++) {
@@ -165,9 +244,6 @@ class CombinationPickerRandomTest {
                 assertThat(picked.maxCount().items())
                         .as(description)
                         .hasSizeGreaterThanOrEqualTo(combination.items().size());
-                assertThat(Input.categoryCount(picked.variety().items()))
-                        .as(description)
-                        .isGreaterThanOrEqualTo(Input.categoryCount(combination.items()));
                 usableOnlyBeforeGradeDiscount +=
                         Input.isCouponUsableOnlyBeforeGradeDiscount(combination) ? 1 : 0;
             }
@@ -239,21 +315,40 @@ class CombinationPickerRandomTest {
         }
     }
 
-    /** primary가 클수록, 같으면 많이 아낄수록, 그다음 결제 금액이 작을수록 좋다. */
-    private record Score(int primary, long saved, long payment) {
+    /** 최다 종류에서 쿠폰의 금액 조건을 쓴 입력과, 분류마다 하나씩으로는 예산에 들지 않는 입력을 빠뜨리지 않았는지 보려고 센 결과. */
+    private static final class VarietyCounts {
 
-        static Score of(Combination combination, ToIntFunction<List<CombinationItem>> primary) {
+        private int onePerCategory;
+        private int minAmountCouponUsed;
+        private int sameAsMaxCount;
+    }
+
+    /** 상품 수가 많을수록, 같으면 많이 아낄수록, 그다음 결제 금액이 작을수록 좋다. */
+    private record Score(int count, long saved, long payment) {
+
+        static Score of(Combination combination) {
             return new Score(
-                    primary.applyAsInt(combination.items()),
+                    combination.items().size(),
                     combination.price().savedAmount(),
                     combination.price().paymentAmount());
         }
 
         boolean isBetterThan(Score other) {
-            if (other == null || primary != other.primary) {
-                return other == null || primary > other.primary;
+            if (other == null || count != other.count) {
+                return other == null || count > other.count;
             }
             return saved != other.saved ? saved > other.saved : payment < other.payment;
+        }
+    }
+
+    /** 분류가 많을수록, 같으면 할인율 합이 높을수록, 그다음 결제 금액이 작을수록 좋다. */
+    private record VarietyScore(int categories, int rates, long payment) {
+
+        boolean isBetterThan(VarietyScore other) {
+            if (other == null || categories != other.categories) {
+                return other == null || categories > other.categories;
+            }
+            return rates != other.rates ? rates > other.rates : payment < other.payment;
         }
     }
 
@@ -328,6 +423,28 @@ class CombinationPickerRandomTest {
                     budget);
         }
 
+        /** 고정 상품이 없고, 여러 개를 담아야 쓸 수 있는 쿠폰 한 장이 있어야만 예산에 든다. */
+        Input withNothingFittingAlone(Random random) {
+            List<CombinationItem> unpinned =
+                    items.stream()
+                            .map(
+                                    item ->
+                                            new CombinationItem(
+                                                    item.id(),
+                                                    item.category(),
+                                                    item.priceBeforeGradeDiscount(),
+                                                    item.unitPrice(),
+                                                    item.discountRate(),
+                                                    false))
+                            .toList();
+            int cheapest =
+                    unpinned.stream().mapToInt(CombinationItem::unitPrice).min().orElseThrow();
+            return new Input(
+                    unpinned,
+                    List.of(rateCoupon(null, 2 + random.nextInt(4), 80 + random.nextInt(20), null)),
+                    Math.max(0, cheapest - 1));
+        }
+
         void checkAfterCouponEnds(String description, boolean isExact, AfterCounts counts) {
             CartDiscount discount = new CartDiscount(coupons);
             int budget = Math.toIntExact(this.budget);
@@ -356,11 +473,20 @@ class CombinationPickerRandomTest {
                 return;
             }
             List<CombinationItem> chosen = picked.combination().items();
-            int now = isByCategory ? categoryCount(chosen) : count(chosen);
+            int now = isByCategory ? categoryCount(chosen) : chosen.size();
             if (isExact) {
-                assertThat(after)
-                        .as(description)
-                        .isEqualTo(primaryAfter(applied.validUntil(), isByCategory));
+                Input remaining = endingAfter(applied.validUntil());
+                List<CombinationItem> variety =
+                        isByCategory ? remaining.varietyAfterMustBuys() : null;
+                if (variety != null) {
+                    assertThat(after).as(description).isEqualTo(categoryCount(variety));
+                } else {
+                    Score count = remaining.countAfterMustBuys();
+                    assertThat(after == null).as(description).isEqualTo(count == null);
+                    if (!isByCategory && count != null) {
+                        assertThat(after).as(description).isEqualTo(count.count());
+                    }
+                }
             }
             if (after != null) {
                 assertThat(after).as(description).isBetween(1, now);
@@ -368,20 +494,20 @@ class CombinationPickerRandomTest {
             counts.add(after, now);
         }
 
-        private Integer primaryAfter(Instant end, boolean isByCategory) {
-            Input remaining =
-                    new Input(
-                            items,
-                            coupons.stream()
-                                    .filter(coupon -> coupon.validUntil().isAfter(end))
-                                    .toList(),
-                            budget);
-            // 상품을 더 담으면 쿠폰을 쓸 수 있어 예산에 들더라도, 추천할 때처럼 고정 상품만의 금액을 먼저 본다
-            if (remaining.isMustBuyOverBudget()) {
-                return null;
-            }
-            Score best = remaining.bruteForce(isByCategory);
-            return best == null ? null : best.primary();
+        private Input endingAfter(Instant end) {
+            return new Input(
+                    items,
+                    coupons.stream().filter(coupon -> coupon.validUntil().isAfter(end)).toList(),
+                    budget);
+        }
+
+        // 상품을 더 담으면 쿠폰을 쓸 수 있어 예산에 들더라도, 추천할 때처럼 고정 상품만의 금액을 먼저 본다
+        private Score countAfterMustBuys() {
+            return isMustBuyOverBudget() ? null : bruteForceCount();
+        }
+
+        private List<CombinationItem> varietyAfterMustBuys() {
+            return isMustBuyOverBudget() ? null : bruteForceVariety();
         }
 
         /** 예산을 넘는 어떤 조합이 등급 할인 전 합계로 조건을 꼭 채우고, 할인하면 예산과 같아지는 쿠폰. 그런 조합을 못 만들면 null이다. */
@@ -402,6 +528,27 @@ class CombinationPickerRandomTest {
             return null;
         }
 
+        Optional<RecommendedCombinations> pick(long maxVisits) {
+            return new CombinationPicker(new CartDiscount(coupons), maxVisits).pick(items, budget);
+        }
+
+        /** 고정 상품이 없는 분류의 가장 싼 상품을 싼 것부터, 쿠폰 없이 예산에 들 때까지 담을 때의 분류 수. */
+        int categoryCountWithoutCoupon() {
+            List<CombinationItem> chosen =
+                    new ArrayList<>(items.stream().filter(CombinationItem::isMustBuy).toList());
+            for (CombinationItem item :
+                    items.stream()
+                            .sorted(Comparator.comparingInt(CombinationItem::unitPrice))
+                            .toList()) {
+                boolean isNew =
+                        chosen.stream().noneMatch(other -> other.category() == item.category());
+                if (isNew && total(chosen) + item.unitPrice() <= budget) {
+                    chosen.add(item);
+                }
+            }
+            return categoryCount(chosen);
+        }
+
         Optional<RecommendedCombinations> pick() {
             return new CombinationPicker(new CartDiscount(coupons)).pick(items, budget);
         }
@@ -413,51 +560,96 @@ class CombinationPickerRandomTest {
         }
 
         /** 고정 상품을 넣은 모든 조합 중 가장 좋은 점수. 예산에 드는 조합이 없으면 null이다. */
-        Score bruteForce(boolean isByCategory) {
-            return bestFrom(0, 0, 0, 0, 0, 0, isByCategory, null);
+        Score bruteForceCount() {
+            return bestCountFrom(0, 0, 0, 0, null);
         }
 
-        private Score bestFrom(
-                int index,
-                long totalBeforeGradeDiscount,
-                long total,
-                long itemSaved,
-                int count,
-                int categories,
-                boolean isByCategory,
-                Score best) {
+        private Score bestCountFrom(
+                int index, long totalBeforeGradeDiscount, long total, int count, Score best) {
             if (index == items.size()) {
-                int primary = isByCategory ? Integer.bitCount(categories) : count;
                 // 조합이 수백만 개라, 이미 진 조합은 쿠폰을 비교하지 않는다
-                if (count == 0 || best != null && primary < best.primary()) {
+                if (count == 0 || best != null && count < best.count()) {
                     return best;
                 }
                 long discount = couponDiscount(totalBeforeGradeDiscount, total, count);
-                Score score = new Score(primary, itemSaved + discount, total - discount);
+                Score score =
+                        new Score(
+                                count,
+                                totalBeforeGradeDiscount - total + discount,
+                                total - discount);
                 return score.payment() <= budget && score.isBetterThan(best) ? score : best;
             }
             CombinationItem item = items.get(index);
             Score withItem =
-                    bestFrom(
+                    bestCountFrom(
                             index + 1,
                             totalBeforeGradeDiscount + item.priceBeforeGradeDiscount(),
                             total + item.unitPrice(),
-                            itemSaved + item.priceBeforeGradeDiscount() - item.unitPrice(),
                             count + 1,
-                            categories | 1 << item.category().ordinal(),
-                            isByCategory,
                             best);
             return item.isMustBuy()
                     ? withItem
-                    : bestFrom(
-                            index + 1,
-                            totalBeforeGradeDiscount,
-                            total,
-                            itemSaved,
-                            count,
-                            categories,
-                            isByCategory,
-                            withItem);
+                    : bestCountFrom(index + 1, totalBeforeGradeDiscount, total, count, withItem);
+        }
+
+        /** 분류마다 하나씩으로 예산에 드는 조합이 있으면 정답과 상품까지 같고, 없으면 최다 구매와 같은지 본다. */
+        void checkVariety(
+                RecommendedCombinations picked, String description, VarietyCounts counts) {
+            List<CombinationItem> expected = bruteForceVariety();
+            if (expected == null) {
+                assertThat(picked.variety()).as(description).isEqualTo(picked.maxCount());
+                counts.sameAsMaxCount++;
+                return;
+            }
+            assertValid(picked.variety(), description);
+            assertThat(picked.variety().items()).as(description).isEqualTo(expected);
+            CartCouponOffer coupon = picked.variety().price().coupon();
+            counts.onePerCategory++;
+            counts.minAmountCouponUsed += coupon != null && coupon.minAmount() != null ? 1 : 0;
+        }
+
+        /**
+         * 고정 상품을 모두 넣고 나머지 분류에서 많아야 하나씩 담는 모든 조합 중 가장 좋은 것. 똑같이 좋으면 목록에서 앞에 있는 상품을 담은 조합이다. 예산에 드는
+         * 조합이 없으면 null이다.
+         */
+        private List<CombinationItem> bruteForceVariety() {
+            BestVariety best = new BestVariety();
+            visitVariety(0, new ArrayList<>(), 0, best);
+            return best.items;
+        }
+
+        // 담는 쪽을 먼저 보므로 똑같이 좋은 조합 중 앞에 있는 상품을 담은 조합이 먼저 나온다
+        private void visitVariety(
+                int index, List<CombinationItem> chosen, int categories, BestVariety best) {
+            if (index == items.size()) {
+                long payment = total(chosen) - couponDiscount(chosen);
+                VarietyScore score =
+                        new VarietyScore(
+                                Integer.bitCount(categories),
+                                chosen.stream().mapToInt(CombinationItem::discountRate).sum(),
+                                payment);
+                if (!chosen.isEmpty() && payment <= budget && score.isBetterThan(best.score)) {
+                    best.score = score;
+                    best.items = List.copyOf(chosen);
+                }
+                return;
+            }
+            CombinationItem item = items.get(index);
+            int category = 1 << item.category().ordinal();
+            if (item.isMustBuy() || (categories & category) == 0) {
+                chosen.add(item);
+                visitVariety(index + 1, chosen, categories | category, best);
+                chosen.removeLast();
+            }
+            if (!item.isMustBuy()) {
+                visitVariety(index + 1, chosen, categories, best);
+            }
+        }
+
+        private static final class BestVariety {
+
+            private VarietyScore score;
+            private List<CombinationItem> items;
         }
 
         void assertValid(Combination combination, String description) {
@@ -517,10 +709,6 @@ class CombinationPickerRandomTest {
 
         static long itemSaved(List<CombinationItem> chosen) {
             return totalBeforeGradeDiscount(chosen) - total(chosen);
-        }
-
-        static int count(List<CombinationItem> chosen) {
-            return chosen.size();
         }
 
         static int categoryCount(List<CombinationItem> chosen) {

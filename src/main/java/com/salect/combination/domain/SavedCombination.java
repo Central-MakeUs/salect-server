@@ -91,6 +91,20 @@ public class SavedCombination extends BaseTimeEntity {
                 .collect(Collectors.toSet());
     }
 
+    /**
+     * 남아 있는 상품의 추가 할인 예상가가 하나라도 저장할 때와 다른지. 상품 가격, 쿠폰, 등급 중 무엇이 바뀌어도 달라진다.
+     *
+     * @param expectedPrices 지금의 상품 번호별 추가 할인 예상가
+     */
+    boolean hasChangedPrice(Map<Long, Integer> expectedPrices) {
+        return items.stream()
+                .filter(item -> expectedPrices.containsKey(item.getWishlistItemId()))
+                .anyMatch(
+                        item ->
+                                expectedPrices.get(item.getWishlistItemId())
+                                        != item.getSavedExpectedPrice());
+    }
+
     // 모두 지우고 다시 넣으면 추가가 삭제보다 먼저 실행돼 유니크 제약에 걸리므로, 남는 상품의 행은 그대로 쓴다
     private void replaceItems(Integer budget, Map<Long, Integer> expectedPrices, Instant savedAt) {
         this.budget = budget;

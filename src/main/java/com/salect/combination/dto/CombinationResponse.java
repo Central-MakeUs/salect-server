@@ -29,7 +29,7 @@ public record CombinationResponse(
         @Schema(
                         nullable = true,
                         description =
-                                "cartCoupon이 끝난 뒤 같은 예산으로 담을 수 있는 최다 분류 수. kind가 VARIETY일 때만 있다."
+                                "cartCoupon이 끝난 뒤 같은 예산으로 다시 고른 VARIETY의 분류 수. kind가 VARIETY일 때만 있다."
                                         + " cartCoupon이 없거나 보유 쿠폰(OWNED)이거나, 쿠폰이 끝나면 예산에 드는 조합이"
                                         + " 없으면 null이다.")
                 Integer categoryCountAfterCouponEnds,

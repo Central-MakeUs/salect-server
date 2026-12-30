@@ -132,13 +132,14 @@ class SavedCombinationFlowTest {
     }
 
     @Test
-    @DisplayName("저장한 뒤 쿠폰과 상품이 늘어 더 싸지면 같은 예산의 추천 조합과 같은 값을 주고, 지금 예산을 바꿔도 그대로다")
+    @DisplayName("저장한 상품의 가격이 바뀌고 쿠폰과 상품이 늘어 더 싸지면 같은 예산의 추천 조합과 같은 값을 주고, 지금 예산을 바꿔도 그대로다")
     void cheaperCombination_matchesRecommendation() throws Exception {
-        addItem(userId, "BAG", 40_000, true);
+        long bag = addItem(userId, "BAG", 40_000, true);
         addItem(userId, "TOP", 50_000, false);
         addItem(userId, "SHOES", 43_000, false);
         jdbc.update("update users set musinsa_grade = 5 where id = ?", userId);
         saveRecommendations();
+        changePrice(bag, 40_100);
         addItem(userId, "ACCESSORY", 8_000, false);
         addCoupon(20_000, 3);
         Map<Object, Map<String, Object>> expected = new HashMap<>();
@@ -178,6 +179,7 @@ class SavedCombinationFlowTest {
         long expensive = addItem(userId, "TOP", 80_000, false);
         addItem(userId, "TOP", 60_000, false);
         save(userId, "MAX_COUNT", List.of(expensive)).andExpect(status().isCreated());
+        changePrice(expensive, 81_000);
         jdbc.update("update users set budget = 200000 where id = ?", userId);
         Map<String, Object> saved = savedCombinations().getFirst();
         List<Integer> ids = JsonPath.read(saved, "$.cheaperCombination.items[*].wishlistItemId");
@@ -202,18 +204,19 @@ class SavedCombinationFlowTest {
     @Test
     @DisplayName("추천이 기준보다 조금만 싸지면 null이고, 3% 싸지면 세 종류 모두 준다")
     void cheaperCombination_needsThreshold() throws Exception {
-        long item = addItem(userId, "TOP", 80_000, false);
+        long item = addItem(userId, "TOP", 79_000, false);
         for (String kind : List.of("MAX_DISCOUNT", "MAX_COUNT", "VARIETY")) {
             save(userId, kind, List.of(item)).andExpect(status().isCreated());
         }
 
+        changePrice(item, 80_000);
         // 80,000원의 3%는 2,400원이다
         long cheaper = addItem(userId, "TOP", 77_601, false);
         assertThat(savedCombinations())
                 .hasSize(3)
                 .allSatisfy(saved -> assertThat(saved).containsEntry("cheaperCombination", null));
 
-        jdbc.update("update wishlist_items set sale_price = 77600 where id = ?", cheaper);
+        changePrice(cheaper, 77_600);
         assertThat(savedCombinations())
                 .hasSize(3)
                 .allSatisfy(
@@ -431,8 +434,10 @@ class SavedCombinationFlowTest {
                     userId);
             List<Long> allButOne = new ArrayList<>(all);
             allButOne.remove(i);
-            save(userId, "MAX_DISCOUNT", allButOne).andExpect(status().isCreated());
+            save(userId, "VARIETY", allButOne).andExpect(status().isCreated());
         }
+        // 저장한 상품의 가격이 바뀌어야 비교한다
+        jdbc.update("update wishlist_items set sale_price = sale_price + 10");
         send(createUser(), get(PATH)).andExpect(status().isOk());
 
         Instant start = Instant.now();
@@ -443,6 +448,10 @@ class SavedCombinationFlowTest {
                 .hasSize(10)
                 .allSatisfy(saved -> assertThat(saved.get("cheaperCombination")).isNotNull());
         assertThat(elapsed).isLessThan(limit);
+    }
+
+    private void changePrice(long itemId, int salePrice) {
+        jdbc.update("update wishlist_items set sale_price = ? where id = ?", salePrice, itemId);
     }
 
     /** 지금 추천을 종류까지 그대로 저장한다. */

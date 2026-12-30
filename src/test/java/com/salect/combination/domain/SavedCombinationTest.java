@@ -90,6 +90,17 @@ class SavedCombinationTest {
         assertThat(combination.isSame(SavedCombinationKind.VARIETY, Set.of(1L, 3L))).isFalse();
     }
 
+    @Test
+    @DisplayName("남아 있는 상품의 예상가가 하나라도 저장할 때와 다르면 바뀐 것이고, 빠진 상품은 보지 않는다")
+    void hasChangedPrice_comparesRemainingItems() {
+        SavedCombination combination = saved(SavedCombinationKind.VARIETY, 300_000);
+
+        assertThat(combination.hasChangedPrice(Map.of(1L, 9_000, 2L, 8_000))).isFalse();
+        assertThat(combination.hasChangedPrice(Map.of(1L, 9_000, 2L, 7_999))).isTrue();
+        assertThat(combination.hasChangedPrice(Map.of(1L, 9_000))).isFalse();
+        assertThat(combination.hasChangedPrice(Map.of(1L, 9_001))).isTrue();
+    }
+
     private static SavedCombination saved(SavedCombinationKind kind, Integer budget) {
         return new SavedCombination(42L, kind, budget, Map.of(1L, 9_000, 2L, 8_000), FIRST);
     }

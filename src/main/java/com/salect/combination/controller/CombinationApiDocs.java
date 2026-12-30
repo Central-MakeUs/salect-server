@@ -62,12 +62,19 @@ public interface CombinationApiDocs {
                       가격이 싼 상품부터다.
                       고정 상품이 없고 하나도 담지 못하면 MAX_COUNT와 같은 조합이다.
                     - MAX_COUNT(최다 구매): 상품 수가 가장 많다.
-                    - VARIETY(최다 종류): 서로 다른 category가 가장 많다. ETC도 하나로 센다.
+                    - VARIETY(최다 종류): 고정 상품을 모두 넣고, 고정 상품이 없는 category에서 많아야 하나씩 담아 서로 다른
+                      category가 가장 많다. ETC도 하나로 센다. 예산이 남아도 더 담지 않는다.
+                      수가 같으면 담은 상품의 discountRate 합이 높은 쪽, 그다음 paymentAmount가 작은 쪽이다.
+                      discountRate가 null이면 0으로 본다. 그래서 예산이 넉넉하면 category마다 discountRate가 가장
+                      높은 상품이고, 모자라면 category 수를 지키면서 더 싼 상품으로 바뀐다.
+                      하나씩 담아서는 예산에 들지 않고 MAX_COUNT만 예산에 들면 MAX_COUNT와 같은 조합이다.
                     - MUST_BUY_ONLY: 고정 상품만 담았다. status가 MUST_BUY_OVER_BUDGET일 때만 나온다.
 
-                    MAX_COUNT와 VARIETY는 수가 같으면 savedAmount가 큰 쪽, 그다음 결제 금액이 작은 쪽이다.
-                    고정하지 않은 상품이 20개를 넘으면 빨리 계산하려고 근사로 골라, 더 좋은 조합이 있을 수 있다.
-                    그래도 MAX_COUNT의 상품 수와 VARIETY의 분류 수는 함께 준 다른 조합보다 적지 않다.
+                    MAX_COUNT는 수가 같으면 savedAmount가 큰 쪽, 그다음 결제 금액이 작은 쪽이다.
+                    고정하지 않은 상품이 20개를 넘으면 MAX_COUNT를, 상품이 많고 minAmount가 있는 쿠폰을 쓸 수 있으면
+                    VARIETY도 빨리 계산하려고 근사로 골라, 더 좋은 조합이 있을 수 있다. 같은 값이면 결과는 항상 같다.
+                    그래도 MAX_COUNT의 상품 수는 함께 준 다른 조합보다 적지 않다. 상품을 더 담아야 쓸 수 있는 쿠폰이 있으면
+                    MAX_COUNT나 MAX_DISCOUNT의 분류 수가 VARIETY보다 많을 수 있다.
                     같은 조합이어도 3개를 모두 주고, 셋의 상품이 모두 같으면 isSameForAllKinds가 true다.
 
                     - cartCoupon: 3에서 쓴 쿠폰이다. 쓰지 않았으면 null이다. 할인액이 같으면 행사 쿠폰,
@@ -80,7 +87,7 @@ public interface CombinationApiDocs {
                       없으면 0이다.
                     - itemCountAfterCouponEnds: cartCoupon이 끝난 뒤 같은 예산으로 담을 수 있는 최다 상품 수다.
                       kind가 MAX_COUNT일 때만 있고 나머지는 null이다.
-                    - categoryCountAfterCouponEnds: 같은 때의 최다 분류 수다. kind가 VARIETY일 때만 있고 나머지는 null이다.
+                    - categoryCountAfterCouponEnds: 같은 때 VARIETY로 다시 고른 조합의 분류 수다. kind가 VARIETY일 때만 있고 나머지는 null이다.
                     - 두 값은 지금 유효한 쿠폰 중 cartCoupon의 validUntil보다 늦게 끝나는 행사 쿠폰과 보유 쿠폰만으로 다시
                       골라 센다. 아직 시작하지 않은 쿠폰은 넣지 않고, 지금 수보다 크지 않다.
                       cartCoupon이 null이거나 OWNED(보유 쿠폰)일 때, 쿠폰이 끝나면 고정 상품만 사도 예산을 넘거나 담을 수
@@ -203,9 +210,13 @@ public interface CombinationApiDocs {
                     - cheaperCombination: 저장한 조합보다 싸게 살 수 있는 같은 kind의 새 추천 조합이다. 회원의 지금 예산이
                       아니라 저장한 조합의 budget으로, 지금 위시리스트, 쿠폰, 등급을 써서 추천 조합 조회와 같은 방법으로 고른다.
                       필드의 뜻은 저장한 조합의 같은 이름과 같고, remainingBudget도 저장한 조합의 budget에서 뺀 값이다.
-                      paymentAmount가 저장한 조합보다 5,000원 이상이거나 저장한 조합의 paymentAmount의 3% 이상 작고,
-                      MAX_COUNT면 상품 수가, VARIETY면 분류 수가 저장한 조합에 남은 상품보다 적지 않을 때만 준다.
-                      3%는 반올림하지 않고 비교한다.
+                      다음을 모두 만족할 때만 준다.
+                      1) 저장한 조합에 남은 상품의 expectedPrice가 하나라도 저장하거나 상품을 바꿀 때와 다르다. 상품 가격,
+                      적용되는 쿠폰, 등급이 바뀌면 달라진다. 새 상품을 담거나, 이 조합에 적용되지 않는 쿠폰이 시작한 것만으로는
+                      주지 않는다. 상품을 지워 남은 상품이 나눠 받는 쿠폰 할인액이 달라져도 바뀐 것으로 본다.
+                      2) paymentAmount가 저장한 조합보다 5,000원 이상이거나 저장한 조합의 paymentAmount의 3% 이상
+                      작다. 3%는 반올림하지 않고 비교한다.
+                      3) MAX_DISCOUNT와 MAX_COUNT면 상품 수가, VARIETY면 분류 수가 저장한 조합에 남은 상품보다 적지 않다.
                       kind가 CUSTOM이나 MUST_BUY_ONLY일 때, budget이 null일 때, 그 budget으로 다시 추천한 status가
                       RECOMMENDED가 아닐 때도 null이다.
                       이 조합으로 바꾸려면 저장한 조합의 상품 바꾸기에 isCheaperCombination을 true로 보낸다.""")
