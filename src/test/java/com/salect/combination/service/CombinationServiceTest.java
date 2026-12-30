@@ -1,6 +1,7 @@
 package com.salect.combination.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.BDDMockito.given;
 
 import com.salect.combination.domain.CombinationKind;
@@ -116,6 +117,9 @@ class CombinationServiceTest {
                                         null,
                                         VALID_UNTIL,
                                         COLLECTED_AT),
+                                0,
+                                null,
+                                null,
                                 List.of(
                                         CombinationItemResponse.from(first, 27_818),
                                         CombinationItemResponse.from(second, 23_182))));
@@ -169,6 +173,7 @@ class CombinationServiceTest {
                                 CombinationKind.MAX_DISCOUNT,
                                 36_000,
                                 5_000,
+                                1,
                                 discounted,
                                 unknown,
                                 small),
@@ -176,10 +181,11 @@ class CombinationServiceTest {
                                 CombinationKind.MAX_COUNT,
                                 36_000,
                                 5_000,
+                                1,
                                 discounted,
                                 unknown,
                                 small),
-                        combination(CombinationKind.VARIETY, 35_000, 6_000, expensive, unknown));
+                        combination(CombinationKind.VARIETY, 35_000, 6_000, 0, expensive, unknown));
     }
 
     @Test
@@ -289,6 +295,77 @@ class CombinationServiceTest {
     }
 
     @Test
+    @DisplayName("최저가보다 싼 상품만 세고, 같은 상품, 비싼 상품, 기록이 부족한 상품은 세지 않는다")
+    void recommend_belowLowestPriceCount_comparesPrices() {
+        // 할인율은 반올림해서 0이지만 최저가 10,000원보다 1원 싸다
+        addItem(ProductCategory.TOP, 9_999, 0, false);
+        addItem(ProductCategory.OUTER, 8_000, 20, false);
+        addItem(ProductCategory.SHOES, 10_000, 0, false);
+        // 판매가로 비교하므로 쿠폰 적용가가 더 싸도 세지 않는다
+        addItem(ProductCategory.BAG, 10_001, 9_000, 0, false);
+        addItem(ProductCategory.ACCESSORY, 1_000, null, false);
+
+        assertThat(recommend(100_000).combinations())
+                .hasSize(3)
+                .allSatisfy(
+                        combination -> {
+                            assertThat(combination.items()).hasSize(5);
+                            assertThat(combination.belowLowestPriceCount()).isEqualTo(2);
+                        });
+    }
+
+    @Test
+    @DisplayName("최저가보다 싼 상품은 조합에 담은 것만 세고, 고정 상품만 담은 조합에서도 센다")
+    void recommend_belowLowestPriceCount_countsOnlyPickedItems() {
+        addItem(ProductCategory.TOP, 9_000, 10, true);
+        addItem(ProductCategory.TOP, 5_000, 50, false);
+
+        assertThat(recommend(8_999).combinations())
+                .singleElement()
+                .satisfies(
+                        combination -> {
+                            assertThat(combination.kind()).isEqualTo(CombinationKind.MUST_BUY_ONLY);
+                            assertThat(combination.belowLowestPriceCount()).isEqualTo(1);
+                        });
+    }
+
+    @Test
+    @DisplayName("쿠폰이 끝난 뒤의 수는 최다 구매에 상품 수만, 최다 종류에 분류 수만 준다")
+    void recommend_afterCouponEnds_isGivenPerKind() {
+        addItem(ProductCategory.TOP, 10_000, null, false);
+        addItem(ProductCategory.SHOES, 10_000, null, false);
+        addItem(ProductCategory.BAG, 10_000, null, false);
+        addCoupon(30_000, null, 10_000);
+
+        // 쿠폰을 쓰면 3개 20,000원이고, 끝나면 2개다
+        assertThat(recommend(20_000).combinations())
+                .extracting(
+                        CombinationResponse::kind,
+                        CombinationResponse::itemCountAfterCouponEnds,
+                        CombinationResponse::categoryCountAfterCouponEnds)
+                .containsExactly(
+                        tuple(CombinationKind.MAX_DISCOUNT, null, null),
+                        tuple(CombinationKind.MAX_COUNT, 2, null),
+                        tuple(CombinationKind.VARIETY, null, 2));
+    }
+
+    @Test
+    @DisplayName("고정 상품만 담은 조합은 행사 쿠폰을 써도 쿠폰이 끝난 뒤의 수가 둘 다 null이다")
+    void recommend_mustBuyOnly_hasNoCountAfterCouponEnds() {
+        addItem(ProductCategory.TOP, 30_000, null, true);
+        addCoupon(null, null, 5_000);
+
+        assertThat(recommend(20_000).combinations())
+                .singleElement()
+                .satisfies(
+                        combination -> {
+                            assertThat(combination.cartCoupon()).isNotNull();
+                            assertThat(combination.itemCountAfterCouponEnds()).isNull();
+                            assertThat(combination.categoryCountAfterCouponEnds()).isNull();
+                        });
+    }
+
+    @Test
     @DisplayName("500개가 모두 1억 원이어도 전체 금액이 넘치지 않는다")
     void recommend_hugeWishlist_doesNotOverflow() {
         for (int i = 0; i < 500; i++) {
@@ -311,6 +388,7 @@ class CombinationServiceTest {
             CombinationKind kind,
             long paymentAmount,
             long remainingBudget,
+            int belowLowestPriceCount,
             WishlistItemResponse... items) {
         return new CombinationResponse(
                 kind,
@@ -319,6 +397,9 @@ class CombinationServiceTest {
                 remainingBudget,
                 0,
                 0,
+                null,
+                belowLowestPriceCount,
+                null,
                 null,
                 List.of(items).stream()
                         .map(item -> CombinationItemResponse.from(item, item.salePrice()))

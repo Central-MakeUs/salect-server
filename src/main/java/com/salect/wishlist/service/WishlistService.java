@@ -141,14 +141,22 @@ public class WishlistService {
 
     private List<WishlistItemResponse> toResponses(List<WishlistItem> items, Integer grade) {
         UnitPricing unitPricing = gradeDiscountProperties.unitPricingOf(grade);
+        List<WishlistItemResponse> responses =
+                items.stream().map(item -> WishlistItemResponse.from(item, unitPricing)).toList();
         List<PriceComparison> comparisons =
                 priceHistoryService.compareAll(
-                        items.stream().map(WaitingPriceChecks::currentPriceOf).toList());
+                        IntStream.range(0, items.size())
+                                .mapToObj(
+                                        i ->
+                                                WaitingPriceChecks.currentPriceOf(
+                                                        items.get(i), responses.get(i)))
+                                .toList());
         Map<WishlistItem, PriceCheckResponse> priceChecks = waitingPriceChecks.find(items);
         return IntStream.range(0, items.size())
                 .mapToObj(
                         i ->
-                                WishlistItemResponse.from(items.get(i), unitPricing)
+                                responses
+                                        .get(i)
                                         .withPriceRecords(
                                                 comparisons.get(i), priceChecks.get(items.get(i))))
                 .toList();

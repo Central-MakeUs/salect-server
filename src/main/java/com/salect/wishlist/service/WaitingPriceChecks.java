@@ -6,6 +6,7 @@ import com.salect.product.service.PriceCheckService;
 import com.salect.product.service.ProductPrice;
 import com.salect.wishlist.domain.WishlistItem;
 import com.salect.wishlist.dto.PriceCheckResponse;
+import com.salect.wishlist.dto.WishlistItemResponse;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,7 +46,9 @@ class WaitingPriceChecks {
         return priceChecks;
     }
 
-    static CurrentPrice currentPriceOf(WishlistItem item) {
-        return new CurrentPrice(item.getProduct().getId(), item.getSalePrice(), item.getPricedAt());
+    /** response는 item으로 만든 응답이다. */
+    static CurrentPrice currentPriceOf(WishlistItem item, WishlistItemResponse response) {
+        return new CurrentPrice(
+                item.getProduct().getId(), response.comparedPrice(), item.getPricedAt());
     }
 }

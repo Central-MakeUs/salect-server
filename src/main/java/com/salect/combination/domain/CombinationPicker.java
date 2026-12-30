@@ -34,7 +34,7 @@ public class CombinationPicker {
                     .thenComparing(BY_PRICE);
 
     private static final Comparator<Combination> BY_CATEGORY =
-            Comparator.comparingLong(CombinationPicker::categoryCount).thenComparing(BY_PRICE);
+            Comparator.comparingInt(Combination::categoryCount).thenComparing(BY_PRICE);
 
     private final CartDiscount discount;
 
@@ -77,10 +77,6 @@ public class CombinationPicker {
             }
         }
         return best;
-    }
-
-    private static long categoryCount(Combination combination) {
-        return combination.items().stream().map(CombinationItem::category).distinct().count();
     }
 
     private List<CombinationItem> pickByCount(

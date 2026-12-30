@@ -81,6 +81,9 @@ class CombinationControllerTest {
                                                         10_000,
                                                         Instant.parse("2026-12-31T14:59:59Z"),
                                                         null),
+                                                3,
+                                                5,
+                                                null,
                                                 List.of(
                                                         new CombinationItemResponse(
                                                                 1L,
@@ -120,6 +123,9 @@ class CombinationControllerTest {
                                              "maxDiscountAmount": 10000,
                                              "validUntil": "2026-12-31T14:59:59Z",
                                              "collectedAt": null},
+                                           "belowLowestPriceCount": 3,
+                                           "itemCountAfterCouponEnds": 5,
+                                           "categoryCountAfterCouponEnds": null,
                                            "items": [{"wishlistItemId": 1, "brand": null,
                                              "name": "상품", "category": "OUTER",
                                              "salePrice": 159000, "couponPrice": 152000,

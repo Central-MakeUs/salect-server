@@ -73,6 +73,16 @@ record CombinationInput(
                 .toList();
     }
 
+    /** 조합에 담은 상품 중 지금 가격이 기록된 최저가보다 싼 상품 수. */
+    int countBelowLowestPrice(Combination combination) {
+        Set<Long> ids =
+                combination.items().stream().map(CombinationItem::id).collect(Collectors.toSet());
+        return (int)
+                findRemaining(ids).stream()
+                        .filter(WishlistItemResponse::hasPriceBelowLowest)
+                        .count();
+    }
+
     private CombinationItem toCombinationItem(WishlistItemResponse item) {
         return CombinationItem.of(
                 item.id(),

@@ -17,6 +17,11 @@ public record Combination(List<CombinationItem> items, CartPrice price) {
                         cart.coupon()));
     }
 
+    /** 서로 다른 분류의 수. */
+    int categoryCount() {
+        return (int) items.stream().map(CombinationItem::category).distinct().count();
+    }
+
     /** 상품별 추가 할인 예상가. items와 순서가 같고, 합은 예상 결제 금액과 같다. */
     public List<Integer> expectedPrices() {
         int[] unitPrices = items.stream().mapToInt(CombinationItem::unitPrice).toArray();

@@ -87,6 +87,9 @@ class CombinationFlowTest {
                         .andExpect(ids(0, bag, cap, top))
                         .andExpect(jsonPath("$.combinations[0].paymentAmount").value(100_000))
                         .andExpect(jsonPath("$.combinations[0].cartCoupon.minCount").value(3))
+                        // 기록된 최저가 60,000원보다 싼 TOP은 첫 조합에만 있다
+                        .andExpect(jsonPath("$.combinations[0].belowLowestPriceCount").value(1))
+                        .andExpect(jsonPath("$.combinations[1].belowLowestPriceCount").value(0))
                         // 수와 할인액이 같으면 덜 내는 쪽
                         .andExpect(ids(1, bag, cap, shoes))
                         .andExpect(jsonPath("$.combinations[1].paymentAmount").value(95_000))
@@ -172,6 +175,38 @@ class CombinationFlowTest {
         addDistinctOwnedCoupons();
 
         assertFast();
+    }
+
+    @Test
+    @DisplayName("상품 500개에서 두 목적의 행사 쿠폰이 서로 다른 때에 끝나 두 번 다시 계산해도 1초 안에 끝난다")
+    void recommendations_fullWishlistAfterCouponEnds_isFast() throws Exception {
+        jdbc.update("update users set musinsa_grade = 7, budget = 10000000 where id = ?", userId);
+        for (int i = 0; i < 499; i++) {
+            addItem(userId, "TOP", 90_001 + 37 * i, false);
+        }
+        addItem(userId, "SHOES", 75_000_000, false);
+        addEndingCoupon("count", 1_000_000, null, 50, 1);
+        addEndingCoupon("variety", 73_000_000, 75_000_000, null, 2);
+        addDistinctOwnedCoupons();
+
+        assertFast();
+        assertCountsAfterCouponEnds();
+    }
+
+    @Test
+    @DisplayName("모든 조합을 보는 상품 20개에서 두 번 다시 계산해도 1초 안에 끝난다")
+    void recommendations_exhaustiveSearchAfterCouponEnds_isFast() throws Exception {
+        jdbc.update("update users set musinsa_grade = 7, budget = 300000 where id = ?", userId);
+        for (int i = 0; i < 19; i++) {
+            addItem(userId, "TOP", 20_100 + 3_700 * i, false);
+        }
+        addItem(userId, "SHOES", 1_250_000, false);
+        addEndingCoupon("count", 70_000, null, 8, 1);
+        addEndingCoupon("variety", 1_190_000, 1_250_000, null, 2);
+        addDistinctOwnedCoupons();
+
+        assertFast();
+        assertCountsAfterCouponEnds();
     }
 
     @Test
@@ -261,6 +296,29 @@ class CombinationFlowTest {
                             jsonPath(schemas + "SampleCombinationResponse.properties." + property)
                                     .doesNotExist());
         }
+        for (String property :
+                new String[] {"itemCountAfterCouponEnds", "categoryCountAfterCouponEnds"}) {
+            docs.andExpect(
+                    jsonPath(schemas + "CombinationResponse.properties." + property + ".type")
+                            .value(containsInAnyOrder("integer", "null")));
+        }
+        for (String property :
+                new String[] {
+                    "belowLowestPriceCount",
+                    "itemCountAfterCouponEnds",
+                    "categoryCountAfterCouponEnds"
+                }) {
+            docs.andExpect(jsonPath(operation + ".description").value(containsString(property)));
+            for (String schema :
+                    new String[] {
+                        "CombinationPreviewResponse",
+                        "SampleCombinationResponse",
+                        "SavedCombinationResponse"
+                    }) {
+                docs.andExpect(
+                        jsonPath(schemas + schema + ".properties." + property).doesNotExist());
+            }
+        }
         docs.andExpect(
                 jsonPath(schemas + "CombinationResponse" + ".properties.cartCoupon.oneOf[1].type")
                         .value("null"));
@@ -275,6 +333,16 @@ class CombinationFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("RECOMMENDED"));
         assertThat(Duration.between(start, Instant.now())).isLessThan(Duration.ofSeconds(1));
+    }
+
+    /** 최다 구매와 최다 종류의 쿠폰이 달라 실제로 두 번 다시 계산했는지 본다. SHOES는 뒤의 쿠폰이 있어야 담을 수 있다. */
+    private void assertCountsAfterCouponEnds() throws Exception {
+        recommend(userId)
+                .andExpect(jsonPath("$.combinations[1].cartCoupon.minCount").isNumber())
+                .andExpect(jsonPath("$.combinations[1].itemCountAfterCouponEnds").isNumber())
+                .andExpect(jsonPath("$.combinations[2].cartCoupon.minAmount").isNumber())
+                .andExpect(jsonPath("$.combinations[2].cartCoupon.source").value("EVENT"))
+                .andExpect(jsonPath("$.combinations[2].categoryCountAfterCouponEnds").value(1));
     }
 
     private static ResultMatcher ids(int index, long... ids) {
@@ -344,6 +412,20 @@ class CombinationFlowTest {
                 code,
                 minCount,
                 discountAmount);
+    }
+
+    private void addEndingCoupon(
+            String code, int discountAmount, Integer minAmount, Integer minCount, int daysLeft) {
+        jdbc.update(
+                "insert into cart_coupons (event_id, code, min_amount, min_count, discount_amount,"
+                        + " is_stackable, valid_from, valid_until, collected_at, created_at, updated_at)"
+                        + " select id, ?, ?, ?, ?, true, starts_at, now() + ? * interval '1 day',"
+                        + " now(), now(), now() from events",
+                code,
+                minAmount,
+                minCount,
+                discountAmount,
+                daysLeft);
     }
 
     /** 최소 주문 금액이 클수록 많이 깎아, 어느 것도 다른 쿠폰보다 항상 유리하지는 않은 보유 쿠폰 100장. */

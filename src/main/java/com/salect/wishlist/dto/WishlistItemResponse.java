@@ -37,6 +37,17 @@ public record WishlistItemResponse(
                                         + " 회원이 이름을 고쳐도 바뀌지 않는다.")
                 String colorName) {
 
+    /** 가격 기록과 비교하는 지금 가격. 비교 결과를 구할 때와 그 결과를 읽을 때 같은 가격을 보도록 여기에서만 정한다. */
+    public int comparedPrice() {
+        return salePrice;
+    }
+
+    /** 비교한 가격이 기록된 최저가보다 싼지. 할인율은 반올림한 값이라 쓰지 않는다. 가격 기록이 부족하면 false다. */
+    public boolean hasPriceBelowLowest() {
+        Integer lowestPrice = priceComparison.lowestPrice();
+        return lowestPrice != null && comparedPrice() < lowestPrice;
+    }
+
     /** priceCheck는 확인을 기다리는 가격이 아니면 null이다. */
     public WishlistItemResponse withPriceRecords(
             PriceComparison comparison, PriceCheckResponse priceCheck) {
