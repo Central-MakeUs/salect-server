@@ -17,7 +17,6 @@ import com.salect.purchase.repository.PurchaseRepository;
 import com.salect.user.repository.UserRepository;
 import com.salect.user.service.UserService;
 import java.time.Clock;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -112,11 +111,9 @@ public class PurchaseService {
 
     private void answer(Purchase purchase, PurchaseAnswer answer) {
         boolean isEndingBudget = isEndingBudget(purchase);
-        Instant now = clock.instant();
-        purchase.answer(answer, now);
+        purchase.answer(answer, clock.instant());
         if (isEndingBudget) {
             userService.endBudget(purchase.getUserId());
-            purchaseRepository.hideUnansweredPrompts(purchase.getUserId(), purchase.getId(), now);
         }
     }
 

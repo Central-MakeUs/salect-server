@@ -3,7 +3,6 @@ package com.salect.purchase.repository;
 import com.salect.combination.domain.SavedCombinationKind;
 import com.salect.purchase.domain.AnsweredTime;
 import com.salect.purchase.domain.Purchase;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -45,14 +44,6 @@ public interface PurchaseRepository extends JpaRepository<Purchase, Long> {
                     + " from Purchase p where p.userId = :userId and p.answer is not null"
                     + " order by p.answeredAt, p.id")
     List<AnsweredTime> findAnsweredTimes(Long userId);
-
-    /** 이 기록을 뺀, 답하지 않은 기록의 팝업을 모두 숨긴다. */
-    @Modifying
-    @Query(
-            "update Purchase p set p.isPromptHidden = true, p.updatedAt = :now"
-                    + " where p.userId = :userId and p.answer is null and p.isPromptHidden = false"
-                    + " and p.id <> :exceptId")
-    void hideUnansweredPrompts(Long userId, Long exceptId, Instant now);
 
     /** 답하지 않은 기록을 최근에 간 순으로 keepCount개만 남긴다. */
     @Modifying

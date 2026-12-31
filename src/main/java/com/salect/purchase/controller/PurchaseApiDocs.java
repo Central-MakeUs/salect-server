@@ -69,8 +69,7 @@ public interface PurchaseApiDocs {
                     - 예산이 끝나 내 정보의 budget과 budgetUpdatedAt이 null이 된다. 이 응답의 budget은 구매하러 갈 때의
                       예산이라 그대로다. 내 정보의 budget이 null이면 예산을 정하기 전 상태로 보여 준다. 추천 조합 조회의
                       status도 BUDGET_REQUIRED가 된다.
-                    - 답하지 않은 다른 기록의 isPromptHidden이 모두 true로 바뀐다. 앱이 목록을 가지고 있으면 다시 조회한다.
-                    - 위시리스트와 저장한 조합은 바뀌지 않는다.
+                    - 답하지 않은 다른 기록은 그대로 남아 따로 묻는다. 위시리스트와 저장한 조합도 바뀌지 않는다.
 
                     구매하러 간 뒤에 다른 기록에 답해 그때의 예산이 이미 끝났으면, 처음 답해도 answer와 answeredAt만 저장한다.
                     그 뒤 새로 정한 예산과 다른 기록은 그대로다. 그래서 답한 뒤에는 budget을 바로 비우지 말고 내 정보를 다시

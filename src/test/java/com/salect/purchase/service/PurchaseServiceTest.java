@@ -222,11 +222,11 @@ class PurchaseServiceTest {
 
     @ParameterizedTest
     @EnumSource(PurchaseAnswer.class)
-    @DisplayName("처음 답하면 답과 시각을 남기고 예산을 끝내며, 내 다른 미응답 기록만 더 묻지 않는다")
-    void answer_first_endsBudgetAndHidesOthers(PurchaseAnswer answer) {
+    @DisplayName("처음 답하면 답과 시각을 남기고 예산을 끝내며, 답하지 않은 다른 기록은 그대로 따로 묻는다")
+    void answer_first_endsBudgetAndKeepsOthers(PurchaseAnswer answer) {
         List<Long> items = addItems(2);
         Long answered = save(CUSTOM, items.get(0)).id();
-        Long other = save(CUSTOM, items.get(1)).id();
+        PurchaseResponse other = save(CUSTOM, items.get(1));
         service.save(otherUserId, CUSTOM, List.of(addItem(otherUserId, 10_000)));
         clock.advance(Duration.ofHours(1));
 
@@ -239,13 +239,9 @@ class PurchaseServiceTest {
         assertThat(response.items()).hasSize(1);
         assertThat(userService.getMe(userId).budget()).isNull();
         assertThat(userService.getMe(userId).budgetUpdatedAt()).isNull();
-        assertThat(unansweredIds()).containsExactly(other);
-        assertThat(unanswered().getFirst().isPromptHidden()).isTrue();
-        assertThat(unanswered().getFirst().answer()).isNull();
-
+        assertThat(other.isPromptHidden()).isFalse();
+        assertThat(unanswered()).containsExactly(other);
         assertThat(userService.getBudget(otherUserId)).isEqualTo(100_000);
-        assertThat(service.getUnanswered(otherUserId).purchases().getFirst().isPromptHidden())
-                .isFalse();
         assertThat(count("wishlist_items")).isEqualTo(3);
     }
 
