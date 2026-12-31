@@ -9,6 +9,7 @@ import com.salect.terms.service.TermsService;
 import com.salect.user.domain.User;
 import com.salect.user.dto.UserResponse;
 import com.salect.user.repository.UserRepository;
+import java.time.Clock;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final SocialAccountService socialAccountService;
     private final TermsService termsService;
+    private final Clock clock;
 
     // 탈퇴는 한 번에 커밋되므로, 회원을 마지막에 확인하면 먼저 읽은 값이 탈퇴로 빠진 값이 아님을 잠그지 않고도 알 수 있다
     public UserResponse getMe(Long userId) {
@@ -50,8 +52,14 @@ public class UserService {
     @Transactional
     public UserResponse changeBudget(Long userId, int budget) {
         User user = orUnauthorized(userRepository.findByIdForUpdate(userId));
-        user.changeBudget(budget);
+        user.changeBudget(budget, clock.instant());
         return UserResponse.of(user, findProvider(userId));
+    }
+
+    /** 정한 예산을 비운다. 정하지 않았으면 그대로다. */
+    @Transactional
+    public void endBudget(Long userId) {
+        orUnauthorized(userRepository.findByIdForUpdate(userId)).endBudget();
     }
 
     /** musinsaGrade가 null이면 선택하지 않은 상태로 되돌린다. */

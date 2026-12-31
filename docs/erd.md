@@ -1,6 +1,6 @@
 # ERD
 
-`src/main/resources/db/migration`의 V1~V22를 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
+`src/main/resources/db/migration`의 V1~V23를 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
 
 - 시각은 모두 `timestamptz`(UTC)다.
 - 정확한 제약과 인덱스는 마이그레이션 파일이 기준이다.
@@ -18,6 +18,7 @@ erDiagram
         boolean is_demo "심사용 데모 회원"
         smallint musinsa_grade "무신사 등급 1~9. null 가능"
         integer budget "예산(원). null 가능"
+        timestamptz budget_updated_at "예산을 마지막으로 바꾼 시각. null 가능"
         boolean is_recombination_notification_enabled
         boolean is_coupon_deadline_notification_enabled
         varchar(100) name "메뉴에 보여 줄 이름. null 가능"
@@ -60,6 +61,7 @@ erDiagram
 - 회원 한 명이 여러 소셜 계정, 약관 동의, 로그인 토큰, 알림 받을 기기를 가질 수 있는 구조다.
 - `social_accounts`는 (`provider`, `provider_user_id`), `terms_agreements`는 (`user_id`, `type`, `version`)이 유일하다.
 - 토큰은 원문 대신 해시만 저장한다.
+- `budget_updated_at`은 예산 값이 바뀔 때만 바뀐다. 예산이 없거나, 이 컬럼이 생기기 전에 정한 예산이면 null이다.
 
 ## 상품 · 위시리스트 · 가격 기록
 
@@ -183,6 +185,49 @@ erDiagram
 - 어떤 상품을 골랐는지만 저장하고, 금액은 볼 때마다 지금 가격·쿠폰·등급으로 다시 계산한다.
 - `saved_combination_items`는 (`saved_combination_id`, `wishlist_item_id`)가 유일하다.
 - 위시리스트에서 상품을 지우면 조합에서도 빠진다(`on delete cascade`). 남은 행이 `item_count`보다 적으면 빠진 상품이 있다는 뜻이다. 상품이 모두 빠진 조합은 없는 것으로 보고 다음 저장 때 지운다.
+- 회원을 지우면 함께 지워진다(`on delete cascade`).
+
+## 구매 기록
+
+```mermaid
+erDiagram
+    users ||--o{ purchases : ""
+    purchases ||--o{ purchase_items : ""
+    wishlist_items |o--o{ purchase_items : ""
+    purchases {
+        bigint id PK
+        bigint user_id FK
+        varchar(20) kind "MAX_DISCOUNT, MAX_COUNT, VARIETY, MUST_BUY_ONLY, CUSTOM"
+        integer budget "구매하러 갈 때의 예산(원). null 가능"
+        bigint payment_amount "그때의 예상 결제 금액"
+        bigint saved_amount "그때의 아낀 금액"
+        timestamptz went_at "마지막으로 구매하러 간 시각"
+        varchar(20) answer "AS_PLANNED, DIFFERENT. 답하지 않았으면 null"
+        timestamptz answered_at "처음 답한 시각. null 가능"
+        boolean is_prompt_hidden "팝업으로 더 묻지 않을지"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    purchase_items {
+        bigint id PK
+        bigint purchase_id FK
+        bigint wishlist_item_id FK "위시리스트에서 지웠으면 null"
+        varchar(100) brand "null 가능"
+        varchar(200) name "그때 보이던 이름"
+        varchar(20) category "1단계 분류"
+        integer sale_price
+        integer coupon_price "null 가능"
+        integer expected_price "추가 할인 예상가"
+        boolean is_must_buy "고정 상품"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+```
+
+- 구매하러 간 조합이다. 저장한 조합과 달리 금액과 상품을 그때 값으로 남긴다. 이유는 [ADR 0009](adr/0009-purchase-snapshot.md)에 있다.
+- `answer`와 `answered_at`은 함께 있거나 함께 null이다. 처음 답하면 `users.budget`을 비운다. 구매하러 간 뒤 다른 기록의 답으로 예산이 이미 끝났으면 비우지 않는다.
+- 답하지 않은 기록은 회원마다 최근 20개까지만 둔다. 같은 `kind`와 상품의 답하지 않은 기록은 하나뿐이고, 회원 행을 잠그고 확인한다.
+- 위시리스트에서 상품을 지우면 `wishlist_item_id`만 null이 된다(`on delete set null`).
 - 회원을 지우면 함께 지워진다(`on delete cascade`).
 
 ## 행사 · 장바구니 쿠폰

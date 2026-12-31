@@ -44,6 +44,9 @@ public enum ErrorCode {
     // ===== 저장한 조합 (B) =====
     SAVED_COMBINATION_NOT_FOUND(HttpStatus.NOT_FOUND, "B001", "저장한 조합을 찾을 수 없습니다."),
     SAVED_COMBINATION_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "B002", "조합은 10개까지 저장할 수 있습니다."),
+
+    // ===== 구매 기록 (G) =====
+    PURCHASE_NOT_FOUND(HttpStatus.NOT_FOUND, "G001", "구매 기록을 찾을 수 없습니다."),
     ;
 
     private final HttpStatus status;

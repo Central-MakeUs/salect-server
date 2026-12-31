@@ -5,6 +5,7 @@ import com.salect.auth.service.SocialIdentity;
 import com.salect.combination.service.SavedCombinationService;
 import com.salect.coupon.service.OwnedCouponService;
 import com.salect.notification.service.UserDeviceService;
+import com.salect.purchase.service.PurchaseService;
 import com.salect.terms.service.TermsService;
 import com.salect.user.domain.User;
 import com.salect.user.repository.UserRepository;
@@ -24,6 +25,7 @@ public class UserDeletionService {
     private final CredentialService credentialService;
     private final TermsService termsService;
     private final SavedCombinationService savedCombinationService;
+    private final PurchaseService purchaseService;
     private final WishlistService wishlistService;
     private final UserDeviceService userDeviceService;
     private final OwnedCouponService ownedCouponService;
@@ -38,6 +40,7 @@ public class UserDeletionService {
         credentialService.deleteAll(userId, unlinkFailures);
         termsService.deleteAgreements(userId);
         savedCombinationService.deleteAll(userId);
+        purchaseService.deleteAll(userId);
         wishlistService.deleteAll(userId);
         userDeviceService.deleteAll(userId);
         ownedCouponService.deleteAll(userId);

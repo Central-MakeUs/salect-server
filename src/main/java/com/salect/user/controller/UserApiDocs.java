@@ -28,12 +28,18 @@ public interface UserApiDocs {
                     가입한 소셜 계정의 제공자와 이름, 내 설정을 준다. 필드는 항상 있고, 값이 없으면 null이다.
                     name은 가입할 때 받은 이름이고, 받지 못했거나 데모 회원이면 null이다.
                     provider는 데모 회원만 null이고, musinsaGrade와 budget은 정하지 않았으면 null이다.
+                    구매 기록에 답해 예산이 끝나도 budget이 null로 돌아간다.
+                    budgetUpdatedAt은 예산을 마지막으로 바꾼 시각이다. budget이 null이면 null이고, 이 값이 생기기 전에 정한
+                    예산은 언제 바꿨는지 몰라 budget이 있어도 null이다.
                     notificationSettings는 null이 아니고, 바꾸지 않았으면 두 값 모두 true다.""")
     UserResponse getMe(Long userId);
 
     @Operation(
             summary = "예산 저장",
-            description = "budget은 필수이고 1~100000000 정수(원)다. 비울 수 없다. 바뀐 내 정보를 준다.")
+            description =
+                    """
+                    budget은 필수이고 1~100000000 정수(원)다. 비울 수 없다. 바뀐 내 정보를 준다.
+                    지금 예산과 같은 값을 보내면 budgetUpdatedAt은 바뀌지 않는다.""")
     @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE})
     UserResponse changeBudget(Long userId, BudgetUpdateRequest request);
 

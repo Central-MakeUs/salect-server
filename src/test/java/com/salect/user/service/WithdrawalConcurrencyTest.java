@@ -26,6 +26,10 @@ import com.salect.global.security.SocialAuthorizationRevoker;
 import com.salect.global.security.SocialIdTokenVerifier;
 import com.salect.global.security.SocialUnlinker;
 import com.salect.notification.service.UserDeviceService;
+import com.salect.purchase.domain.PurchaseAnswer;
+import com.salect.purchase.dto.PurchaseUpdateRequest;
+import com.salect.purchase.service.PurchaseResult;
+import com.salect.purchase.service.PurchaseService;
 import com.salect.support.Concurrently;
 import com.salect.support.ServiceDbTest;
 import com.salect.wishlist.dto.WishlistAddItemRequest;
@@ -75,6 +79,7 @@ class WithdrawalConcurrencyTest {
     @Autowired private WishlistService wishlistService;
     @Autowired private OwnedCouponService ownedCouponService;
     @Autowired private SavedCombinationService savedCombinationService;
+    @Autowired private PurchaseService purchaseService;
     @Autowired private UserService userService;
     @Autowired private LogoutService logoutService;
     @Autowired private UserDeviceService userDeviceService;
@@ -435,6 +440,49 @@ class WithdrawalConcurrencyTest {
         assertNothingLeft();
     }
 
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 구매 기록은 기다렸다가 A001로 끝난다")
+    void savePurchase_duringWithdrawal_isUnauthorized(Progress progress) throws Exception {
+        addToWishlist();
+
+        Object result = runDuringDeletion(progress, this::savePurchase);
+
+        assertErrorCode(result, ErrorCode.UNAUTHORIZED);
+        assertNothingLeft();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Progress.class)
+    @DisplayName("탈퇴하는 중에 온 구매 기록의 답은 기다렸다가 A001로 끝난다")
+    void answerPurchase_duringWithdrawal_isUnauthorized(Progress progress) throws Exception {
+        addToWishlist();
+        Long purchaseId = savePurchase().purchase().id();
+
+        Object result =
+                runDuringDeletion(
+                        progress,
+                        () ->
+                                purchaseService.update(
+                                        userId,
+                                        purchaseId,
+                                        new PurchaseUpdateRequest(
+                                                PurchaseAnswer.AS_PLANNED, null)));
+
+        assertErrorCode(result, ErrorCode.UNAUTHORIZED);
+        assertNothingLeft();
+    }
+
+    @Test
+    @DisplayName("구매 기록이 커밋되기 전에 탈퇴하면, 막 남긴 기록까지 지워진다")
+    void withdraw_duringSavePurchase_leavesNoPurchase() throws Exception {
+        addToWishlist();
+
+        withdrawBeforeCommitOf(this::savePurchase);
+
+        assertNothingLeft();
+    }
+
     @RepeatedTest(10)
     @DisplayName("탈퇴 두 건, 재발급, 로그인이 한꺼번에 와도 오류와 남는 토큰이 없다")
     void withdraw_manyConcurrentRequests_leavesNothing() throws Exception {
@@ -553,6 +601,11 @@ class WithdrawalConcurrencyTest {
         return savedCombinationService.save(userId, SavedCombinationKind.CUSTOM, List.of(itemId));
     }
 
+    private PurchaseResult savePurchase() {
+        Long itemId = jdbc.queryForObject("select max(id) from wishlist_items", Long.class);
+        return purchaseService.save(userId, SavedCombinationKind.CUSTOM, List.of(itemId));
+    }
+
     /** 담은 가격이 아직 기록되지 않고 확인을 기다리는 상황을 만든다. */
     private Long addWaitingItem() {
         addToWishlist();
@@ -586,7 +639,9 @@ class WithdrawalConcurrencyTest {
                                 "user_devices",
                                 "owned_coupons",
                                 "saved_combinations",
-                                "saved_combination_items"))
+                                "saved_combination_items",
+                                "purchases",
+                                "purchase_items"))
                 .allSatisfy(table -> assertThat(count(table)).as(table).isZero());
     }
 
