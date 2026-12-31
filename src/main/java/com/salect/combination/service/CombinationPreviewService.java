@@ -13,7 +13,7 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-/** 회원이 고른 상품들의 예상 금액을 계산한다. 계산은 트랜잭션 밖에서 하고 결과를 저장하지 않는다. */
+/** 회원이 고른 상품들의 예상 금액을 계산한다. 결과를 저장하지 않고, 트랜잭션도 직접 열지 않는다. 구매 기록처럼 트랜잭션 안에서 부르면 그 안에서 읽고 계산한다. */
 @Service
 @RequiredArgsConstructor
 public class CombinationPreviewService {

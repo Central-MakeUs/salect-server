@@ -7,6 +7,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.Instant;
 import lombok.Getter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -40,6 +41,9 @@ public class User extends BaseTimeEntity {
     /** 예산(원). 정하지 않았으면 null이다. */
     private Integer budget;
 
+    /** 예산을 마지막으로 바꾼 시각. 예산이 없거나 언제 바꿨는지 모르는 옛 예산이면 null이다. */
+    private Instant budgetUpdatedAt;
+
     @Column(nullable = false)
     private boolean isRecombinationNotificationEnabled = true;
 
@@ -69,7 +73,18 @@ public class User extends BaseTimeEntity {
         this.isCouponDeadlineNotificationEnabled = couponDeadline;
     }
 
-    public void changeBudget(int budget) {
+    /** 지금 예산과 같으면 바꾼 시각도 그대로 둔다. */
+    public void changeBudget(int budget, Instant now) {
+        if (this.budget != null && this.budget == budget) {
+            return;
+        }
         this.budget = budget;
+        this.budgetUpdatedAt = now;
+    }
+
+    /** 예산을 정하기 전 상태로 되돌린다. */
+    public void endBudget() {
+        this.budget = null;
+        this.budgetUpdatedAt = null;
     }
 }

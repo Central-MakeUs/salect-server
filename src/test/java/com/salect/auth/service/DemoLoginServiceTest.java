@@ -17,6 +17,7 @@ import com.salect.global.security.SocialIdTokenVerifier;
 import com.salect.global.security.SocialUnlinker;
 import com.salect.notification.service.UserDeviceService;
 import com.salect.product.service.ProductService;
+import com.salect.purchase.service.PurchaseService;
 import com.salect.support.MutableClock;
 import com.salect.support.ServiceDbTest;
 import com.salect.terms.service.TermsService;
@@ -296,6 +297,7 @@ class DemoLoginServiceTest {
                 OwnedCouponService.class,
                 CartCouponService.class,
                 SavedCombinationService.class,
+                PurchaseService.class,
                 ProductService.class,
                 UserDeviceService.class
             })

@@ -274,17 +274,26 @@ class UserSettingsFlowTest {
     private static void expectMe(
             ResultActions response, String provider, Integer musinsaGrade, Integer budget)
             throws Exception {
-        response.andExpect(status().isOk())
-                .andExpect(
-                        content()
-                                .json(
-                                        """
+        response.andExpect(status().isOk());
+        String budgetUpdatedAt = read(response, "$.budgetUpdatedAt");
+        assertThat(budgetUpdatedAt == null).isEqualTo(budget == null);
+        response.andExpect(
+                content()
+                        .json(
+                                """
                                         {"provider": %s, "name": null, "musinsaGrade": %s, "budget": %s,
+                                         "budgetUpdatedAt": %s,
                                          "notificationSettings":
                                            {"recombination": true, "couponDeadline": true}}
                                         """
-                                                .formatted(provider, musinsaGrade, budget),
-                                        JsonCompareMode.STRICT));
+                                        .formatted(
+                                                provider,
+                                                musinsaGrade,
+                                                budget,
+                                                budgetUpdatedAt == null
+                                                        ? null
+                                                        : "\"" + budgetUpdatedAt + "\""),
+                                JsonCompareMode.STRICT));
     }
 
     private static void expectUnauthorized(ResultActions response) throws Exception {

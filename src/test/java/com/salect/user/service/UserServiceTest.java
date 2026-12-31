@@ -13,12 +13,15 @@ import com.salect.global.security.SocialAuthorizationRevoker;
 import com.salect.global.security.SocialIdTokenVerifier;
 import com.salect.global.security.SocialUnlinker;
 import com.salect.support.Concurrently;
+import com.salect.support.MutableClock;
 import com.salect.support.ServiceDbTest;
 import com.salect.terms.service.TermsService;
 import com.salect.user.domain.User;
 import com.salect.user.dto.NotificationSettingsResponse;
 import com.salect.user.dto.UserResponse;
 import com.salect.user.repository.UserRepository;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -45,9 +48,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import({WithdrawalServiceTest.Services.class, JwtConfig.class})
 class UserServiceTest {
 
+    private static final Instant NOW = Instant.parse("2026-12-30T05:12:00Z");
+
     @Autowired private UserService userService;
     @Autowired private UserDeletionService userDeletionService;
     @Autowired private UserRepository userRepository;
+    @Autowired private MutableClock clock;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate transactionTemplate;
     @MockitoSpyBean private SocialAccountService socialAccountService;
@@ -60,6 +66,7 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
+        clock.set(NOW);
         userId = insertUser();
     }
 
@@ -92,6 +99,44 @@ class UserServiceTest {
         assertThat(changed).isEqualTo(response(3, 300_000, true, true));
         assertThat(userService.getMe(userId)).isEqualTo(changed);
         assertThat(userService.getMe(otherUserId)).isEqualTo(response(null, null, true, true));
+    }
+
+    @Test
+    @DisplayName("예산을 바꾼 시각은 값이 바뀔 때만 바뀌고, 같은 예산이나 다른 설정을 저장하면 그대로다")
+    void changeBudget_updatedAt_changesOnlyWithValue() {
+        userService.changeBudget(userId, 300_000);
+        clock.advance(Duration.ofDays(1));
+
+        assertThat(userService.changeBudget(userId, 300_000).budgetUpdatedAt()).isEqualTo(NOW);
+        assertThat(userService.changeMusinsaGrade(userId, 3).budgetUpdatedAt()).isEqualTo(NOW);
+        assertThat(userService.changeBudget(userId, 200_000).budgetUpdatedAt())
+                .isEqualTo(NOW.plus(Duration.ofDays(1)));
+        assertThat(userService.getMe(userId).budgetUpdatedAt())
+                .isEqualTo(NOW.plus(Duration.ofDays(1)));
+    }
+
+    @Test
+    @DisplayName("언제 바꿨는지 모르는 옛 예산은 시각이 null이고, 같은 값을 다시 저장해도 null이다")
+    void changeBudget_unknownUpdatedAt_staysNull() {
+        jdbc.update("update users set budget = 300000 where id = ?", userId);
+
+        assertThat(userService.getMe(userId).budgetUpdatedAt()).isNull();
+        assertThat(userService.changeBudget(userId, 300_000).budgetUpdatedAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("예산을 끝내면 예산과 바꾼 시각만 null이 되고, 다시 정하면 그때 시각이 된다")
+    void endBudget_clearsBudgetOnly() {
+        Long otherUserId = insertUser();
+        userService.changeBudget(otherUserId, 100_000);
+        userService.changeBudget(userId, 300_000);
+        userService.changeMusinsaGrade(userId, 3);
+
+        userService.endBudget(userId);
+
+        assertThat(userService.getMe(userId)).isEqualTo(response(3, null, true, true));
+        assertThat(userService.getMe(otherUserId)).isEqualTo(response(null, 100_000, true, true));
+        assertThat(userService.changeBudget(userId, 300_000).budgetUpdatedAt()).isEqualTo(NOW);
     }
 
     @ParameterizedTest
@@ -168,6 +213,12 @@ class UserServiceTest {
                 Named.of("내 정보 조회", UserService::getMe),
                 Named.of("동의 내역 조회", UserService::getTermsAgreements),
                 Named.of("예산 저장", (service, id) -> service.changeBudget(id, 300_000)),
+                Named.of(
+                        "예산 끝내기",
+                        (service, id) -> {
+                            service.endBudget(id);
+                            return "done";
+                        }),
                 Named.of("등급 저장", (service, id) -> service.changeMusinsaGrade(id, 3)),
                 Named.of(
                         "알림 설정 저장",
@@ -221,6 +272,7 @@ class UserServiceTest {
                 null,
                 musinsaGrade,
                 budget,
+                budget == null ? null : NOW,
                 new NotificationSettingsResponse(recombination, couponDeadline));
     }
 
