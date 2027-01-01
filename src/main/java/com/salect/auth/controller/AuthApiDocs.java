@@ -59,6 +59,13 @@ public interface AuthApiDocs {
             description =
                     """
                     동의한 약관만 agreements에 담아 보낸다. 20개까지이고, 넘으면 fieldErrors 없이 C001이다.
+                    버전은 약관 목록 조회에서 받은 값을 그대로 보낸다.
+
+                    - SERVICE, AGE_OVER_14: 필수다. 빠지면 U001이다.
+                    - BENEFIT_NOTIFICATION: 선택이다. 있으면 혜택 알림(광고) 수신에 동의한 것이고, 없으면 동의하지 않은 것이다.
+                    - PRIVACY: 동의를 받지 않는 항목이다. 보내면 U001이다.
+
+                    보낸 약관의 버전이 현재 버전과 다르면 U001이다.
                     C001이나 U001이면 같은 signupToken으로 다시 시도할 수 있다.
 
                     name은 소셜 계정의 이름이고 선택 값이다. 없거나 null이거나 공백뿐이면 이름 없이 가입한다.

@@ -1,6 +1,6 @@
 # ERD
 
-`src/main/resources/db/migration`의 V1~V23를 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
+`src/main/resources/db/migration`의 V1~V24를 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
 
 - 시각은 모두 `timestamptz`(UTC)다.
 - 정확한 제약과 인덱스는 마이그레이션 파일이 기준이다.
@@ -22,6 +22,8 @@ erDiagram
         boolean is_recombination_notification_enabled
         boolean is_coupon_deadline_notification_enabled
         varchar(100) name "메뉴에 보여 줄 이름. null 가능"
+        boolean is_benefit_notification_agreed "혜택 알림(광고) 수신 동의"
+        timestamptz benefit_notification_changed_at "동의나 철회로 마지막에 바뀐 시각. null 가능"
         timestamptz created_at
         timestamptz updated_at
     }
@@ -62,6 +64,8 @@ erDiagram
 - `social_accounts`는 (`provider`, `provider_user_id`), `terms_agreements`는 (`user_id`, `type`, `version`)이 유일하다.
 - 토큰은 원문 대신 해시만 저장한다.
 - `budget_updated_at`은 예산 값이 바뀔 때만 바뀐다. 예산이 없거나, 이 컬럼이 생기기 전에 정한 예산이면 null이다.
+- 혜택 알림에 지금 동의한 상태인지는 `is_benefit_notification_agreed`로 본다. `terms_agreements`에는 동의한 버전과 그 버전에 처음 동의한 시각이 남고, 철회해도 지우지 않는다. 같은 버전에 다시 동의한 시각은 `benefit_notification_changed_at`으로 안다.
+- `terms_agreements`의 `PRIVACY`는 예전에 받은 동의다. 지금은 받지 않는다.
 
 ## 상품 · 위시리스트 · 가격 기록
 

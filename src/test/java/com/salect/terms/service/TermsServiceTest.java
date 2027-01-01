@@ -2,6 +2,7 @@ package com.salect.terms.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
@@ -12,6 +13,7 @@ import com.salect.terms.dto.TermsAgreementRequest;
 import com.salect.terms.dto.TermsAgreementResponse;
 import com.salect.terms.dto.TermsResponse;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,8 +23,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -42,39 +42,84 @@ class TermsServiceTest {
     }
 
     @Test
-    @DisplayName("현재 약관은 필수 두 종류다")
-    void getCurrentTerms_returnsTwoRequiredTerms() {
-        List<TermsResponse> terms = termsService.getCurrentTerms();
-
-        assertThat(terms)
-                .extracting(TermsResponse::type)
-                .containsExactly(TermsType.SERVICE, TermsType.PRIVACY);
-        assertThat(terms).allMatch(TermsResponse::required);
-        assertThat(terms.getFirst().version()).isEqualTo("1");
-        assertThat(terms.getFirst().title()).isEqualTo("이용약관");
-        assertThat(terms.getFirst().url()).startsWith("https://");
+    @DisplayName("현재 약관을 화면 순서대로 주고, 필수인지와 동의를 받는지, 링크가 있는지가 종류마다 다르다")
+    void getCurrentTerms_returnsTermsInOrder() {
+        assertThat(termsService.getCurrentTerms())
+                .extracting(
+                        TermsResponse::type,
+                        TermsResponse::title,
+                        TermsResponse::required,
+                        TermsResponse::isAgreementNeeded,
+                        terms -> terms.url() != null)
+                .containsExactly(
+                        tuple(TermsType.SERVICE, "이용약관 및 운영정책", true, true, true),
+                        tuple(TermsType.AGE_OVER_14, "만 14세 이상 확인", true, true, false),
+                        tuple(TermsType.BENEFIT_NOTIFICATION, "혜택 알림(광고) 받기", false, true, true),
+                        tuple(TermsType.PRIVACY, "개인정보 처리방침", false, false, true));
     }
 
     @Test
     @DisplayName("필수 약관에 모두 동의하면 종류·버전·동의 시각을 남긴다")
     void agree_allRequired_savesAgreements() {
-        termsService.agree(userId, allAgreed());
+        termsService.agree(userId, requiredAgreed());
 
-        assertThat(
-                        jdbc.queryForList(
-                                "select type || ':' || version from terms_agreements"
-                                        + " where user_id = ? and agreed_at = ?",
-                                String.class,
-                                userId,
-                                Timestamp.from(clock.instant())))
-                .containsExactlyInAnyOrder("SERVICE:1", "PRIVACY:1");
+        assertThat(agreementsAt(clock.instant()))
+                .containsExactlyInAnyOrder("SERVICE:1", "AGE_OVER_14:1");
+    }
+
+    @Test
+    @DisplayName("선택 항목인 혜택 알림에도 동의하면 함께 남긴다")
+    void agree_withBenefitNotification_savesAgreement() {
+        List<TermsAgreementRequest> agreements = requiredAgreed();
+        agreements.add(new TermsAgreementRequest(TermsType.BENEFIT_NOTIFICATION, "1"));
+
+        termsService.agree(userId, agreements);
+
+        assertThat(agreementsAt(clock.instant()))
+                .containsExactlyInAnyOrder("SERVICE:1", "AGE_OVER_14:1", "BENEFIT_NOTIFICATION:1");
+    }
+
+    @Test
+    @DisplayName("동의를 받지 않는 개인정보 처리방침은 현재 버전으로 보내도 U001이다")
+    void agree_notNeeded_fails() {
+        List<TermsAgreementRequest> agreements = requiredAgreed();
+        agreements.add(new TermsAgreementRequest(TermsType.PRIVACY, "1"));
+
+        assertNotAgreed(agreements);
+    }
+
+    @Test
+    @DisplayName("데모 회원은 필수 항목에만 동의한 것으로 남긴다")
+    void agreeToRequired_savesRequiredOnly() {
+        termsService.agreeToRequired(userId);
+
+        assertThat(agreementsAt(clock.instant()))
+                .containsExactlyInAnyOrder("SERVICE:1", "AGE_OVER_14:1");
+    }
+
+    @Test
+    @DisplayName("혜택 알림에 동의하면 현재 버전을 남기고, 같은 버전의 기록이 있으면 처음 시각 그대로 둔다")
+    void agreeToBenefitNotification_again_keepsFirstRecord() {
+        Instant first = clock.instant();
+        insertAgreement(userId, "BENEFIT_NOTIFICATION", "0", first);
+        insertAgreement(insertUser(), "BENEFIT_NOTIFICATION", "1", first);
+
+        termsService.agreeToBenefitNotification(userId);
+        clock.advance(Duration.ofDays(1));
+        termsService.agreeToBenefitNotification(userId);
+
+        assertThat(agreementsAt(first))
+                .containsExactlyInAnyOrder("BENEFIT_NOTIFICATION:0", "BENEFIT_NOTIFICATION:1");
+        assertThat(agreementsAt(clock.instant())).isEmpty();
     }
 
     @ParameterizedTest
-    @EnumSource(TermsType.class)
+    @EnumSource(
+            value = TermsType.class,
+            names = {"SERVICE", "AGE_OVER_14"})
     @DisplayName("필수 약관이 하나라도 빠지면 U001이고 아무것도 남기지 않는다")
     void agree_missingRequired_fails(TermsType missing) {
-        List<TermsAgreementRequest> agreements = allAgreed();
+        List<TermsAgreementRequest> agreements = requiredAgreed();
         agreements.removeIf(agreement -> agreement.type() == missing);
 
         assertNotAgreed(agreements);
@@ -89,8 +134,8 @@ class TermsServiceTest {
     @Test
     @DisplayName("현재 버전이 아닌 약관이 섞여 있으면 U001이다")
     void agree_otherVersion_fails() {
-        List<TermsAgreementRequest> agreements = allAgreed();
-        agreements.add(new TermsAgreementRequest(TermsType.SERVICE, "0"));
+        List<TermsAgreementRequest> agreements = requiredAgreed();
+        agreements.add(new TermsAgreementRequest(TermsType.BENEFIT_NOTIFICATION, "0"));
 
         assertNotAgreed(agreements);
     }
@@ -98,8 +143,8 @@ class TermsServiceTest {
     @Test
     @DisplayName("같은 약관을 두 번 보내도 한 번만 남긴다")
     void agree_duplicated_savesOnce() {
-        List<TermsAgreementRequest> agreements = allAgreed();
-        agreements.addAll(allAgreed());
+        List<TermsAgreementRequest> agreements = requiredAgreed();
+        agreements.addAll(requiredAgreed());
 
         termsService.agree(userId, agreements);
 
@@ -119,18 +164,10 @@ class TermsServiceTest {
 
         assertThat(termsService.getAgreements(userId).agreements())
                 .containsExactly(
-                        new TermsAgreementResponse(TermsType.SERVICE, "이용약관", "1", second),
-                        new TermsAgreementResponse(TermsType.SERVICE, "이용약관", "0", first),
-                        new TermsAgreementResponse(TermsType.PRIVACY, "개인정보", "2", second),
-                        new TermsAgreementResponse(TermsType.PRIVACY, "개인정보", "1", first));
-    }
-
-    @Test
-    @DisplayName("약관 설정이 비어 있으면 동의 없이 가입되지 않도록 시작에 실패한다")
-    void context_withoutTerms_failsToStart() {
-        new ApplicationContextRunner()
-                .withUserConfiguration(TermsPropertiesConfig.class)
-                .run(context -> assertThat(context).hasFailed());
+                        new TermsAgreementResponse(TermsType.SERVICE, "이용약관 및 운영정책", "1", second),
+                        new TermsAgreementResponse(TermsType.SERVICE, "이용약관 및 운영정책", "0", first),
+                        new TermsAgreementResponse(TermsType.PRIVACY, "개인정보 처리방침", "2", second),
+                        new TermsAgreementResponse(TermsType.PRIVACY, "개인정보 처리방침", "1", first));
     }
 
     private void assertNotAgreed(List<TermsAgreementRequest> agreements) {
@@ -157,17 +194,24 @@ class TermsServiceTest {
                 Timestamp.from(agreedAt));
     }
 
+    /** 이 회원이 그 시각에 동의한 "종류:버전". */
+    private List<String> agreementsAt(Instant agreedAt) {
+        return jdbc.queryForList(
+                "select type || ':' || version from terms_agreements"
+                        + " where user_id = ? and agreed_at = ?",
+                String.class,
+                userId,
+                Timestamp.from(agreedAt));
+    }
+
     private Integer countAgreements() {
         return jdbc.queryForObject("select count(*) from terms_agreements", Integer.class);
     }
 
-    private static List<TermsAgreementRequest> allAgreed() {
+    private static List<TermsAgreementRequest> requiredAgreed() {
         return new ArrayList<>(
                 List.of(
                         new TermsAgreementRequest(TermsType.SERVICE, "1"),
-                        new TermsAgreementRequest(TermsType.PRIVACY, "1")));
+                        new TermsAgreementRequest(TermsType.AGE_OVER_14, "1")));
     }
-
-    @EnableConfigurationProperties(TermsProperties.class)
-    static class TermsPropertiesConfig {}
 }

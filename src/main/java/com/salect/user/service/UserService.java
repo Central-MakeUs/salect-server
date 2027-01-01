@@ -70,12 +70,18 @@ public class UserService {
         return UserResponse.of(user, findProvider(userId));
     }
 
-    /** 회원의 모든 기기에 적용된다. */
+    /** 회원의 모든 기기에 적용된다. benefit이 null이면 혜택 알림 동의는 그대로 둔다. */
     @Transactional
     public UserResponse changeNotificationSettings(
-            Long userId, boolean recombination, boolean couponDeadline) {
+            Long userId, boolean recombination, boolean couponDeadline, Boolean benefit) {
         User user = orUnauthorized(userRepository.findByIdForUpdate(userId));
         user.changeNotificationSettings(recombination, couponDeadline);
+        if (benefit != null) {
+            if (benefit && !user.isBenefitNotificationAgreed()) {
+                termsService.agreeToBenefitNotification(userId);
+            }
+            user.changeBenefitNotification(benefit, clock.instant());
+        }
         return UserResponse.of(user, findProvider(userId));
     }
 

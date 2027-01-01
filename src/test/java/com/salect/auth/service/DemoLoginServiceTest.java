@@ -97,7 +97,13 @@ class DemoLoginServiceTest {
                                         + " order by type",
                                 String.class,
                                 userId))
-                .containsExactly("PRIVACY1", "SERVICE1");
+                .containsExactly("AGE_OVER_141", "SERVICE1");
+        assertThat(
+                        jdbc.queryForObject(
+                                "select is_benefit_notification_agreed from users where id = ?",
+                                Boolean.class,
+                                userId))
+                .isFalse();
         assertThat(items(userId))
                 .extracting(
                         WishlistItemResponse::name,

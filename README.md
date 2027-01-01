@@ -85,6 +85,8 @@ erDiagram
         boolean is_recombination_notification_enabled
         boolean is_coupon_deadline_notification_enabled
         varchar(100) name "메뉴에 보여 줄 이름. null 가능"
+        boolean is_benefit_notification_agreed "혜택 알림(광고) 수신 동의"
+        timestamptz benefit_notification_changed_at "동의나 철회로 마지막에 바뀐 시각. null 가능"
         timestamptz created_at
         timestamptz updated_at
     }
