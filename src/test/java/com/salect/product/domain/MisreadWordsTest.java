@@ -14,12 +14,14 @@ class MisreadWordsTest {
 
     @ParameterizedTest
     @CsvSource({
-        "울 니트 챠골, 울 니트 차콜",
-        "챠골 니트, 차콜 니트",
-        "니트 (챠골/블랙) 기모, 니트 (차콜/블랙) 기모",
-        "챠골 니트 챠골, 차콜 니트 차콜",
-        "챠골 니트..., 차콜 니트...",
-        "니트 챠골..., 니트 차콜..."
+        "울 니트 차골, 울 니트 차콜",
+        "울 니트 챠골, 울 니트 챠콜",
+        "챠골 니트, 챠콜 니트",
+        "니트 (챠골/블랙) 기모, 니트 (챠콜/블랙) 기모",
+        "니트_차골, 니트_차콜",
+        "챠골 니트 차골, 챠콜 니트 차콜",
+        "챠골 니트..., 챠콜 니트...",
+        "니트 챠골..., 니트 챠콜..."
     })
     @DisplayName("오답노트에 있는 단어를 정답 단어로 고치고 나머지는 그대로 둔다")
     void correct_misreadWord_isReplaced(String name, String corrected) {
@@ -27,8 +29,24 @@ class MisreadWordsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"울 니트 챠콜", "챠골드 니트", "뉴챠골 니트", "챠골2 니트", "니트 챠...", "니트", "..."})
-    @DisplayName("단어 전체가 같지 않으면 고치지 않는다")
+    @CsvSource({
+        "뉴챠골 니트, 뉴챠콜 니트",
+        "롱슬리브차골, 롱슬리브차콜",
+        "니트 팬츠[기모차골], 니트 팬츠[기모차콜]",
+        "니트 2차골, 니트 2차콜",
+        "롱슬리브차골..., 롱슬리브차콜..."
+    })
+    @DisplayName("오답이 앞말에 붙어 단어 끝에 있어도 고친다")
+    void correct_misreadWordAttachedToPrevious_isReplaced(String name, String corrected) {
+        assertThat(MisreadWords.correct(name)).isEqualTo(corrected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "울 니트 챠콜", "챠골드 니트", "차골드 니트", "롱슬리브차골드", "챠골2 니트", "차골차 니트", "니트 챠...", "니트", "..."
+            })
+    @DisplayName("오답 뒤에 글자나 숫자가 이어지면 고치지 않는다")
     void correct_otherWord_isKept(String name) {
         assertThat(MisreadWords.correct(name)).isEqualTo(name);
     }
@@ -55,7 +73,7 @@ class MisreadWordsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"챠", "챠골", "챠골 ", ".", " "})
+    @ValueSource(strings = {"챠", "챠골", "챠골 ", "차골", "니트차골 ", ".", " "})
     @DisplayName("같은 말이 길게 이어진 이름도 금방 끝난다")
     void correct_hostileName_finishesQuickly(String part) {
         String name = part.repeat(100_000);
