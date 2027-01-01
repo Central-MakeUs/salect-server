@@ -33,9 +33,8 @@ public final class ColorRule {
     // "딥블루", "다크애쉬그레이"처럼 색에 붙여 쓴 꾸밈말. 두 개까지 받는다
     private static final String ATTACHED_MODIFIER =
             anyOf(ColorWords.MODIFIER_KOREAN, ColorWords.MODIFIER_ENGLISH) + "{0,2}";
-    private static final String COLOR =
-            ATTACHED_MODIFIER + anyOf(ColorWords.KOREAN, ColorWords.ENGLISH);
-    private static final String POSITIONAL =
+    static final String COLOR = ATTACHED_MODIFIER + anyOf(ColorWords.KOREAN, ColorWords.ENGLISH);
+    static final String POSITIONAL =
             ATTACHED_MODIFIER + anyOf(ColorWords.POSITIONAL_KOREAN, ColorWords.POSITIONAL_ENGLISH);
     private static final String MODIFIER =
             "(?:"

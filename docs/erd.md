@@ -1,6 +1,6 @@
 # ERD
 
-`src/main/resources/db/migration`의 V1~V27을 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
+`src/main/resources/db/migration`의 V1~V28을 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
 
 - 시각은 모두 `timestamptz`(UTC)다.
 - 정확한 제약과 인덱스는 마이그레이션 파일이 기준이다.
@@ -128,7 +128,9 @@ erDiagram
 
 - `products`는 모든 회원이 함께 쓴다. 회원이 고친 이름과 가격, 메모는 `wishlist_items`에만 남는다.
 - `category_source`는 분류가 어디서 왔는지다. `CAPTURED`는 앱이 읽은 것, `GUESSED`는 서버가 채운 것(ETC 포함), `EDITED`는 회원이 바꾼 것이다. 다른 회원의 분류를 채울 때는 `CAPTURED`만 쓴다.
-- `products`는 (`name`, `brand`)가 유일하다. `wishlist_items`는 `truncated_name`이 null일 때만 (`user_id`, `product_id`)가 유일하다. 잘린 이름만으로는 다른 상품인지 알 수 없어 같은 상품 행을 여러 번 담을 수 있다.
+- `products`는 (`name`, `brand`)가 유일하다. 브랜드가 같고 `name`에서 공백과 `_`를 뺀 값이 같으면 같은 상품으로 보고 먼저 만든 행을 쓴다. 이 비교에는 (`brand`, `translate(name, ' _', '')`) 인덱스를 쓴다. 유일 제약은 아니라서 예전에 따로 만들었거나 동시에 만든 행이 둘 이상일 수 있고, 그때는 이름이 똑같은 행, 없으면 `id`가 가장 작은 행을 쓴다.
+- `products.name`은 저장된 표기에서 색이 안 잡히고 새로 담는 표기에서 잡힐 때(팬츠블랙 → 팬츠_블랙)만 `price_group_key`와 함께 바뀐다. 서버가 줄바꿈을 이으면서 색으로 짐작해 띄운 이름(그린\n란드)으로는 바꾸지 않는다. 다른 요청이 그 상품을 쓰거나 새 상품을 넣거나 이름을 바꾸는 중이면 건너뛰고 다음에 담을 때 바꾼다.
+- `wishlist_items`는 `truncated_name`이 null일 때만 (`user_id`, `product_id`)가 유일하다. 잘린 이름만으로는 다른 상품인지 알 수 없어 같은 상품 행을 여러 번 담을 수 있다.
 - `misread_name`은 처음 담을 때의 값이고 그 뒤로 바뀌지 않는다. 응답에는 넣지 않는다.
 - 이름이 "..."으로 잘린 `products` 행에는 가격을 기록하지 않고, 색만 다른 상품들의 `price_group_key`를 빌려 비교만 한다. 이유는 [ADR 0006](adr/0006-truncated-product-names.md)에 있다.
 - `price_records`에는 누가 기록했는지 알 수 있는 값을 넣지 않는다.

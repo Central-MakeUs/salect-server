@@ -4,9 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
+import com.salect.product.domain.Product;
 import com.salect.product.dto.AdminPriceRecordItemRequest;
 import com.salect.product.dto.AdminPriceRecordRequest;
+import com.salect.product.repository.ProductRepository;
 import com.salect.product.service.AdminPriceRecordService;
+import com.salect.product.service.FoundProducts;
+import com.salect.product.service.ProductCandidate;
+import com.salect.product.service.ProductService;
 import com.salect.support.Concurrently;
 import com.salect.support.MutableClock;
 import com.salect.support.ServiceDbTest;
@@ -54,6 +59,8 @@ class WishlistConcurrencyTest {
             "do $$ begin perform 1 from products where name = '상품 15' for no key update; end $$";
 
     @Autowired private WishlistService wishlistService;
+    @Autowired private ProductService productService;
+    @Autowired private ProductRepository productRepository;
     @Autowired private AdminPriceRecordService adminPriceRecordService;
     @Autowired private MutableClock clock;
     @Autowired private JdbcTemplate jdbc;
@@ -146,6 +153,184 @@ class WishlistConcurrencyTest {
 
         assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
         assertThat(count("products where price_group_key is null")).isZero();
+    }
+
+    @Test
+    @DisplayName("띄어쓰기가 달라 이름 순서가 뒤바뀐 두 회원도 같은 상품들을 같은 순서로 잠근다")
+    void add_otherSpacingsChangeNameOrder_locksInSameOrder() throws Exception {
+        for (String ending : List.of("", "번...")) {
+            List<WishlistAddItemRequest> items =
+                    IntStream.range(0, 30).mapToObj(n -> item("상품 " + n + ending)).toList();
+            // 이름순으로 가운데 행보다 뒤인 상품 앞에 밑줄을 붙여 맨 앞으로 보낸다
+            List<WishlistAddItemRequest> reordered =
+                    items.stream()
+                            .map(WishlistAddItemRequest::name)
+                            .map(
+                                    name ->
+                                            item(
+                                                    name.compareTo("상품 15" + ending) > 0
+                                                            ? "_" + name
+                                                            : name))
+                            .toList();
+            wishlistService.add(createUser(), new WishlistAddRequest(items));
+            jdbc.update("update products set price_group_key = null");
+            jdbc.update(
+                    "insert into products (brand, name, price_group_key, created_at, updated_at)"
+                            + " select '브랜드', '상품 ' || n || '번 ' || color, 'key ' || n, now(), now()"
+                            + " from generate_series(0, 29) n, unnest(array['블랙', '화이트']) color"
+                            + " where ? <> ''",
+                    ending);
+
+            List<Object> results =
+                    runWhileHolding(
+                            LOCK_MIDDLE_PRODUCT.replace("상품 15", "상품 15" + ending),
+                            () ->
+                                    addBoth(
+                                            new WishlistAddRequest(items),
+                                            new WishlistAddRequest(reordered)));
+
+            assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
+            assertThat(count("products where name like '\\_%'")).isZero();
+        }
+    }
+
+    @RepeatedTest(10)
+    @DisplayName("같은 상품들을 색이 안 잡히는 표기와 잡히는 표기로 동시에 담아도 교착이나 오류가 없다")
+    void add_renamesConcurrently_doesNotFail() throws Exception {
+        WishlistAddRequest plain = new WishlistAddRequest(blackItems("블랙"));
+        WishlistAddRequest colored = new WishlistAddRequest(blackItems("_블랙"));
+        WishlistAddRequest spaced = new WishlistAddRequest(blackItems(" 블랙").reversed());
+        wishlistService.add(createUser(), plain);
+        jdbc.update("delete from price_records");
+        Long thirdUserId = createUser();
+        Long fourthUserId = createUser();
+
+        List<Object> results =
+                Concurrently.run(
+                        () -> wishlistService.add(userId, plain),
+                        () -> wishlistService.add(otherUserId, colored),
+                        () -> wishlistService.add(thirdUserId, spaced),
+                        () ->
+                                wishlistService.add(
+                                        fourthUserId,
+                                        new WishlistAddRequest(plain.items().reversed())));
+
+        assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
+        // 다른 회원이 담는 중이라 건너뛴 이름은 다음에 담을 때 바뀐다
+        wishlistService.add(userId, colored);
+        assertThat(count("products")).isEqualTo(30);
+        assertThat(count("products where name like '%번블랙'")).isZero();
+        assertThat(count("products where price_group_key like '%블랙'")).isZero();
+    }
+
+    @Test
+    @DisplayName("이름을 바꿀 상품들을 반대 순서로 담는 두 회원이 모두 중간에서 멈췄다 이어져도 교착 없이 바꾼다")
+    void add_renamesInReverseOrder_locksInSameOrder() throws Exception {
+        wishlistService.add(createUser(), new WishlistAddRequest(blackItems("블랙")));
+
+        List<Object> results =
+                runWhileHolding(
+                        LOCK_MIDDLE_PRODUCT.replace("상품 15", "상품 15번블랙"),
+                        () ->
+                                addBoth(
+                                        new WishlistAddRequest(blackItems("_블랙")),
+                                        new WishlistAddRequest(blackItems("_블랙").reversed())));
+
+        assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
+        assertThat(count("products where name like '%번\\_블랙'")).isEqualTo(30);
+    }
+
+    @Test
+    @DisplayName("이름을 읽은 뒤 다른 요청이 먼저 바꾼 이름과 묶음 키는 덮지 않는다")
+    void add_renamedAfterRead_keepsOtherName() throws Exception {
+        wishlistService.add(createUser(), new WishlistAddRequest(blackItems("블랙")));
+
+        List<Object> results =
+                runWhileHolding(
+                        LOCK_MIDDLE_PRODUCT.replace("상품 15", "상품 15번블랙"),
+                        () ->
+                                addBoth(
+                                        new WishlistAddRequest(blackItems("_블랙")),
+                                        new WishlistAddRequest(blackItems("_블랙").reversed())),
+                        "update products set name = '상품 15번 블랙', price_group_key = '다른 요청의 키'"
+                                + " where name = '상품 15번블랙'");
+
+        assertThat(results).hasOnlyElementsOfType(WishlistAddResponse.class);
+        assertThat(count("products where name = '상품 15번 블랙' and price_group_key = '다른 요청의 키'"))
+                .isEqualTo(1);
+        assertThat(count("products where name like '%번\\_블랙'")).isEqualTo(29);
+    }
+
+    @Test
+    @DisplayName("바꿀 이름의 상품을 다른 요청이 넣는 중이면 기다리거나 실패하지 않고 이름을 그대로 둔다")
+    void add_sameNameIsBeingInserted_skipsRename() throws Exception {
+        List<ProductCandidate> colored = List.of(new ProductCandidate("브랜드", "팬츠_블랙"));
+
+        transactionTemplate.executeWithoutResult(
+                status -> {
+                    productService.findOrCreate(colored);
+                    CompletableFuture.runAsync(
+                                    () -> {
+                                        jdbc.update(
+                                                "insert into products"
+                                                        + " (brand, name, created_at, updated_at)"
+                                                        + " values ('브랜드', '팬츠블랙', now(), now())");
+                                        productService.findOrCreate(colored);
+                                    })
+                            .orTimeout(10, TimeUnit.SECONDS)
+                            .join();
+                });
+
+        assertThat(jdbc.queryForList("select name from products", String.class))
+                .containsExactlyInAnyOrder("팬츠블랙", "팬츠_블랙");
+    }
+
+    @Test
+    @DisplayName("같은 요청에서 새 상품을 넣었어도 이름을 바꾸고, 있는 상품만 찾는 다른 요청은 막지 않는다")
+    void add_createsAndRenames_isNotBlockedByReaders() {
+        productService.findOrCreate(
+                List.of(new ProductCandidate("브랜드", "팬츠블랙"), new ProductCandidate("브랜드", "니트")));
+
+        transactionTemplate.executeWithoutResult(
+                status -> {
+                    productService.findOrCreate(List.of(new ProductCandidate("브랜드", "니트")));
+                    CompletableFuture.runAsync(
+                                    () ->
+                                            productService.findOrCreate(
+                                                    List.of(
+                                                            new ProductCandidate("브랜드", "새 상품"),
+                                                            new ProductCandidate("브랜드", "팬츠_블랙"))))
+                            .orTimeout(10, TimeUnit.SECONDS)
+                            .join();
+                });
+
+        assertThat(jdbc.queryForList("select name from products", String.class))
+                .containsExactlyInAnyOrder("팬츠_블랙", "니트", "새 상품");
+    }
+
+    @Test
+    @DisplayName("이름을 바꾸는 요청을 기다린 뒤 그 이름을 넣어도 오류 없이 바뀐 상품을 쓴다")
+    void findOrCreate_waitsForRename_usesRenamedProduct() {
+        List<ProductCandidate> colored = List.of(new ProductCandidate("브랜드", "팬츠_블랙"));
+
+        CompletableFuture<FoundProducts> waiting =
+                transactionTemplate.execute(
+                        status -> {
+                            assertThat(productRepository.tryLockRenaming()).isTrue();
+                            CompletableFuture<FoundProducts> started =
+                                    CompletableFuture.supplyAsync(
+                                            () -> productService.findOrCreate(colored));
+                            awaitBlockedRequests(1);
+                            jdbc.update(
+                                    "insert into products (brand, name, created_at, updated_at)"
+                                            + " values ('브랜드', '팬츠_블랙', now(), now())");
+                            return started;
+                        });
+
+        FoundProducts found = waiting.orTimeout(10, TimeUnit.SECONDS).join();
+        assertThat(found.createdCount()).isZero();
+        assertThat(found.products()).extracting(Product::getName).containsExactly("팬츠_블랙");
+        assertThat(count("products")).isEqualTo(1);
     }
 
     @Test
@@ -507,7 +692,7 @@ class WishlistConcurrencyTest {
                             jdbc.execute(holdMiddleRow);
                             CompletableFuture<List<Object>> started =
                                     CompletableFuture.supplyAsync(requests);
-                            awaitTwoBlockedRequests();
+                            awaitBlockedRequests(2);
                             Stream.of(beforeCommit).forEach(jdbc::execute);
                             return started;
                         });
@@ -534,12 +719,16 @@ class WishlistConcurrencyTest {
         }
     }
 
-    private void awaitTwoBlockedRequests() {
+    private void awaitBlockedRequests(int count) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (count("pg_locks where not granted") < 2) {
-            assertThat(System.nanoTime()).as("두 요청이 모두 막혀야 한다").isLessThan(deadline);
+        while (count("pg_locks where not granted") < count) {
+            assertThat(System.nanoTime()).as("요청이 모두 막혀야 한다").isLessThan(deadline);
             Thread.onSpinWait();
         }
+    }
+
+    private static List<WishlistAddItemRequest> blackItems(String ending) {
+        return IntStream.range(0, 30).mapToObj(n -> item("상품 " + n + "번" + ending)).toList();
     }
 
     private static WishlistAddItemRequest item(int number) {

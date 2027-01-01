@@ -31,6 +31,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -340,6 +341,67 @@ class SampleCombinationFlowTest {
     }
 
     @Test
+    @DisplayName("띄어쓰기만 다른 상품이 있으면 그 상품의 이름으로 분류를 채운다")
+    void sample_spacingDiffers_isFilledByProductName() throws Exception {
+        recommendToMember(List.of(item("브랜드", "구름 링", "ETC", 90_000)), null);
+        List<ObjectNode> requested =
+                List.of(withoutCategory("구름링", 1_000), withoutCategory("별빛링", 1_100));
+
+        assertThat(categoriesByPrice(read(sample(requested))))
+                .containsEntry(1_000, "ACCESSORY")
+                .containsEntry(1_100, "ETC")
+                .containsAllEntriesOf(categoriesByPrice(recommendToMember(requested, null)));
+    }
+
+    @Test
+    @DisplayName("담으면 색이 잡히는 이름으로 바뀔 상품은 바뀐 이름으로 분류를 채우고, 상품은 바꾸지 않는다")
+    void sample_productToBeRenamed_isFilledByNewName() throws Exception {
+        recommendToMember(List.of(item("브랜드", "구름링블랙", "ETC", 90_000)), null);
+        List<ObjectNode> requested =
+                List.of(withoutCategory("구름링블랙", 1_000), withoutCategory("구름 링_블랙", 1_100));
+
+        Map<Integer, String> categories = categoriesByPrice(read(sample(requested)));
+
+        assertThat(categories).containsEntry(1_100, "ACCESSORY").doesNotContainKey(1_000);
+        assertThat(jdbc.queryForList("select name from products", String.class))
+                .containsExactly("구름링블랙");
+        assertThat(categories)
+                .containsAllEntriesOf(categoriesByPrice(recommendToMember(requested, null)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "구름 링\\n블랙, 구름링블랙, ETC",
+        "구름링블랙, 구름 링\\n블랙, ETC",
+        "구름 링_블랙, 구름링블랙, ACCESSORY",
+        "구름 링_블랙, 구름 링\\n블랙, ACCESSORY"
+    })
+    @DisplayName("예시 조합도 원문에서 색이 갈린 이름이 하나라도 있을 때만 바뀐 이름으로 본다")
+    void sample_sameProductTwice_followsRenameRule(String first, String second, String category)
+            throws Exception {
+        recommendToMember(List.of(item("브랜드", "구름링블랙", "ETC", 90_000)), null);
+        List<ObjectNode> requested =
+                List.of(
+                        withoutCategory(first.replace("\\n", "\n"), 1_000),
+                        withoutCategory(second.replace("\\n", "\n"), 1_100));
+
+        Map<Integer, String> categories = categoriesByPrice(read(sample(requested)));
+
+        assertThat(categories).containsEntry(1_100, category);
+        assertThat(categories)
+                .containsAllEntriesOf(categoriesByPrice(recommendToMember(requested, null)));
+    }
+
+    @Test
+    @DisplayName("서버가 정하는 isColorGuessed를 보내면 무시한다")
+    void sample_colorGuessedSent_isIgnored() throws Exception {
+        ObjectNode requested = withoutCategory("구름 링_블랙", 1_000).put("isColorGuessed", "읽지 않는 값");
+
+        assertThat(categoriesByPrice(read(sample(List.of(requested)))))
+                .containsEntry(1_000, "ACCESSORY");
+    }
+
+    @Test
     @DisplayName("잘린 이름은 맞는 상품이 하나면 그 상품의 분류로, 아니거나 전체 이름을 함께 보냈으면 잘린 이름으로 채운다")
     void sample_truncatedWithoutCategory_isFilledLikeMember() throws Exception {
         recommendToMember(
@@ -377,8 +439,8 @@ class SampleCombinationFlowTest {
         recommendToMember(numbered(100, "보낸 상품 %d번", "ETC"), null);
 
         assertThat(countStatements(numbered(10, "보낸 상품 %d번", "TOP"))).isEqualTo(3);
-        assertThat(countStatements(numbered(10, "보낸 상품 %d번", "ETC"))).isEqualTo(5);
-        assertThat(countStatements(numbered(100, "보낸 상품 %d번", "ETC"))).isEqualTo(5);
+        assertThat(countStatements(numbered(10, "보낸 상품 %d번", "ETC"))).isEqualTo(6);
+        assertThat(countStatements(numbered(100, "보낸 상품 %d번", "ETC"))).isEqualTo(6);
         assertThat(countStatements(numbered(10, "보낸 상품 %d...", "ETC"))).isEqualTo(6);
         assertThat(countStatements(numbered(100, "보낸 상품 %d...", "ETC"))).isEqualTo(6);
     }

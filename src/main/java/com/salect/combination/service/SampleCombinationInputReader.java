@@ -12,6 +12,7 @@ import com.salect.wishlist.service.CategoryFillService;
 import com.salect.wishlist.service.CategoryTarget;
 import java.time.Instant;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -32,7 +33,11 @@ class SampleCombinationInputReader {
     public SampleCombinationInput read(List<SampleItem> items, Instant now) {
         List<PriceHistoryKey> keys =
                 productService.findPriceHistoryKeys(
-                        items.stream().map(SampleItem::candidate).toList());
+                        items.stream().map(SampleItem::candidate).toList(),
+                        items.stream()
+                                .filter(SampleItem::canRename)
+                                .map(SampleItem::candidate)
+                                .collect(Collectors.toSet()));
         return new SampleCombinationInput(
                 gradeDiscountProperties.unitPricingOf(null),
                 fillCategories(items, keys),
@@ -48,6 +53,7 @@ class SampleCombinationInputReader {
                                         i ->
                                                 new CategoryTarget(
                                                         items.get(i).candidate(),
+                                                        items.get(i).canRename(),
                                                         keys.get(i).productId(),
                                                         items.get(i).product().category()))
                                 .toList());
