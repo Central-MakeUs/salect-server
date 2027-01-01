@@ -47,6 +47,10 @@ public final class ColorRule {
     private static final String MODIFIERS =
             "(?:" + WORD_START + MODIFIER + "[\\s-]++)*" + WORD_START;
 
+    // "팬츠차콜", "세트다크 차콜"처럼 띄어쓰기나 기호가 빠져 앞말에 붙은 색. "라이트" 같은 다른 꾸밈말은 앞말의 끝일 수 있어 보지 않는다
+    private static final String ATTACHED_COLOR =
+            "(?:(?:다크|dark)[\\s-]*+)?" + anyOf(ColorWords.ATTACHABLE);
+
     private static final Pattern PRODUCT_CODE =
             Pattern.compile("\\s/\\s*+(?=[a-z-]*+\\d)[a-z0-9-]++\\s*+$");
     // "1.5 COLOR", "DC1234 컬러"의 숫자는 색의 개수가 아니라 상품을 가리는 이름이다
@@ -56,7 +60,15 @@ public final class ColorRule {
 
     // 색 이름은 항상 1번 그룹이다. 묶음 표기(COLOR_COUNT)도 적힌 그대로 색 이름으로 쓴다
     private static final Pattern COLOR_ANYWHERE =
-            Pattern.compile("(" + MODIFIERS + COLOR + ")" + WORD_END + NOT_PROPER_NAME);
+            Pattern.compile(
+                    "("
+                            + MODIFIERS
+                            + COLOR
+                            + "|"
+                            + ATTACHED_COLOR
+                            + ")"
+                            + WORD_END
+                            + NOT_PROPER_NAME);
     private static final Pattern COLOR_AFTER_DIGIT =
             Pattern.compile(
                     "(?<=\\d)(" + anyOf(ColorWords.ENGLISH) + ")" + WORD_END + NOT_PROPER_NAME);
@@ -74,7 +86,9 @@ public final class ColorRule {
                             + COLOR
                             + "|"
                             + POSITIONAL
-                            + "))"
+                            + ")|"
+                            + ATTACHED_COLOR
+                            + ")"
                             + WORD_END
                             + NOT_PROPER_NAME);
 
@@ -82,12 +96,14 @@ public final class ColorRule {
     // 글자 x와 달리 기호 ×는 앞말에 붙여 써도 협업 표기다
     private static final Pattern OFF_WHITE_AFTER_X =
             Pattern.compile(
-                    "(?:"
+                    "(?:("
                             + WORD_START
-                            + "("
+                            + "(?:"
                             + COLOR
                             + "|"
                             + POSITIONAL
+                            + ")|"
+                            + ATTACHED_COLOR
                             + ")[\\s)\\]]*+)?(?:"
                             + WORD_START
                             + "x|×)[\\s(\\[]*+(오프[\\s-]*+화이트|off[\\s-]*+white)"

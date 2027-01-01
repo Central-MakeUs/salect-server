@@ -27,7 +27,10 @@ final class ColorWords {
                     red, burgundy, wine, pink, orange, yellow, green, khaki, olive, mint,
                     purple, lavender, lilac, brown, beige, ivory, ecru, oatmeal, oat meal,
                     melange, chestnut, plum, teal, turquoise, cobalt, maroon,
-                    magenta, terracotta, greige, offwhite""");
+                    magenta, terracotta, greige, offwhite, chacoal""");
+
+    /** 앞말에 붙어 단어 끝에 있어도 색인 말. 다른 말의 끝과 헷갈리지 않는 색만 넣고, 위의 목록에도 넣는다. */
+    static final List<String> ATTACHABLE = words("차콜, 챠콜, charcoal, chacoal, 차콜그레이, 챠콜그레이");
 
     /** 색이 아닌 뜻으로도 쓰여, 괄호 안이나 이름 끝 또는 다른 색 바로 앞에서만 색으로 보는 말. */
     static final List<String> POSITIONAL_KOREAN =

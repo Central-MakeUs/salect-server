@@ -209,6 +209,7 @@ class WishlistAddition {
                                 user.getId(),
                                 product,
                                 capture.isTruncated() ? capture.candidate().name() : null,
+                                capture.misreadName(),
                                 products.category(capture, product),
                                 capture.subCategory(),
                                 capture.salePrice(),

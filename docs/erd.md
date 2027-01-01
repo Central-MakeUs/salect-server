@@ -1,6 +1,6 @@
 # ERD
 
-`src/main/resources/db/migration`의 V1~V25를 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
+`src/main/resources/db/migration`의 V1~V27을 적용한 스키마다. 테이블을 바꾸는 PR에서 이 문서도 함께 고친다.
 
 - 시각은 모두 `timestamptz`(UTC)다.
 - 정확한 제약과 인덱스는 마이그레이션 파일이 기준이다.
@@ -80,6 +80,7 @@ erDiagram
         bigint user_id FK
         bigint product_id FK
         varchar(200) truncated_name "끝이 잘린 이름으로 담았으면 그 이름. null 가능"
+        varchar(200) misread_name "잘못 읽힌 단어를 고쳐 담았으면 고치기 전 이름. null 가능"
         varchar(200) custom_name "회원이 고친 이름. null 가능"
         varchar(20) category "1단계 분류"
         varchar(20) category_source "CAPTURED, GUESSED, EDITED"
@@ -128,6 +129,7 @@ erDiagram
 - `products`는 모든 회원이 함께 쓴다. 회원이 고친 이름과 가격, 메모는 `wishlist_items`에만 남는다.
 - `category_source`는 분류가 어디서 왔는지다. `CAPTURED`는 앱이 읽은 것, `GUESSED`는 서버가 채운 것(ETC 포함), `EDITED`는 회원이 바꾼 것이다. 다른 회원의 분류를 채울 때는 `CAPTURED`만 쓴다.
 - `products`는 (`name`, `brand`)가 유일하다. `wishlist_items`는 `truncated_name`이 null일 때만 (`user_id`, `product_id`)가 유일하다. 잘린 이름만으로는 다른 상품인지 알 수 없어 같은 상품 행을 여러 번 담을 수 있다.
+- `misread_name`은 처음 담을 때의 값이고 그 뒤로 바뀌지 않는다. 응답에는 넣지 않는다.
 - 이름이 "..."으로 잘린 `products` 행에는 가격을 기록하지 않고, 색만 다른 상품들의 `price_group_key`를 빌려 비교만 한다. 이유는 [ADR 0006](adr/0006-truncated-product-names.md)에 있다.
 - `price_records`에는 누가 기록했는지 알 수 있는 값을 넣지 않는다.
 - `product_prices`는 상품마다 하나인 최근 판매가다. 회원이 위시리스트를 읽을 때 자기 `priced_at`보다 나중 가격이면 그 가격으로 계산하고, 담기·수정처럼 쓰는 요청에서 저장한다. 이유는 [ADR 0008](adr/0008-latest-price-per-product.md)에 있다.

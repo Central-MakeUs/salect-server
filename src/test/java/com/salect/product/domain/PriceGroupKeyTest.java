@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 class PriceGroupKeyTest {
 
     private static final String RULE_HASH =
-            "dd552326c0447b709f648ac6fd1b7b7bdeec2521b71ab9245a76d2be57951bb4";
+            "6756aef05d9164f6325b1b71b2d4d60ab44f765bc8062871ab8cc11580188a8a";
 
     @Test
     @DisplayName("브랜드가 같고 색만 다르면 같다. 영문 대소문자와 전각·반각은 구분하지 않는다")
@@ -32,6 +32,25 @@ class PriceGroupKeyTest {
         assertThat(PriceGroupKey.of("브랜드", "후드 블랙"))
                 .isNotEqualTo(PriceGroupKey.of("다른 브랜드", "후드 블랙"));
         assertThat(PriceGroupKey.of("브랜드", "후드집업")).isNotEqualTo(PriceGroupKey.of("브랜드후드", "집업"));
+    }
+
+    @Test
+    @DisplayName("차콜은 괄호 안에 있거나 앞말에 붙거나 잘못 읽혀도 같다")
+    void of_charcoalSpellings_areSame() {
+        assertThat(
+                        Stream.of(
+                                "니트 팬츠[차콜]",
+                                "니트 팬츠_차콜",
+                                "니트 팬츠차콜",
+                                "니트 팬츠차골",
+                                "니트 팬츠[차골]",
+                                "니트 팬츠 챠골",
+                                "니트 팬츠Charcoal",
+                                "니트 팬츠 (chacoal)"))
+                .allSatisfy(
+                        name ->
+                                assertThat(PriceGroupKey.of("브랜드", MisreadWords.correct(name)))
+                                        .isEqualTo("브랜드\n니트팬츠"));
     }
 
     @Test

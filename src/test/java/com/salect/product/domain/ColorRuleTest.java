@@ -326,6 +326,54 @@ class ColorRuleTest {
     }
 
     @ParameterizedTest
+    @CsvSource(
+            nullValues = "null",
+            value = {
+                "니트 팬츠[차콜], 니트팬츠, 차콜",
+                "니트 팬츠_차콜, 니트팬츠, 차콜",
+                "니트 팬츠차콜, 니트팬츠, 차콜",
+                "니트 팬츠챠콜, 니트팬츠, 챠콜",
+                "니트 팬츠차콜그레이, 니트팬츠, 차콜그레이",
+                "니트 팬츠챠콜그레이, 니트팬츠, 챠콜그레이",
+                "니트 팬츠Charcoal, 니트팬츠, Charcoal",
+                "니트 팬츠CHACOAL, 니트팬츠, CHACOAL",
+                "NIT PANTS (chacoal), nitpants, chacoal",
+                "니트 팬츠차콜 기모, 니트팬츠기모, 차콜",
+                "니트 팬츠Charcoal Gray, 니트팬츠, Charcoal Gray",
+                "니트 팬츠_Charcoal Gray, 니트팬츠, Charcoal Gray",
+                "니트 팬츠차콜/블랙, 니트팬츠, 차콜/블랙",
+                // 앞의 "다크"는 함께 색이다
+                "파자마 세트다크 차콜, 파자마세트, 다크 차콜",
+                "파자마 세트_다크 차콜, 파자마세트, 다크 차콜",
+                "파자마 세트다크차콜, 파자마세트, 다크차콜",
+                "파자마 세트Dark Charcoal, 파자마세트, Dark Charcoal",
+                "파자마 세트다크-차콜 기모, 파자마세트기모, 다크-차콜",
+                // 다른 꾸밈말은 띄어 쓴 때만 색이다
+                "니트 라이트 차콜, 니트, 라이트 차콜",
+                "스포트라이트차콜 니트, 스포트라이트니트, 차콜",
+                "스포트라이트 차콜 니트, 스포트라이트니트, 차콜",
+                // 쌍점으로 이은 색과 협업 표기
+                "에어 - 솔리드차콜:블랙, 에어, 차콜:블랙",
+                "후디차콜 x 오프화이트, 후디x, 차콜 오프화이트",
+                // 색이 아닌 말
+                "니트 팬츠차콜 라벨, 니트팬츠차콜라벨, null",
+                "세트다크 차콜 에디션, 세트다크차콜에디션, null",
+                "니트 팬츠차콜릿, 니트팬츠차콜릿, null",
+                "니트 팬츠차콜2, 니트팬츠차콜2, null",
+                "니트 팬츠차콜..., 니트팬츠차콜, null",
+                "세트다크 차콜..., 세트다크차콜, null",
+                "니트 팬츠차콜 자..., 니트팬츠자, 차콜",
+                // 다른 색은 앞말에 붙으면 색이 아니다
+                "니트 올블랙, 니트올블랙, null",
+                "니트 팬츠그레이, 니트팬츠그레이, null",
+                "니트 팬츠Navy, 니트팬츠navy, null"
+            })
+    @DisplayName("차콜 계열은 앞말에 붙어 단어 끝에 있어도 색으로 본다")
+    void split_charcoalAttachedToPreviousWord_isColor(String name, String key, String colorName) {
+        assertThat(ColorRule.split(name)).isEqualTo(new ColorlessName(key, colorName));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"데님", "체리", "루비", "아이스"})
     @DisplayName("소재나 무늬로도 쓰는 말은 색으로 보지 않는다")
     void split_ambiguousWords_areNotColors(String word) {
@@ -397,11 +445,22 @@ class ColorRuleTest {
                         "블랙 x 오프 ",
                         "×오프화이트",
                         "크림 × ",
+                        "차콜",
+                        "차콜 ",
+                        "팬츠차콜 ",
+                        "세트다크 차콜 ",
+                        "세트다크",
+                        "세트다크 ",
+                        "다크-",
+                        "charcoal",
+                        "dark charcoal ",
+                        "다크 차콜 라벨 ",
+                        "팬츠차콜 x 오프 ",
                         "ﷺ",
                         "⑴")
                 .flatMap(
                         part ->
-                                Stream.of("", "니", "블랙", "크림", "라벨", "...", "블랙...")
+                                Stream.of("", "니", "블랙", "크림", "차콜", "라벨", "...", "블랙...")
                                         .map(tail -> fill(part, 200 - tail.length()) + tail));
     }
 
@@ -420,7 +479,10 @@ class ColorRuleTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"다크 ", "애쉬 ", "스톤 ", "다크애쉬 ", "다크크림 ", "크림,", "(크림 ", "1 "})
+    @ValueSource(
+            strings = {
+                "다크 ", "애쉬 ", "스톤 ", "다크애쉬 ", "다크크림 ", "크림,", "(크림 ", "1 ", "세트다크 ", "팬츠차콜 "
+            })
     @DisplayName("반복한 이름 200개를 한 번에 담아도 2초 안에 끝난다")
     void split_200HostileNames_finishQuickly(String part) {
         String name = fill(part, 199) + "니";

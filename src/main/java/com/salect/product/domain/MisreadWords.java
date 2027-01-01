@@ -5,16 +5,20 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * 캡처에서 잘못 읽힌 색 단어를 정답 단어로 고친다. 단어 전체가 같을 때만 고친다.
+ * 캡처에서 잘못 읽힌 색 단어를 정답 단어로 고친다. 앞말에 붙어 단어 끝에 있어도 고친다.
  *
  * <p>실제로 쓰는 단어를 오답으로 넣으면 맞게 읽은 이름까지 바뀌므로 넣지 않는다.
  */
 public final class MisreadWords {
 
     /** 잘못 읽힌 단어와 정답 단어. 영문 오답은 소문자로 적는다. */
-    static final Map<String, String> ANSWERS = Map.ofEntries(Map.entry("챠골", "차콜"));
+    static final Map<String, String> ANSWERS =
+            Map.ofEntries(Map.entry("차골", "차콜"), Map.entry("챠골", "챠콜"));
 
-    private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}\\p{M}]++");
+    private static final Pattern MISREAD_AT_WORD_END =
+            Pattern.compile(
+                    "(?:" + String.join("|", ANSWERS.keySet()) + ")(?![\\p{L}\\p{N}\\p{M}])",
+                    Pattern.CASE_INSENSITIVE);
 
     private MisreadWords() {}
 
@@ -23,10 +27,8 @@ public final class MisreadWords {
         if (name == null) {
             return null;
         }
-        return WORD.matcher(name)
-                .replaceAll(
-                        word ->
-                                ANSWERS.getOrDefault(
-                                        word.group().toLowerCase(Locale.ROOT), word.group()));
+        return MISREAD_AT_WORD_END
+                .matcher(name)
+                .replaceAll(misread -> ANSWERS.get(misread.group().toLowerCase(Locale.ROOT)));
     }
 }

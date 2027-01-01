@@ -45,6 +45,9 @@ public class WishlistItem extends BaseTimeEntity {
     /** 잘린 이름으로 담았으면 그때의 이름. 전체 이름의 상품으로 이어진 뒤에도 남는다. 전체 이름으로 담았으면 null이다. */
     private String truncatedName;
 
+    /** 처음 담을 때 잘못 읽힌 단어를 고쳤으면 고치기 전 이름. 그 뒤로 바뀌지 않고, 고치지 않았으면 null이다. */
+    private String misreadName;
+
     private String customName;
 
     @Enumerated(EnumType.STRING)
@@ -106,6 +109,7 @@ public class WishlistItem extends BaseTimeEntity {
             Long userId,
             Product product,
             String truncatedName,
+            String misreadName,
             SourcedCategory category,
             String subCategory,
             int salePrice,
@@ -119,6 +123,7 @@ public class WishlistItem extends BaseTimeEntity {
         this.userId = userId;
         this.product = product;
         this.truncatedName = truncatedName;
+        this.misreadName = misreadName;
         this.category = category.category();
         this.categorySource = category.source();
         this.subCategory = subCategory;
