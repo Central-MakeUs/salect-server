@@ -8,7 +8,6 @@ import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mockStatic;
 
 import com.salect.auth.service.SocialAccountService;
-import com.salect.combination.domain.CouponSource;
 import com.salect.combination.domain.Recommendation;
 import com.salect.combination.domain.SavedCombinationKind;
 import com.salect.combination.dto.CheaperCombinationResponse;
@@ -19,6 +18,7 @@ import com.salect.coupon.service.OwnedCouponService;
 import com.salect.event.service.CartCouponService;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
+import com.salect.pricing.domain.CouponSource;
 import com.salect.product.service.ProductService;
 import com.salect.support.Concurrently;
 import com.salect.support.MutableClock;

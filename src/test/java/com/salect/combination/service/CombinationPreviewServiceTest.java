@@ -4,15 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 
-import com.salect.combination.domain.CouponSource;
-import com.salect.combination.dto.AppliedCartCouponResponse;
 import com.salect.combination.dto.CombinationItemResponse;
 import com.salect.combination.dto.CombinationPreviewResponse;
 import com.salect.coupon.domain.OwnedCoupon;
 import com.salect.event.domain.CartCoupon;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
+import com.salect.pricing.domain.CouponSource;
 import com.salect.pricing.domain.UnitPricing;
+import com.salect.pricing.dto.AppliedCartCouponResponse;
 import com.salect.product.domain.PriceReliability;
 import com.salect.support.MutableClock;
 import com.salect.wishlist.domain.ProductCategory;

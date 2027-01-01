@@ -1,12 +1,15 @@
 package com.salect.wishlist.dto;
 
+import com.salect.pricing.dto.AppliedCartCouponResponse;
 import com.salect.product.domain.PriceLevel;
 import com.salect.product.domain.PriceReliability;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
 import java.util.List;
 
-/** 위시리스트 상품 하나의 가격 비교와 가격 기록. INSUFFICIENT면 최저·최고, 할인율, priceLevel, priceRange는 null이다. */
+/**
+ * 위시리스트 상품 하나의 가격 비교와 가격 기록, 안내할 주문 쿠폰. INSUFFICIENT면 최저·최고, 할인율, priceLevel, priceRange는 null이다.
+ */
 public record WishlistPriceRecordsResponse(
         PriceReliability reliability,
         int recordCount,
@@ -30,4 +33,10 @@ public record WishlistPriceRecordsResponse(
                                         + " 바깥의 lowestPrice, highestPrice는 지금 가격과 같은 기록을 뺀 비교용 값이라 다를 수 있다.")
                 WishlistPriceRangeResponse priceRange,
         boolean isOtherColorIncluded,
-        List<WishlistPriceRecordResponse> records) {}
+        List<WishlistPriceRecordResponse> records,
+        @Schema(
+                        nullable = true,
+                        description =
+                                "이 상품을 살 때 더 쓸 수 있다고 안내할 주문 쿠폰 1장의 조건."
+                                        + " 안내할 쿠폰이 없으면 null이고, 이때는 쿠폰 문구를 숨긴다.")
+                AppliedCartCouponResponse cartCoupon) {}

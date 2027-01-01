@@ -170,7 +170,7 @@ public interface WishlistApiDocs {
             summary = "위시리스트 상품의 가격 기록 조회",
             description =
                     """
-                    최근 180일의 가격 기록과, 지금 판매가를 그 기록과 비교한 값을 준다. 날짜는 모두 한국 날짜(yyyy-MM-dd)다.
+                    최근 180일의 가격 기록과, 지금 판매가를 그 기록과 비교한 값, 더 쓸 수 있는 주문 쿠폰을 준다. 날짜는 모두 한국 날짜(yyyy-MM-dd)다.
                     브랜드와 색을 뺀 상품명이 같은 상품의 기록을 합치고, 날짜와 판매가가 같으면 한 건으로 본다.
                     reliability, lowestPrice, lowestRecordedOn, discountRate는 목록의 priceComparison과 같은 값이다.
 
@@ -209,6 +209,15 @@ public interface WishlistApiDocs {
                         지금 가격의 기록도 넣어 고르므로 lowestRecordedOn, highestRecordedOn의 기록과 다를 수 있다.
                         같은 가격이면 가장 최근 기록이고, INSUFFICIENT면 모두 false다.
                         지금 가격이 records에 없으면(직접 입력했거나 확인을 기다리는 가격 등) priceRange에만 들어간다.
+                    - cartCoupon: "5만 원 이상 사면 10% 쿠폰을 더 쓸 수 있어요"처럼 안내할 주문 쿠폰 1장이다. 문장은 앱이 만든다.
+                      지금 유효한 행사 쿠폰과 만료되지 않은 보유 쿠폰 중 할인액이 가장 큰 것을 준다.
+                      - 할인액은 이 상품의 추가 할인 예상가(위시리스트 조회의 expectedPrice)와 쿠폰의 minAmount 중 큰 금액을
+                        주문한다고 보고, 최대 할인액까지 적용해 비교한다. 같으면 행사 쿠폰, 그다음 만료일이 가까운 보유 쿠폰이다.
+                      - minAmount, minCount는 쿠폰을 쓸 수 있는 조건이다. 이 상품만으로는 채우지 못할 수도 있다.
+                        minCount는 쿠폰을 고를 때 보지 않는다.
+                      - 안내할 쿠폰이 없으면 null이다. 이때는 쿠폰 문구를 숨긴다.
+                      - expectedPrice에는 이 쿠폰의 할인을 넣지 않는다.
+                      - 상품 가격이나 회원 등급을 바꾸면 쿠폰이 달라질 수 있으므로 이 API를 다시 조회한다.
 
                     없는 상품과 남의 상품은 똑같이 W001이다.""")
     @ApiErrorCodes({ErrorCode.INVALID_INPUT_VALUE, ErrorCode.WISHLIST_ITEM_NOT_FOUND})

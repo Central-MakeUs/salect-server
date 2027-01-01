@@ -1,12 +1,12 @@
 package com.salect.combination.service;
 
-import com.salect.combination.domain.CartCouponOffer;
 import com.salect.combination.domain.CartDiscount;
 import com.salect.combination.domain.Combination;
 import com.salect.combination.domain.CombinationItem;
 import com.salect.combination.dto.SampleCombinationItemRequest;
 import com.salect.combination.dto.SampleCombinationItemResponse;
 import com.salect.event.domain.CartCoupon;
+import com.salect.pricing.domain.CartCouponOffer;
 import com.salect.pricing.domain.UnitPricing;
 import com.salect.product.service.PriceComparison;
 import java.util.Comparator;

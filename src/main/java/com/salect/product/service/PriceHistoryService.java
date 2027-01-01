@@ -9,6 +9,7 @@ import com.salect.product.repository.PriceSummary;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.IntStream;
@@ -32,10 +33,9 @@ public class PriceHistoryService {
         return compareAll(currentPrices, firstDay(clock));
     }
 
-    /** 상품 하나의 비교 결과, 보통 가격에 견준 편, 기록을 함께 돌려준다. */
-    public PriceHistory getHistory(CurrentPrice currentPrice) {
-        // 조회 사이에 한국 자정이 지나도 같은 기록을 보도록 기준일을 한 번만 구한다
-        LocalDate firstDay = firstDay(clock);
+    /** 그 시각에 본 상품 하나의 비교 결과, 보통 가격에 견준 편, 기록을 함께 돌려준다. */
+    public PriceHistory getHistory(CurrentPrice currentPrice, Instant now) {
+        LocalDate firstDay = firstDay(now);
         PriceComparison comparison = compareAll(List.of(currentPrice), firstDay).getFirst();
         return new PriceHistory(
                 comparison,
@@ -88,7 +88,11 @@ public class PriceHistoryService {
 
     /** 가격 기록을 쓰기 시작하는 한국 날짜. 이보다 이른 기록은 쓰지 않는다. */
     static LocalDate firstDay(Clock clock) {
-        return KoreanDate.of(clock.instant()).minusDays(WINDOW_DAYS);
+        return firstDay(clock.instant());
+    }
+
+    private static LocalDate firstDay(Instant now) {
+        return KoreanDate.of(now).minusDays(WINDOW_DAYS);
     }
 
     private static PriceComparison compare(int salePrice, PriceSummary summary) {

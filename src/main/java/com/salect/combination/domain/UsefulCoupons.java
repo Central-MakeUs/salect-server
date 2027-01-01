@@ -1,5 +1,6 @@
 package com.salect.combination.domain;
 
+import com.salect.pricing.domain.CartCouponOffer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;

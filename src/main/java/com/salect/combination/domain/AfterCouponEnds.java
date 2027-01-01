@@ -1,5 +1,7 @@
 package com.salect.combination.domain;
 
+import com.salect.pricing.domain.CartCouponOffer;
+import com.salect.pricing.domain.CouponSource;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;

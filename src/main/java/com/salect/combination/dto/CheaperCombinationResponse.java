@@ -3,6 +3,7 @@ package com.salect.combination.dto;
 import com.salect.combination.domain.CartPrice;
 import com.salect.combination.domain.Combination;
 import com.salect.combination.domain.DiscountBreakdown;
+import com.salect.pricing.dto.AppliedCartCouponResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 

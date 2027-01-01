@@ -20,6 +20,8 @@ import com.salect.global.error.ErrorCode;
 import com.salect.global.security.RestAccessDeniedHandler;
 import com.salect.global.security.RestAuthEntryPoint;
 import com.salect.global.security.SecurityConfig;
+import com.salect.pricing.domain.CouponSource;
+import com.salect.pricing.dto.AppliedCartCouponResponse;
 import com.salect.product.domain.PriceLevel;
 import com.salect.product.domain.PriceReliability;
 import com.salect.wishlist.domain.ProductCategory;
@@ -529,7 +531,17 @@ class WishlistControllerTest {
                                                 11_000,
                                                 true,
                                                 false,
-                                                false))));
+                                                false)),
+                                new AppliedCartCouponResponse(
+                                        CouponSource.EVENT,
+                                        null,
+                                        50_000,
+                                        null,
+                                        null,
+                                        10,
+                                        10_000,
+                                        Instant.parse("2026-12-31T14:59:59Z"),
+                                        Instant.parse("2026-12-25T03:00:00Z"))));
 
         perform(get(PATH + "/1/price-records"))
                 .andExpect(status().isOk())
@@ -551,7 +563,13 @@ class WishlistControllerTest {
                                          "records": [{"recordedOn": "2026-12-16",
                                            "salePrice": 60000, "colorName": "블랙",
                                            "changeAmount": 11000, "isAddedDay": true,
-                                           "isLowest": false, "isHighest": false}]}""",
+                                           "isLowest": false, "isHighest": false}],
+                                         "cartCoupon": {"source": "EVENT", "name": null,
+                                           "minAmount": 50000, "minCount": null,
+                                           "discountAmount": null, "discountRate": 10,
+                                           "maxDiscountAmount": 10000,
+                                           "validUntil": "2026-12-31T14:59:59Z",
+                                           "collectedAt": "2026-12-25T03:00:00Z"}}""",
                                         JsonCompareMode.STRICT));
     }
 

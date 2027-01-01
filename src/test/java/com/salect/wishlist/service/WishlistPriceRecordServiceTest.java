@@ -52,6 +52,7 @@ class WishlistPriceRecordServiceTest {
     @Autowired private WishlistPriceRecordService priceRecordService;
     @Autowired private WishlistService wishlistService;
     @Autowired private WishlistItemFinder wishlistItemFinder;
+    @Autowired private CartCouponFinder cartCouponFinder;
     @Autowired private PriceRecordRepository priceRecordRepository;
     @Autowired private MutableClock clock;
     @Autowired private JdbcTemplate jdbc;
@@ -63,6 +64,7 @@ class WishlistPriceRecordServiceTest {
     @BeforeEach
     void setUp() {
         clock.set(Instant.parse("2026-12-23T03:00:00Z"));
+        jdbc.update("truncate events restart identity cascade");
         userId = createUser();
         otherUserId = createUser();
     }
@@ -122,7 +124,8 @@ class WishlistPriceRecordServiceTest {
                                                 null,
                                                 false,
                                                 false,
-                                                true))));
+                                                true)),
+                                null));
     }
 
     @Test
@@ -154,7 +157,8 @@ class WishlistPriceRecordServiceTest {
                                                 null,
                                                 true,
                                                 false,
-                                                false))));
+                                                false)),
+                                null));
     }
 
     @Test
@@ -279,6 +283,24 @@ class WishlistPriceRecordServiceTest {
 
         assertThat(response.recordCount()).isEqualTo(2);
         assertThat(response.records()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("상세를 조회하는 도중에 한국 자정이 지나도 쿠폰과 가격 기록은 같은 날짜로 본다")
+    void getPriceRecords_midnightPasses_usesSameDayForCoupon() {
+        clock.set(Instant.parse("2026-12-23T14:59:59Z"));
+        add(otherUserId, "니트", 51_000, "2026-06-26");
+        Long itemId = add(userId, "니트", 60_000, "2026-12-23").id();
+        jdbc.update(
+                "insert into owned_coupons (user_id, name, discount_amount, valid_until,"
+                        + " created_at, updated_at)"
+                        + " values (?, '오늘까지 쿠폰', 1000, date '2026-12-23', now(), now())",
+                userId);
+
+        WishlistPriceRecordsResponse response = getPriceRecordsWhileMidnightPasses(itemId);
+
+        assertThat(response.recordCount()).isEqualTo(2);
+        assertThat(response.cartCoupon()).isNotNull();
     }
 
     @Test
@@ -438,29 +460,29 @@ class WishlistPriceRecordServiceTest {
     }
 
     @Test
-    @DisplayName("상세는 상품, 최근 가격, 비교, 가격 기록을 읽는 SQL 네 번으로 끝난다")
-    void getPriceRecords_usesFourStatements() {
+    @DisplayName("상세는 상품, 최근 가격, 비교, 가격 기록, 등급, 행사 쿠폰, 보유 쿠폰을 읽는 SQL 일곱 번으로 끝난다")
+    void getPriceRecords_usesSevenStatements() {
         add(otherUserId, "니트 네이비", 62_500, "2026-12-01");
         Long itemId = add(userId, "니트 블랙", 60_000, "2026-12-05").id();
 
-        assertThat(countStatements(itemId)).isEqualTo(4);
+        assertThat(countStatements(itemId)).isEqualTo(7);
     }
 
     @Test
-    @DisplayName("기록이 1건이라 INSUFFICIENT면 SQL 네 번으로 끝난다")
-    void getPriceRecords_insufficient_usesFourStatements() {
+    @DisplayName("기록이 1건이라 INSUFFICIENT여도 SQL 일곱 번으로 끝난다")
+    void getPriceRecords_insufficient_usesSevenStatements() {
         Long itemId = add(userId, "니트", 60_000, "2026-12-05").id();
 
-        assertThat(countStatements(itemId)).isEqualTo(4);
+        assertThat(countStatements(itemId)).isEqualTo(7);
     }
 
     @Test
     @DisplayName("SUFFICIENT면 보통 가격을 읽는 SQL이 한 번 더 나간다")
-    void getPriceRecords_sufficient_usesFiveStatements() {
+    void getPriceRecords_sufficient_usesEightStatements() {
         addUsually60000();
         Long itemId = addManual("니트", 60_000);
 
-        assertThat(countStatements(itemId)).isEqualTo(5);
+        assertThat(countStatements(itemId)).isEqualTo(8);
     }
 
     @ParameterizedTest
@@ -808,7 +830,10 @@ class WishlistPriceRecordServiceTest {
         given(passing.instant())
                 .willReturn(clock.instant(), clock.instant().plus(Duration.ofSeconds(1)));
         return new WishlistPriceRecordService(
-                        wishlistItemFinder, new PriceHistoryService(priceRecordRepository, passing))
+                        wishlistItemFinder,
+                        new PriceHistoryService(priceRecordRepository, passing),
+                        cartCouponFinder,
+                        passing)
                 .getPriceRecords(userId, itemId);
     }
 

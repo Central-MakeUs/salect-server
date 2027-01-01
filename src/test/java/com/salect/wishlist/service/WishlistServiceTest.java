@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.salect.coupon.service.OwnedCouponService;
+import com.salect.event.service.CartCouponService;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
 import com.salect.product.domain.PriceReliability;
@@ -869,6 +871,12 @@ class WishlistServiceTest {
         return jdbc.queryForObject("select count(*) from " + table, Integer.class);
     }
 
-    @ComponentScan(basePackageClasses = {WishlistService.class, ProductService.class})
+    @ComponentScan(
+            basePackageClasses = {
+                WishlistService.class,
+                ProductService.class,
+                CartCouponService.class,
+                OwnedCouponService.class
+            })
     static class Services {}
 }

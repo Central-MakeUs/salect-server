@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 
+import com.salect.pricing.domain.CartCouponOffer;
 import com.salect.wishlist.domain.ProductCategory;
 import java.time.Instant;
 import java.util.ArrayList;
