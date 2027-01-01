@@ -44,6 +44,7 @@ public class SecurityConfig {
     private static final RequestMatcher PUBLIC_API =
             new OrRequestMatcher(
                     publicApi(HttpMethod.GET, "/api/v1/terms"),
+                    publicApi(HttpMethod.GET, "/api/v1/app-versions/{platform}"),
                     publicApi(HttpMethod.POST, "/api/v1/auth/social/login"),
                     publicApi(HttpMethod.POST, "/api/v1/auth/demo/login"),
                     publicApi(HttpMethod.POST, "/api/v1/auth/signup"),

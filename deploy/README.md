@@ -27,7 +27,7 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | Secret Manager | `salect-kakao-admin-key` (미생성) | `salect-dev-kakao-admin-key` | Cloud Run 환경변수 `KAKAO_ADMIN_KEY`로 주입 |
 | Secret Manager | `salect-apple-private-key` (미생성) | `salect-dev-apple-private-key` | Cloud Run 환경변수 `APPLE_PRIVATE_KEY`로 주입 |
 | Secret Manager | `salect-job-token` (미생성) | `salect-dev-job-token` | Cloud Run 환경변수 `JOB_TOKEN`으로 주입. [예약 정리 작업](#예약-정리-작업)에 쓴다 |
-| Secret Manager | `salect-admin-token` (미생성) | `salect-dev-admin-token` | Cloud Run 환경변수 `ADMIN_TOKEN`으로 주입. [운영진 가격 등록](#운영진-가격-등록), [행사·쿠폰 등록](#운영진-행사쿠폰-등록), [분류 규칙 등록](#운영진-분류-규칙-등록)에 쓴다 |
+| Secret Manager | `salect-admin-token` (미생성) | `salect-dev-admin-token` | Cloud Run 환경변수 `ADMIN_TOKEN`으로 주입. [운영진 가격 등록](#운영진-가격-등록), [행사·쿠폰 등록](#운영진-행사쿠폰-등록), [분류 규칙 등록](#운영진-분류-규칙-등록), [앱 버전 등록](#운영진-앱-버전-등록)에 쓴다 |
 | Secret Manager | `salect-demo-login-password` (미생성) | `salect-dev-demo-login-password` (미생성) | Cloud Run 환경변수 `DEMO_LOGIN_PASSWORD`로 주입. [심사용 데모 로그인](#심사용-데모-로그인)에 쓴다 |
 | Cloud Scheduler | `salect-cleanup` (미생성) | `salect-dev-cleanup` | 매일 10:00(KST)에 정리 작업을 부른다 |
 | 실행 계정 | `salect-run` | `salect-run-dev` | Cloud SQL 접속 + 자기 환경 Secret만 읽기 |
@@ -48,7 +48,7 @@ main push ────┘   check → 이미지 빌드 ─┴─▶ Cloud Run sa
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID` | Cloud Run 일반 환경변수 | 서버는 뜨고 탈퇴도 되지만, 애플 연결을 끊지 않는다(재시도 대상으로도 남기지 않는다) |
 | `APPLE_PRIVATE_KEY` | Secret Manager (`.p8` 파일 내용 그대로) | 위와 같다. 값이 있는데 형식이 틀리면 서버가 뜨지 않아 배포가 실패한다 |
 | `JOB_TOKEN` | Secret Manager | 서버는 뜨지만 예약 정리 작업을 모두 거부한다(A001) |
-| `ADMIN_TOKEN` | Secret Manager | 서버는 뜨지만 운영진 가격 등록, 행사·쿠폰 등록, 분류 규칙 등록을 모두 거부한다(A001) |
+| `ADMIN_TOKEN` | Secret Manager | 서버는 뜨지만 운영진 가격 등록, 행사·쿠폰 등록, 분류 규칙 등록, 앱 버전 등록을 모두 거부한다(A001) |
 | `DEMO_LOGIN_ENABLED` | Cloud Run 일반 환경변수 (`true`/`false`) | 데모 로그인이 꺼진다(C003) |
 | `DEMO_LOGIN_ID`, `DEMO_LOGIN_ITEMS` | Cloud Run 일반 환경변수 | 데모 로그인을 켰을 때만 필요하다. 비었거나 틀리면 서버가 뜨지 않아 배포가 실패한다 |
 | `DEMO_LOGIN_PASSWORD` | Secret Manager (20~100자) | 위와 같다 |
@@ -342,6 +342,32 @@ CSV는 UTF-8이고 첫 줄이 열 이름이다. 아래 열만 쓰고 나머지�
 | `category` | 필수. `TOP`, `OUTER`, `PANTS`, `DRESS_SKIRT`, `SHOES`, `BAG`, `ACCESSORY`, `ETC` |
 | `isBeforeWords` | 필수. 모델명에 다른 종류의 단어가 들어 있어 상품명의 단어보다 먼저 봐야 하면 `true` |
 | `isUsableWhenTruncated` | 필수. 이름이 `...`으로 잘렸을 때도 쓰면 `true`. 여러 종류를 파는 브랜드는 `false` |
+
+## 운영진 앱 버전 등록
+
+앱이 업데이트를 안내할 때 쓰는 버전과 스토어 주소를 플랫폼마다 등록한다. 배포하지 않아도 다음 조회부터 바로 쓴다. 토큰은 [운영진 가격 등록](#토큰-만들기-환경마다-한-번)과 같은 것을 쓴다.
+
+1. 플랫폼(`IOS`, `ANDROID`)을 주소 끝에 붙여 보낸다(개발 서버 기준). 버전과 주소는 **지어낸 값**이다. 토큰은 화면과 명령 기록에 남지 않는다.
+   ```bash
+   P=salect-518504
+   gcloud secrets versions access latest --secret=salect-dev-admin-token --project ${P} \
+     | sed 's/^/X-Admin-Token: /' \
+     | curl -sS -X PUT -H @- -H 'Content-Type: application/json' \
+       --data '{"minimumVersion": "1.0.0", "latestVersion": "1.2.0", "storeUrl": "https://store.example.com/app"}' \
+       -w '\n%{http_code}\n' \
+       https://salect-server-dev-226054046865.asia-northeast3.run.app/internal/admin/app-versions/IOS
+   ```
+2. `200`이면 저장된 값이 나온다. **보낸 값과 같은지 확인한다.**
+
+- **`minimumVersion`보다 낮은 앱은 업데이트해야만 쓸 수 있다.** `latestVersion`보다 낮은 앱에는 업데이트를 권한다. 새 버전을 스토어에서 받을 수 있게 된 뒤에 올린다.
+- 세 값을 모두 보낸다. 잘못 올렸으면 고친 값을 다시 보낸다. 다른 플랫폼의 값은 바뀌지 않는다.
+- 지우는 기능은 없다. 안내를 멈추려면 두 버전을 모두 `0.0.0`으로 보낸다.
+- `400`이면 아무것도 바뀌지 않는다. 값이 틀리면 `fieldErrors`에 항목과 이유가 나온다. 플랫폼이나 JSON 형식이 틀리면 항목은 나오지 않는다. `401`이면 토큰이 다른 것이다.
+
+| 항목 | 값 |
+|---|---|
+| `minimumVersion`, `latestVersion` | 필수. `1.2.3`처럼 점으로 나눈 숫자 세 개. 숫자마다 9자리까지이고 `01`처럼 0으로 시작할 수 없다. 앞뒤 공백도 안 된다. `minimumVersion`이 `latestVersion`보다 높을 수 없고, 비교는 숫자로 한다(`1.10.0`이 `1.9.0`보다 높다) |
+| `storeUrl` | 필수. `https://`로 시작하는 주소, 500자까지. 한글과 공백은 `%`로 바꿔 적는다 |
 
 ## 심사용 데모 로그인
 

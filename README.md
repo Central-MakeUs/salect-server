@@ -52,6 +52,7 @@ flowchart LR
 | `combination` | 예산 안 추천 조합과 직접 고른 상품의 금액 계산, 조합 저장 |
 | `purchase` | 구매하러 간 조합 기록, 조합대로 샀는지에 대한 답 |
 | `notification` | 알림 받을 기기 |
+| `appversion` | 앱 업데이트 안내에 쓰는 최소·최신 버전 |
 | `global` | 보안, 에러 처리, 공통 설정 |
 
 주요 기술 결정과 이유는 [docs/adr](docs/adr/README.md)에 있다.
@@ -265,6 +266,15 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+    app_versions {
+        bigint id PK
+        varchar(20) platform UK "IOS, ANDROID"
+        varchar(29) minimum_version "이보다 낮은 앱은 꼭 업데이트"
+        varchar(29) latest_version "이보다 낮은 앱에는 업데이트 권유"
+        varchar(500) store_url "스토어의 https 주소"
+        timestamptz created_at
+        timestamptz updated_at
+    }
     signup_tickets {
         bigint id PK
         varchar(64) token_hash UK "signupToken의 해시"
@@ -329,7 +339,7 @@ git 훅(`.githooks/`)은 클론 후 첫 빌드 때 자동으로 켜진다. 수�
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID` | 애플 팀 ID와 Sign in with Apple 키 ID. 회원이 탈퇴할 때 애플 연결을 끊는다 | 탈퇴는 되지만 애플 연결을 끊지 않음 |
 | `APPLE_PRIVATE_KEY` | 위 키의 `.p8` 파일 내용 그대로(비밀값, 줄바꿈 포함) | 위와 같음. 값이 있는데 형식이 틀리면 서버가 뜨지 않음 |
 | `JOB_TOKEN` | 예약 정리 작업(`POST /internal/jobs/cleanup`)을 부를 때 `X-Job-Token` 헤더로 보내는 토큰(비밀값). dev·prod를 따로 쓴다 | 서버는 뜨지만 이 작업의 요청을 모두 거부(A001) |
-| `ADMIN_TOKEN` | 운영진 가격 등록(`PUT /internal/admin/price-records`), 행사·쿠폰 등록(`PUT /internal/admin/events/{eventCode}`), 분류 규칙 등록(`PUT /internal/admin/category-rules`)을 부를 때 `X-Admin-Token` 헤더로 보내는 토큰(비밀값). `JOB_TOKEN`과 다른 값을 쓰고 dev·prod를 따로 쓴다 | 서버는 뜨지만 이 API들의 요청을 모두 거부(A001) |
+| `ADMIN_TOKEN` | 운영진 가격 등록(`PUT /internal/admin/price-records`), 행사·쿠폰 등록(`PUT /internal/admin/events/{eventCode}`), 분류 규칙 등록(`PUT /internal/admin/category-rules`), 앱 버전 등록(`PUT /internal/admin/app-versions/{platform}`)을 부를 때 `X-Admin-Token` 헤더로 보내는 토큰(비밀값). `JOB_TOKEN`과 다른 값을 쓰고 dev·prod를 따로 쓴다 | 서버는 뜨지만 이 API들의 요청을 모두 거부(A001) |
 | `DEMO_LOGIN_ENABLED` | 앱 심사용 데모 로그인(`POST /api/v1/auth/demo/login`)을 켤지(`true`/`false`). dev·prod에서 따로 켜고 끈다 | 꺼짐. 데모 로그인 요청에 404(C003) |
 | `DEMO_LOGIN_ID` | 데모 계정 아이디. 추측하기 어려운 12~100자 | 꺼져 있으면 없어도 됨. 켰는데 없거나 12자보다 짧으면 서버가 뜨지 않음 |
 | `DEMO_LOGIN_PASSWORD` | 데모 계정 비밀번호(비밀값). 20~100자이고 dev·prod를 따로 쓴다 | 위와 같음. 20자보다 짧아도 뜨지 않음 |
