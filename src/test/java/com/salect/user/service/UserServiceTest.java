@@ -3,6 +3,7 @@ package com.salect.user.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 
 import com.salect.auth.domain.SocialProvider;
 import com.salect.auth.service.SocialAccountService;
@@ -15,6 +16,8 @@ import com.salect.global.security.SocialUnlinker;
 import com.salect.support.Concurrently;
 import com.salect.support.MutableClock;
 import com.salect.support.ServiceDbTest;
+import com.salect.terms.domain.TermsType;
+import com.salect.terms.dto.TermsAgreementResponse;
 import com.salect.terms.service.TermsService;
 import com.salect.user.domain.User;
 import com.salect.user.dto.NotificationSettingsResponse;
@@ -149,11 +152,86 @@ class UserServiceTest {
         userService.changeMusinsaGrade(userId, 3);
 
         UserResponse changed =
-                userService.changeNotificationSettings(userId, recombination, couponDeadline);
+                userService.changeNotificationSettings(userId, recombination, couponDeadline, null);
 
         assertThat(changed).isEqualTo(response(3, 300_000, recombination, couponDeadline));
         assertThat(userService.getMe(userId)).isEqualTo(changed);
         assertThat(userService.getMe(otherUserId)).isEqualTo(response(null, null, true, true));
+    }
+
+    @Test
+    @DisplayName("혜택 알림 동의와 바꾼 시각은 값이 바뀔 때만 바뀌고, 다른 회원은 그대로다")
+    void changeNotificationSettings_benefit_changesTimeOnlyWithValue() {
+        Long otherUserId = insertUser();
+        Instant turnedOnAt = NOW.plus(Duration.ofDays(1));
+        Instant turnedOffAt = NOW.plus(Duration.ofDays(3));
+
+        assertThat(changeBenefit(false)).isEqualTo(settings(false, null));
+        clock.set(turnedOnAt);
+        assertThat(changeBenefit(true)).isEqualTo(settings(true, turnedOnAt));
+        clock.advance(Duration.ofDays(1));
+        assertThat(changeBenefit(true)).isEqualTo(settings(true, turnedOnAt));
+        assertThat(changeBenefit(null)).isEqualTo(settings(true, turnedOnAt));
+        clock.set(turnedOffAt);
+        assertThat(changeBenefit(false)).isEqualTo(settings(false, turnedOffAt));
+        clock.advance(Duration.ofDays(1));
+        assertThat(changeBenefit(null)).isEqualTo(settings(false, turnedOffAt));
+
+        assertThat(userService.getMe(userId).notificationSettings())
+                .isEqualTo(settings(false, turnedOffAt));
+        assertThat(userService.getMe(otherUserId).notificationSettings())
+                .isEqualTo(settings(false, null));
+    }
+
+    @Test
+    @DisplayName("혜택 알림을 꺼도 다른 두 알림은 보낸 값 그대로 남는다")
+    void changeNotificationSettings_benefitOff_keepsOtherNotifications() {
+        userService.changeNotificationSettings(userId, true, false, true);
+
+        userService.changeNotificationSettings(userId, true, false, false);
+
+        assertThat(userService.getMe(userId).notificationSettings())
+                .isEqualTo(new NotificationSettingsResponse(true, false, false, NOW));
+    }
+
+    @Test
+    @DisplayName("혜택 알림을 켜면 동의한 버전을 남기고, 껐다가 다시 켜도 처음 기록 그대로다")
+    void changeNotificationSettings_benefitOnAgain_keepsFirstAgreement() {
+        changeBenefit(true);
+        clock.advance(Duration.ofDays(1));
+        changeBenefit(false);
+        changeBenefit(true);
+
+        assertThat(userService.getTermsAgreements(userId).agreements())
+                .containsExactly(
+                        new TermsAgreementResponse(
+                                TermsType.BENEFIT_NOTIFICATION, "혜택 알림(광고) 받기", "1", NOW));
+    }
+
+    @Test
+    @DisplayName("동의 버전을 남기지 못하면 알림 설정도 저장되지 않는다")
+    void changeNotificationSettings_agreementFails_rollsBackSettings() {
+        doThrow(new IllegalStateException("저장 실패"))
+                .when(termsService)
+                .agreeToBenefitNotification(userId);
+
+        assertThatThrownBy(() -> userService.changeNotificationSettings(userId, false, false, true))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(userService.getMe(userId)).isEqualTo(response(null, null, true, true));
+    }
+
+    @RepeatedTest(20)
+    @DisplayName("혜택 알림을 동시에 켜도 모두 성공하고 동의 기록은 하나다")
+    void changeNotificationSettings_benefitOnConcurrently_savesOneAgreement() throws Exception {
+        List<Object> results =
+                Concurrently.run(
+                        () -> changeBenefit(true),
+                        () -> changeBenefit(true),
+                        () -> changeBenefit(true));
+
+        assertThat(results).containsOnly(settings(true, NOW));
+        assertThat(userService.getTermsAgreements(userId).agreements()).hasSize(1);
     }
 
     @Test
@@ -222,7 +300,8 @@ class UserServiceTest {
                 Named.of("등급 저장", (service, id) -> service.changeMusinsaGrade(id, 3)),
                 Named.of(
                         "알림 설정 저장",
-                        (service, id) -> service.changeNotificationSettings(id, false, false)));
+                        (service, id) ->
+                                service.changeNotificationSettings(id, false, false, true)));
     }
 
     @ParameterizedTest
@@ -265,6 +344,17 @@ class UserServiceTest {
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNAUTHORIZED));
     }
 
+    private NotificationSettingsResponse changeBenefit(Boolean benefit) {
+        return userService
+                .changeNotificationSettings(userId, true, true, benefit)
+                .notificationSettings();
+    }
+
+    private static NotificationSettingsResponse settings(
+            boolean benefit, Instant benefitChangedAt) {
+        return new NotificationSettingsResponse(true, true, benefit, benefitChangedAt);
+    }
+
     private static UserResponse response(
             Integer musinsaGrade, Integer budget, boolean recombination, boolean couponDeadline) {
         return new UserResponse(
@@ -273,7 +363,7 @@ class UserServiceTest {
                 musinsaGrade,
                 budget,
                 budget == null ? null : NOW,
-                new NotificationSettingsResponse(recombination, couponDeadline));
+                new NotificationSettingsResponse(recombination, couponDeadline, false, null));
     }
 
     private Long insertUser() {

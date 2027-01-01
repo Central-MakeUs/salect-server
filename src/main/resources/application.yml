@@ -80,15 +80,28 @@ salect:
     items: ${SAMPLE_COMBINATION_ITEMS:}       # 모자란 상품 수를 채울 예시 상품 (JSON 배열). 비어 있으면 예시 없이 계산한다
   musinsa-grade:
     discount-rates: [0, 0, 0.5, 1, 1.5, 2, 2.5, 3, 4]  # 1~9등급의 할인율(%). 잘못된 값이면 서버가 뜨지 않는다
-  terms:                    # 현재 약관. 내용이 바뀌면 version을 올린다
+  terms:                    # 현재 약관을 화면 순서대로 적는다. 내용이 바뀌면 version을 올린다. 잘못된 값이면 서버가 뜨지 않는다
     items:
       - type: SERVICE
         version: "1"
-        title: 이용약관
+        title: 이용약관 및 운영정책
         url: https://example.com/terms/service          # 임시 주소
         required: true
-      - type: PRIVACY
+        is-agreement-needed: true
+      - type: AGE_OVER_14                              # 보여 줄 문서가 없어 url이 없다
         version: "1"
-        title: 개인정보
-        url: https://example.com/terms/privacy          # 임시 주소
+        title: 만 14세 이상 확인
         required: true
+        is-agreement-needed: true
+      - type: BENEFIT_NOTIFICATION
+        version: "1"
+        title: 혜택 알림(광고) 받기
+        url: https://example.com/terms/benefit-notification  # 임시 주소
+        required: false
+        is-agreement-needed: true
+      - type: PRIVACY                                  # 링크만 보여 주고 동의는 받지 않는다
+        version: "1"
+        title: 개인정보 처리방침
+        url: https://example.com/terms/privacy          # 임시 주소
+        required: false
+        is-agreement-needed: false

@@ -1,6 +1,7 @@
 package com.salect.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -206,12 +207,110 @@ class UserSettingsFlowTest {
                                 .json(
                                         """
                                         {"agreements": [
-                                          {"type": "SERVICE", "title": "이용약관", "version": "1",
+                                          {"type": "SERVICE", "title": "이용약관 및 운영정책", "version": "1",
                                            "agreedAt": "2026-12-22T05:12:00Z"},
-                                          {"type": "PRIVACY", "title": "개인정보", "version": "1",
+                                          {"type": "AGE_OVER_14", "title": "만 14세 이상 확인", "version": "1",
                                            "agreedAt": "2026-12-22T05:12:00Z"}]}
                                         """,
                                         JsonCompareMode.STRICT));
+    }
+
+    @Test
+    @DisplayName("예전에 개인정보 처리방침에 동의한 회원도 다시 로그인해 내 정보와 그때의 동의를 보고 탈퇴할 수 있다")
+    void oldUser_withPrivacyAgreement_worksUntilWithdrawal() throws Exception {
+        signUp("KAKAO", "1001");
+        jdbc.update("update terms_agreements set type = 'PRIVACY' where type = 'AGE_OVER_14'");
+
+        String token = read(login("KAKAO", "1001"), "$.tokens.accessToken");
+
+        expectMe(call(get(ME), token), "\"KAKAO\"", null, null);
+        call(get(TERMS_AGREEMENTS), token)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.agreements[*].type").value(contains("SERVICE", "PRIVACY")))
+                .andExpect(jsonPath("$.agreements[1].title").value("개인정보 처리방침"));
+        call(delete(ME), token).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select count(*) from terms_agreements", Integer.class))
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("혜택 알림에 동의하고 가입하면 내 정보에 나오고, 철회하면 꺼지지만 동의 내역은 남는다")
+    void benefit_agreedAtSignup_canBeTurnedOff() throws Exception {
+        String token =
+                read(
+                        mockMvc.perform(
+                                json(
+                                        post("/api/v1/auth/signup"),
+                                        """
+                                        {"signupToken": "%s", "agreements": [
+                                          {"type": "SERVICE", "version": "1"},
+                                          {"type": "AGE_OVER_14", "version": "1"},
+                                          {"type": "BENEFIT_NOTIFICATION", "version": "1"}]}
+                                        """
+                                                .formatted(signupToken("1001")))),
+                        "$.accessToken");
+        call(get(ME), token)
+                .andExpect(jsonPath("$.notificationSettings.benefit").value(true))
+                .andExpect(jsonPath("$.notificationSettings.benefitChangedAt").isNotEmpty());
+
+        call(
+                        json(
+                                put(ME + "/notification-settings"),
+                                "{\"recombination\": true, \"couponDeadline\": true,"
+                                        + " \"benefit\": false}"),
+                        token)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notificationSettings.benefit").value(false))
+                .andExpect(jsonPath("$.notificationSettings.recombination").value(true));
+
+        call(get(TERMS_AGREEMENTS), token)
+                .andExpect(
+                        jsonPath("$.agreements[*].type")
+                                .value(contains("SERVICE", "AGE_OVER_14", "BENEFIT_NOTIFICATION")));
+    }
+
+    @Test
+    @DisplayName("개인정보 처리방침의 동의를 보내면 U001이고, 같은 signupToken으로 다시 가입할 수 있다")
+    void signUp_withPrivacyAgreement_isRejected() throws Exception {
+        String signupToken = signupToken("1001");
+
+        mockMvc.perform(
+                        json(
+                                post("/api/v1/auth/signup"),
+                                """
+                                {"signupToken": "%s", "agreements": [
+                                  {"type": "SERVICE", "version": "1"},
+                                  {"type": "AGE_OVER_14", "version": "1"},
+                                  {"type": "PRIVACY", "version": "1"}]}
+                                """
+                                        .formatted(signupToken)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("U001"));
+
+        signUpWith(signupToken, "null").andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("Swagger 문서에 혜택 알림은 선택 값으로, 바꾼 시각과 약관 링크는 null일 수 있는 값으로 나온다")
+    void benefitAndTerms_documented() throws Exception {
+        String schemas = "$.components.schemas.";
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(
+                        jsonPath(schemas + "NotificationSettingsUpdateRequest.required")
+                                .value(containsInAnyOrder("recombination", "couponDeadline")))
+                .andExpect(
+                        jsonPath(
+                                        schemas
+                                                + "NotificationSettingsUpdateRequest.properties.benefit.type")
+                                .value(containsInAnyOrder("boolean", "null")))
+                .andExpect(
+                        jsonPath(
+                                        schemas
+                                                + "NotificationSettingsResponse.properties.benefitChangedAt.type")
+                                .value(containsInAnyOrder("string", "null")))
+                .andExpect(
+                        jsonPath(schemas + "TermsResponse.properties.url.type")
+                                .value(containsInAnyOrder("string", "null")));
     }
 
     @Test
@@ -284,7 +383,8 @@ class UserSettingsFlowTest {
                                         {"provider": %s, "name": null, "musinsaGrade": %s, "budget": %s,
                                          "budgetUpdatedAt": %s,
                                          "notificationSettings":
-                                           {"recombination": true, "couponDeadline": true}}
+                                           {"recombination": true, "couponDeadline": true,
+                                            "benefit": false, "benefitChangedAt": null}}
                                         """
                                         .formatted(
                                                 provider,
@@ -309,7 +409,7 @@ class UserSettingsFlowTest {
                                 """
                                 {"signupToken": "%s", "agreements": [
                                   {"type": "SERVICE", "version": "1"},
-                                  {"type": "PRIVACY", "version": "1"}]}
+                                  {"type": "AGE_OVER_14", "version": "1"}]}
                                 """
                                         .formatted(signupToken))),
                 "$.accessToken");
@@ -327,7 +427,7 @@ class UserSettingsFlowTest {
                         """
                         {"signupToken": "%s", "name": %s, "agreements": [
                           {"type": "SERVICE", "version": "1"},
-                          {"type": "PRIVACY", "version": "1"}]}
+                          {"type": "AGE_OVER_14", "version": "1"}]}
                         """
                                 .formatted(signupToken, name)));
     }

@@ -361,9 +361,18 @@ class WithdrawalConcurrencyTest {
         Object result =
                 runDuringDeletion(
                         progress,
-                        () -> userService.changeNotificationSettings(userId, false, false));
+                        () -> userService.changeNotificationSettings(userId, false, false, true));
 
         assertErrorCode(result, ErrorCode.UNAUTHORIZED);
+        assertNothingLeft();
+    }
+
+    @Test
+    @DisplayName("혜택 알림 동의가 커밋되기 전에 탈퇴하면, 막 남긴 동의 기록까지 지워진다")
+    void withdraw_duringBenefitConsent_leavesNoAgreement() throws Exception {
+        withdrawBeforeCommitOf(
+                () -> userService.changeNotificationSettings(userId, true, true, true));
+
         assertNothingLeft();
     }
 
@@ -634,6 +643,7 @@ class WithdrawalConcurrencyTest {
                         List.of(
                                 "users",
                                 "social_accounts",
+                                "terms_agreements",
                                 "refresh_tokens",
                                 "wishlist_items",
                                 "user_devices",

@@ -50,6 +50,13 @@ public class User extends BaseTimeEntity {
     @Column(nullable = false)
     private boolean isCouponDeadlineNotificationEnabled = true;
 
+    /** 혜택 알림(광고) 수신에 동의했는지. */
+    @Column(nullable = false)
+    private boolean isBenefitNotificationAgreed;
+
+    /** 혜택 알림에 마지막으로 동의하거나 철회한 시각. 바꾼 적이 없으면 null이다. */
+    private Instant benefitNotificationChangedAt;
+
     /** 이름을 받지 못했으면 name은 null이다. */
     public static User named(String name) {
         User user = new User();
@@ -71,6 +78,15 @@ public class User extends BaseTimeEntity {
     public void changeNotificationSettings(boolean recombination, boolean couponDeadline) {
         this.isRecombinationNotificationEnabled = recombination;
         this.isCouponDeadlineNotificationEnabled = couponDeadline;
+    }
+
+    /** 지금 동의 상태와 같으면 바꾼 시각도 그대로 둔다. */
+    public void changeBenefitNotification(boolean agreed, Instant now) {
+        if (this.isBenefitNotificationAgreed == agreed) {
+            return;
+        }
+        this.isBenefitNotificationAgreed = agreed;
+        this.benefitNotificationChangedAt = now;
     }
 
     /** 지금 예산과 같으면 바꾼 시각도 그대로 둔다. */

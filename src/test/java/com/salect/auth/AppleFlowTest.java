@@ -212,7 +212,7 @@ class AppleFlowTest {
                 """
                 {"signupToken": "%s", "agreements": [
                   {"type": "SERVICE", "version": "1"},
-                  {"type": "PRIVACY", "version": "1"}]}
+                  {"type": "AGE_OVER_14", "version": "1"}]}
                 """
                         .formatted(signupToken));
     }

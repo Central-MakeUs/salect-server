@@ -39,7 +39,22 @@ class TermsControllerTest {
                                         "1",
                                         "이용약관",
                                         "https://example.com/service",
-                                        true)));
+                                        true,
+                                        true),
+                                new TermsResponse(
+                                        TermsType.AGE_OVER_14,
+                                        "1",
+                                        "만 14세 이상 확인",
+                                        null,
+                                        true,
+                                        true),
+                                new TermsResponse(
+                                        TermsType.PRIVACY,
+                                        "2",
+                                        "개인정보 처리방침",
+                                        "https://example.com/privacy",
+                                        false,
+                                        false)));
 
         mockMvc.perform(get("/api/v1/terms"))
                 .andExpect(status().isOk())
@@ -48,7 +63,13 @@ class TermsControllerTest {
                                 .json(
                                         """
                                         [{"type": "SERVICE", "version": "1", "title": "이용약관",
-                                          "url": "https://example.com/service", "required": true}]
+                                          "url": "https://example.com/service", "required": true,
+                                          "isAgreementNeeded": true},
+                                         {"type": "AGE_OVER_14", "version": "1", "title": "만 14세 이상 확인",
+                                          "url": null, "required": true, "isAgreementNeeded": true},
+                                         {"type": "PRIVACY", "version": "2", "title": "개인정보 처리방침",
+                                          "url": "https://example.com/privacy", "required": false,
+                                          "isAgreementNeeded": false}]
                                         """,
                                         JsonCompareMode.STRICT));
     }

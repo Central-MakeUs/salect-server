@@ -53,7 +53,7 @@ public class UserController implements UserApiDocs {
             @AuthenticationPrincipal Long userId,
             @RequestBody @Valid NotificationSettingsUpdateRequest request) {
         return userService.changeNotificationSettings(
-                userId, request.recombination(), request.couponDeadline());
+                userId, request.recombination(), request.couponDeadline(), request.benefit());
     }
 
     @Override

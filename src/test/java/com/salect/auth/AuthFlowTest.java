@@ -1,6 +1,9 @@
 package com.salect.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasEntry;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -128,13 +131,24 @@ class AuthFlowTest {
     }
 
     @Test
-    @DisplayName("설정된 현재 약관 두 종류를 공개 API로 준다")
+    @DisplayName("설정된 현재 약관 네 종류를 화면 순서대로 공개 API로 주고, 링크가 없으면 url은 null이다")
     void terms_areServedFromConfiguration() throws Exception {
         mockMvc.perform(get("/api/v1/terms"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[0].type").value("SERVICE"))
-                .andExpect(jsonPath("$[1].type").value("PRIVACY"));
+                .andExpect(
+                        jsonPath("$[*].type")
+                                .value(
+                                        contains(
+                                                "SERVICE",
+                                                "AGE_OVER_14",
+                                                "BENEFIT_NOTIFICATION",
+                                                "PRIVACY")))
+                .andExpect(
+                        jsonPath("$[1]")
+                                .value(
+                                        allOf(
+                                                hasEntry("url", null),
+                                                hasEntry("isAgreementNeeded", true))));
     }
 
     @Test
@@ -150,7 +164,7 @@ class AuthFlowTest {
                                         """
                                         {"signupToken": "%s", "agreements": [
                                           {"type": "SERVICE", "version": "1"},
-                                          {"type": "PRIVACY", "version": "1"},
+                                          {"type": "AGE_OVER_14", "version": "1"},
                                           {"type": "PRICE_DATA", "version": "1"}]}
                                         """
                                                 .formatted(signupToken)));
@@ -195,7 +209,7 @@ class AuthFlowTest {
                                 """
                                 {"signupToken": "%s", "agreements": [
                                   {"type": "SERVICE", "version": "1"},
-                                  {"type": "PRIVACY", "version": "1"}]}
+                                  {"type": "AGE_OVER_14", "version": "1"}]}
                                 """
                                         .formatted(signupToken)));
     }

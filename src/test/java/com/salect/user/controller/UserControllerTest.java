@@ -62,7 +62,7 @@ class UserControllerTest {
     private static final String NOTIFICATION_SETTINGS = "/api/v1/users/me/notification-settings";
     private static final Instant UPDATED_AT = Instant.parse("2026-12-30T05:12:00.987Z");
     private static final NotificationSettingsResponse BOTH_ON =
-            new NotificationSettingsResponse(true, true);
+            new NotificationSettingsResponse(true, true, false, null);
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtEncoder jwtEncoder;
@@ -147,7 +147,8 @@ class UserControllerTest {
                                         """
                                         {"provider": null, "name": null, "musinsaGrade": null, "budget": null,
                                          "budgetUpdatedAt": null,
-                                         "notificationSettings": {"recombination": true, "couponDeadline": true}}
+                                         "notificationSettings": {"recombination": true, "couponDeadline": true,
+                                           "benefit": false, "benefitChangedAt": null}}
                                         """,
                                         JsonCompareMode.STRICT));
     }
@@ -185,7 +186,8 @@ class UserControllerTest {
                                         """
                                         {"provider": "KAKAO", "name": "이름", "musinsaGrade": 3, "budget": %d,
                                          "budgetUpdatedAt": "2026-12-30T05:12:00Z",
-                                         "notificationSettings": {"recombination": true, "couponDeadline": true}}
+                                         "notificationSettings": {"recombination": true, "couponDeadline": true,
+                                           "benefit": false, "benefitChangedAt": null}}
                                         """
                                                 .formatted(budget),
                                         JsonCompareMode.STRICT));
@@ -236,7 +238,8 @@ class UserControllerTest {
                                         """
                                         {"provider": "APPLE", "name": null, "musinsaGrade": %d, "budget": null,
                                          "budgetUpdatedAt": null,
-                                         "notificationSettings": {"recombination": true, "couponDeadline": true}}
+                                         "notificationSettings": {"recombination": true, "couponDeadline": true,
+                                           "benefit": false, "benefitChangedAt": null}}
                                         """
                                                 .formatted(grade),
                                         JsonCompareMode.STRICT));
@@ -274,9 +277,9 @@ class UserControllerTest {
     }
 
     @Test
-    @DisplayName("두 알림 설정을 이름대로 저장하고 내 정보를 준다")
+    @DisplayName("알림 설정을 이름대로 저장하고 내 정보를 준다")
     void changeNotificationSettings_valid_returnsUser() throws Exception {
-        given(userService.changeNotificationSettings(42L, false, true))
+        given(userService.changeNotificationSettings(42L, false, true, true))
                 .willReturn(
                         new UserResponse(
                                 SocialProvider.KAKAO,
@@ -284,12 +287,13 @@ class UserControllerTest {
                                 3,
                                 300_000,
                                 UPDATED_AT,
-                                new NotificationSettingsResponse(false, true)));
+                                new NotificationSettingsResponse(false, true, true, UPDATED_AT)));
 
         mockMvc.perform(
                         putJson(
                                 NOTIFICATION_SETTINGS,
-                                "{\"recombination\": false, \"couponDeadline\": true}"))
+                                "{\"recombination\": false, \"couponDeadline\": true,"
+                                        + " \"benefit\": true}"))
                 .andExpect(status().isOk())
                 .andExpect(
                         content()
@@ -298,9 +302,34 @@ class UserControllerTest {
                                         {"provider": "KAKAO", "name": "이름", "musinsaGrade": 3, "budget": 300000,
                                          "budgetUpdatedAt": "2026-12-30T05:12:00Z",
                                          "notificationSettings":
-                                           {"recombination": false, "couponDeadline": true}}
+                                           {"recombination": false, "couponDeadline": true, "benefit": true,
+                                            "benefitChangedAt": "2026-12-30T05:12:00Z"}}
                                         """,
                                         JsonCompareMode.STRICT));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ", \"benefit\": null"})
+    @DisplayName("혜택 알림이 없거나 null이면 그대로 두도록 null로 넘긴다")
+    void changeNotificationSettings_withoutBenefit_keepsBenefit(String benefit) throws Exception {
+        mockMvc.perform(
+                        putJson(
+                                NOTIFICATION_SETTINGS,
+                                "{\"recombination\": false, \"couponDeadline\": true%s}"
+                                        .formatted(benefit)))
+                .andExpect(status().isOk());
+
+        then(userService).should().changeNotificationSettings(42L, false, true, null);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"true\"", "\"\"", "0", "1", "[true]", "{}"})
+    @DisplayName("혜택 알림이 true, false, null이 아니면 400(C001)이고 저장하지 않는다")
+    void changeNotificationSettings_invalidBenefit_returnsBadRequest(String value)
+            throws Exception {
+        assertNotificationSettingsRejected(
+                "{\"recombination\": true, \"couponDeadline\": true, \"benefit\": %s}"
+                        .formatted(value));
     }
 
     @ParameterizedTest

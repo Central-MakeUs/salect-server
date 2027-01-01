@@ -9,6 +9,7 @@ import com.salect.auth.repository.SocialAccountRepository;
 import com.salect.auth.repository.SocialUnlinkTaskRepository;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
+import com.salect.terms.domain.TermsType;
 import com.salect.terms.service.TermsConsent;
 import com.salect.user.domain.User;
 import com.salect.user.repository.UserRepository;
@@ -34,13 +35,22 @@ public class SignupService {
     @Transactional
     public TokenResponse signup(SignupRequest request) {
         SignupTicket ticket = findValidTicket(request.signupToken());
-        Long userId = userRepository.save(User.named(request.name())).getId();
+        Long userId = userRepository.save(newUser(request)).getId();
         linkSocialAccount(userId, ticket);
         // 남겨 두면 나중에 재시도가 새로 가입한 계정의 연결을 끊는다
         socialUnlinkTaskRepository.deleteAccount(ticket.getProvider(), ticket.getProviderUserId());
         termsConsent.agree(userId, request.agreements());
         signupTicketRepository.delete(ticket);
         return tokenService.issue(userId);
+    }
+
+    private User newUser(SignupRequest request) {
+        User user = User.named(request.name());
+        boolean isBenefitNotificationAgreed =
+                request.agreements().stream()
+                        .anyMatch(terms -> terms.type() == TermsType.BENEFIT_NOTIFICATION);
+        user.changeBenefitNotification(isBenefitNotificationAgreed, clock.instant());
+        return user;
     }
 
     private SignupTicket findValidTicket(String signupToken) {
