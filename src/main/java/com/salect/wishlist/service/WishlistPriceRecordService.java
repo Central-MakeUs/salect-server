@@ -1,6 +1,7 @@
 package com.salect.wishlist.service;
 
 import com.salect.global.util.KoreanDate;
+import com.salect.pricing.dto.AppliedCartCouponResponse;
 import com.salect.product.domain.ColorRule;
 import com.salect.product.domain.PriceReliability;
 import com.salect.product.service.CurrentPrice;
@@ -12,6 +13,8 @@ import com.salect.wishlist.domain.WishlistItem;
 import com.salect.wishlist.dto.WishlistPriceRangeResponse;
 import com.salect.wishlist.dto.WishlistPriceRecordResponse;
 import com.salect.wishlist.dto.WishlistPriceRecordsResponse;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
@@ -21,28 +24,32 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 위시리스트 상품 하나의 가격 기록과 비교 결과를 보여 준다. */
+/** 위시리스트 상품 하나의 가격 기록과 비교 결과, 안내할 주문 쿠폰을 보여 준다. */
 @Service
 @RequiredArgsConstructor
 public class WishlistPriceRecordService {
 
     private final WishlistItemFinder wishlistItemFinder;
     private final PriceHistoryService priceHistoryService;
+    private final CartCouponFinder cartCouponFinder;
+    private final Clock clock;
 
     /**
      * 없는 상품과 남의 상품은 구분하지 않는다.
      *
-     * <p>비교와 기록을 따로 조회하므로, 그 사이에 다른 회원이 담아도 개수와 최저가가 기록과 어긋나지 않게 같은 시점의 값을 읽는다.
+     * <p>비교와 기록을 따로 조회하므로, 그 사이에 다른 회원이 담아도 개수와 최저가가 기록과 어긋나지 않게 같은 시점의 값을 읽는다. 등급과 쿠폰도 같은 시점의 값이라,
+     * 읽는 사이 탈퇴해도 일부만 빠진 값으로 고르지 않는다.
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public WishlistPriceRecordsResponse getPriceRecords(Long userId, Long itemId) {
         WishlistItem item = wishlistItemFinder.findOwned(userId, itemId);
+        // 조회 사이에 한국 자정이 지나도 기록과 쿠폰을 같은 날짜로 보도록 시각을 한 번만 읽는다
+        Instant now = clock.instant();
         PriceHistory history =
                 priceHistoryService.getHistory(
                         new CurrentPrice(
-                                item.getProduct().getId(),
-                                item.getSalePrice(),
-                                item.getPricedAt()));
+                                item.getProduct().getId(), item.getSalePrice(), item.getPricedAt()),
+                        now);
         PriceComparison comparison = history.comparison();
         List<RecordedPrice> records = history.records();
 
@@ -80,7 +87,8 @@ public class WishlistPriceRecordService {
                                             record.equals(lowest),
                                             record.equals(highest));
                                 })
-                        .toList());
+                        .toList(),
+                AppliedCartCouponResponse.from(cartCouponFinder.findBest(userId, item, now)));
     }
 
     // 날짜와 판매가가 같은 기록은 하나뿐이다

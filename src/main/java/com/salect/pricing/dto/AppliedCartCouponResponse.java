@@ -1,11 +1,11 @@
-package com.salect.combination.dto;
+package com.salect.pricing.dto;
 
-import com.salect.combination.domain.CartCouponOffer;
-import com.salect.combination.domain.CouponSource;
+import com.salect.pricing.domain.CartCouponOffer;
+import com.salect.pricing.domain.CouponSource;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 
-/** 조합에 적용한 주문 쿠폰의 조건. 할인액과 할인율 중 하나만 있다. */
+/** 조합에 적용했거나 상품 상세에 안내할 주문 쿠폰의 조건. 할인액과 할인율 중 하나만 있다. */
 public record AppliedCartCouponResponse(
         @Schema(description = "쿠폰의 출처. EVENT는 행사 쿠폰, OWNED는 보유 쿠폰이다.") CouponSource source,
         @Schema(nullable = true, description = "보유 쿠폰의 이름. 행사 쿠폰이면 null이다.") String name,

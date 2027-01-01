@@ -1,6 +1,7 @@
 package com.salect.combination.dto;
 
 import com.salect.combination.domain.CombinationKind;
+import com.salect.pricing.dto.AppliedCartCouponResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 

@@ -294,7 +294,23 @@ class WishlistFlowTest {
                                                 "priceLevel",
                                                 "priceRange",
                                                 "isOtherColorIncluded",
-                                                "records")))
+                                                "records",
+                                                "cartCoupon")))
+                .andExpect(
+                        jsonPath(
+                                        SCHEMAS
+                                                + "WishlistPriceRecordsResponse.properties.cartCoupon.oneOf[0]['$ref']")
+                                .value("#/components/schemas/AppliedCartCouponResponse"))
+                .andExpect(
+                        jsonPath(
+                                        SCHEMAS
+                                                + "WishlistPriceRecordsResponse.properties.cartCoupon.oneOf[1].type")
+                                .value("null"))
+                .andExpect(
+                        jsonPath(
+                                        SCHEMAS
+                                                + "WishlistPriceRecordsResponse.properties.cartCoupon.description")
+                                .isNotEmpty())
                 .andExpect(
                         jsonPath(
                                         SCHEMAS

@@ -4,6 +4,7 @@ import static com.salect.combination.domain.Coupons.amountCoupon;
 import static com.salect.combination.domain.Coupons.rateCoupon;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.salect.pricing.domain.CartCouponOffer;
 import com.salect.pricing.domain.UnitPricing;
 import com.salect.wishlist.domain.ProductCategory;
 import java.util.List;

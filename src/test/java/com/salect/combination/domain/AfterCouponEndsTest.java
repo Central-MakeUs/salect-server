@@ -9,6 +9,8 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import com.salect.pricing.domain.CartCouponOffer;
+import com.salect.pricing.domain.CouponSource;
 import com.salect.wishlist.domain.ProductCategory;
 import java.time.Instant;
 import java.util.ArrayList;

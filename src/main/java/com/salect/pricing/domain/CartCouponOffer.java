@@ -1,4 +1,4 @@
-package com.salect.combination.domain;
+package com.salect.pricing.domain;
 
 import com.salect.coupon.domain.OwnedCoupon;
 import com.salect.event.domain.CartCoupon;
@@ -47,13 +47,13 @@ public record CartCouponOffer(
     }
 
     /** 금액 조건은 등급 할인 전 합계로 본다. */
-    boolean isUsable(CartTotals cart) {
-        return (minAmount == null || cart.totalBeforeGradeDiscount() >= minAmount)
-                && (minCount == null || cart.itemCount() >= minCount);
+    public boolean isUsable(long totalBeforeGradeDiscount, int itemCount) {
+        return (minAmount == null || totalBeforeGradeDiscount >= minAmount)
+                && (minCount == null || itemCount >= minCount);
     }
 
     /** 단가 합계가 아무리 커도 이보다 많이 깎지 않는 금액. */
-    long maxDiscount() {
+    public long maxDiscount() {
         if (discountAmount != null) {
             return discountAmount;
         }
@@ -61,7 +61,7 @@ public record CartCouponOffer(
     }
 
     /** 조건은 보지 않고 할인액만 계산한다. 1원 미만은 버리고, 최대 할인액과 단가 합계를 넘지 않는다. */
-    long discountOf(long unitPriceTotal) {
+    public long discountOf(long unitPriceTotal) {
         if (discountAmount != null) {
             return Math.min(discountAmount, unitPriceTotal);
         }

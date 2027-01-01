@@ -1,5 +1,6 @@
 package com.salect.combination.domain;
 
+import com.salect.pricing.domain.CartCouponOffer;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,7 +32,7 @@ public class CartDiscount {
         long best = 0;
         CartCouponOffer bestCoupon = null;
         for (CartCouponOffer coupon : coupons) {
-            if (coupon.isUsable(cart)) {
+            if (coupon.isUsable(cart.totalBeforeGradeDiscount(), cart.itemCount())) {
                 long discount = coupon.discountOf(cart.unitPriceTotal());
                 if (discount > best) {
                     best = discount;
@@ -50,7 +51,7 @@ public class CartDiscount {
             if (coupon.maxDiscount() <= best) {
                 break;
             }
-            if (coupon.isUsable(cart)) {
+            if (coupon.isUsable(cart.totalBeforeGradeDiscount(), cart.itemCount())) {
                 best = Math.max(best, coupon.discountOf(cart.unitPriceTotal()));
             }
         }

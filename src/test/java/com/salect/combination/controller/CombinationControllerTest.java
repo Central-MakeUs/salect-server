@@ -8,9 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.salect.auth.service.AccessTokenIssuer;
 import com.salect.combination.domain.CombinationKind;
-import com.salect.combination.domain.CouponSource;
 import com.salect.combination.domain.RecommendationStatus;
-import com.salect.combination.dto.AppliedCartCouponResponse;
 import com.salect.combination.dto.CombinationItemResponse;
 import com.salect.combination.dto.CombinationRecommendationsResponse;
 import com.salect.combination.dto.CombinationResponse;
@@ -22,6 +20,8 @@ import com.salect.combination.service.SavedCombinationService;
 import com.salect.global.security.RestAccessDeniedHandler;
 import com.salect.global.security.RestAuthEntryPoint;
 import com.salect.global.security.SecurityConfig;
+import com.salect.pricing.domain.CouponSource;
+import com.salect.pricing.dto.AppliedCartCouponResponse;
 import com.salect.wishlist.domain.ProductCategory;
 import java.time.Clock;
 import java.time.Instant;

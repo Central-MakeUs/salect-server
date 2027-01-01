@@ -1,6 +1,5 @@
 package com.salect.combination.service;
 
-import com.salect.combination.domain.CartCouponOffer;
 import com.salect.combination.domain.CartDiscount;
 import com.salect.combination.domain.Combination;
 import com.salect.combination.domain.CombinationItem;
@@ -9,6 +8,7 @@ import com.salect.coupon.domain.OwnedCoupon;
 import com.salect.event.domain.CartCoupon;
 import com.salect.global.error.BusinessException;
 import com.salect.global.error.ErrorCode;
+import com.salect.pricing.domain.CartCouponOffers;
 import com.salect.pricing.domain.UnitPricing;
 import com.salect.wishlist.dto.WishlistItemResponse;
 import java.util.List;
@@ -17,7 +17,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
-import java.util.stream.Stream;
 
 /** 조합을 계산하는 데 필요한 값과, 그 값을 계산용으로 바꾸고 계산한 상품을 응답으로 바꾸는 방법. 예산을 정하지 않았으면 budget은 null이다. */
 record CombinationInput(
@@ -27,13 +26,8 @@ record CombinationInput(
         List<CartCoupon> cartCoupons,
         List<OwnedCoupon> ownedCoupons) {
 
-    /** 할인액이 같으면 앞의 쿠폰을 쓰므로 행사 쿠폰을 먼저 둔다. */
     CartDiscount toCartDiscount() {
-        return new CartDiscount(
-                Stream.concat(
-                                cartCoupons.stream().map(CartCouponOffer::from),
-                                ownedCoupons.stream().map(CartCouponOffer::from))
-                        .toList());
+        return new CartDiscount(CartCouponOffers.of(cartCoupons, ownedCoupons).coupons());
     }
 
     /** 지금 유효한 행사 쿠폰이 있는지. 보유 쿠폰은 세지 않는다. */
