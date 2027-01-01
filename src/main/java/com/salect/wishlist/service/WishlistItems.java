@@ -49,7 +49,8 @@ class WishlistItems {
         return items.stream()
                 .filter(
                         item ->
-                                truncated.equals(truncatedCandidateOf(item))
+                                (item.getTruncatedName() != null
+                                                && truncated.isSameAs(truncatedCandidateOf(item)))
                                         || truncated.isCutFrom(item.getProduct()))
                 .sorted(Comparator.comparing(WishlistItem::getId))
                 .toList();

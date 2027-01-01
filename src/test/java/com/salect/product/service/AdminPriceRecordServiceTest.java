@@ -101,6 +101,31 @@ class AdminPriceRecordServiceTest {
     }
 
     @Test
+    @DisplayName("공백과 밑줄만 다른 이름은 이미 있는 상품에 등록한다")
+    void register_spacingDiffers_usesExistingProduct() {
+        register(item(1, 1_000, DAY));
+
+        AdminPriceRecordResponse response =
+                register(new AdminPriceRecordItemRequest("브랜드", "상품_1", 2_000, null, DAY));
+
+        assertThat(response).isEqualTo(new AdminPriceRecordResponse(1, 0, 0, 1, 0));
+        assertThat(count("products")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("공백과 밑줄만 다른 이름이 한 날짜에 두 번 있으면 C001이고 아무것도 등록하지 않는다")
+    void register_sameDaySpacingDiffers_isRejected() {
+        AdminPriceRecordItemRequest other =
+                new AdminPriceRecordItemRequest("브랜드", "상품_1", 2_000, null, DAY);
+
+        assertThatThrownBy(() -> register(List.of(item(1, 1_000, DAY), other)))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT_VALUE));
+        assertThat(count("products")).isZero();
+    }
+
+    @Test
     @DisplayName("새 상품들을 반대 순서로 등록하고 담는 요청이 모두 중간에서 멈췄다 이어져도 교착이 없다")
     void registerAndAdd_inReverseOrder_locksInSameOrder() throws Exception {
         Long userId = createUser();

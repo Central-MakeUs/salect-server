@@ -8,6 +8,7 @@ import com.salect.support.ServiceDbTest;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.IntStream;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -87,6 +88,20 @@ class ProductPriceHistoryKeyTest {
         jdbc.update("update products set price_group_key = 'other' where id = ?", navy);
 
         assertThat(compareWithoutCreating(NAVY).recordCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("담으면 이름이 바뀔 상품은 바뀐 뒤와 같은 가격 기록과 비교한다")
+    void compare_productToBeRenamed_usesNewGroup() {
+        record(create(new ProductCandidate("브랜드", "팬츠블랙")), 50_000, "2026-12-20");
+        record(create(new ProductCandidate("브랜드", "팬츠 네이비")), 60_000, "2026-12-21");
+        ProductCandidate colored = new ProductCandidate("브랜드", "팬츠_블랙");
+
+        PriceComparison comparison = compareWithoutCreating(colored);
+
+        assertThat(comparison.recordCount()).isEqualTo(2);
+        CurrentPrice created = new CurrentPrice(create(colored), 40_000, NOW);
+        assertThat(priceHistoryService.compareAll(List.of(created))).containsExactly(comparison);
     }
 
     @Test
@@ -185,7 +200,7 @@ class ProductPriceHistoryKeyTest {
     /** 판매가는 모두 40,000원이다. */
     private List<PriceComparison> compareAllWithoutCreating(List<ProductCandidate> candidates) {
         return priceHistoryService.compareAll(
-                productService.findPriceHistoryKeys(candidates).stream()
+                productService.findPriceHistoryKeys(candidates, Set.copyOf(candidates)).stream()
                         .map(key -> new CurrentPrice(key, 40_000, NOW))
                         .toList());
     }

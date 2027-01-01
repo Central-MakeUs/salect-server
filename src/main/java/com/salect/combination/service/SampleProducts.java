@@ -3,7 +3,7 @@ package com.salect.combination.service;
 import com.salect.combination.dto.SampleCombinationItemRequest;
 import com.salect.combination.dto.SampleCombinationRequest;
 import com.salect.global.common.json.JsonArraySetting;
-import com.salect.product.service.ProductCandidate;
+import com.salect.product.service.ProductIdentity;
 import jakarta.validation.Validator;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -35,17 +35,17 @@ class SampleProducts {
 
     /** 보낸 상품이 TARGET_COUNT개보다 적으면 예시 상품을 앞에서부터 더한다. 같은 상품은 하나로 합친 뒤에 센다. 보낸 상품이 먼저, 보낸 순서대로다. */
     List<SampleItem> fill(List<SampleCombinationItemRequest> requested) {
-        Map<ProductCandidate, SampleItem> filled = new LinkedHashMap<>();
+        Map<ProductIdentity, SampleItem> filled = new LinkedHashMap<>();
         for (int i = 0; i < requested.size(); i++) {
             SampleItem item = new SampleItem(i, requested.get(i));
-            filled.merge(item.candidate(), item, SampleItem::replacedBy);
+            filled.merge(item.candidate().identity(), item, SampleItem::replacedBy);
         }
         for (SampleCombinationItemRequest sample : items) {
             if (filled.size() >= TARGET_COUNT) {
                 break;
             }
             SampleItem item = new SampleItem(null, sample);
-            filled.putIfAbsent(item.candidate(), item);
+            filled.putIfAbsent(item.candidate().identity(), item);
         }
         return List.copyOf(filled.values());
     }

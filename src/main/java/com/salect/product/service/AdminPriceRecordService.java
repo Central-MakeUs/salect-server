@@ -46,9 +46,7 @@ public class AdminPriceRecordService {
         priceRecordRepository.lockAdminPrices();
         FoundProducts found =
                 productService.findOrCreate(
-                        items.stream()
-                                .map(item -> new ProductCandidate(item.brand(), item.name()))
-                                .toList());
+                        items.stream().map(AdminPriceRecordService::toCandidate).toList());
         List<WrittenAdminPrice> written =
                 priceRecordRepository.upsertAdminPrices(
                         found.products().stream().map(Product::getId).toArray(Long[]::new),
@@ -78,6 +76,10 @@ public class AdminPriceRecordService {
                 added.size(),
                 replaced.size(),
                 items.size() - written.size());
+    }
+
+    private static ProductCandidate toCandidate(AdminPriceRecordItemRequest item) {
+        return new ProductCandidate(item.brand(), item.name());
     }
 
     private static CorrectedPrice toCorrected(WrittenAdminPrice price) {
@@ -113,10 +115,10 @@ public class AdminPriceRecordService {
         }
     }
 
-    private record ProductDay(String brand, String name, LocalDate observedOn) {
+    private record ProductDay(ProductIdentity product, LocalDate observedOn) {
 
         static ProductDay from(AdminPriceRecordItemRequest item) {
-            return new ProductDay(item.brand(), item.name(), item.observedOn());
+            return new ProductDay(toCandidate(item).identity(), item.observedOn());
         }
     }
 }

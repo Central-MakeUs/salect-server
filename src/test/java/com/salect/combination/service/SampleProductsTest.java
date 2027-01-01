@@ -59,6 +59,18 @@ class SampleProductsTest {
     }
 
     @Test
+    @DisplayName("공백과 밑줄만 다른 이름은 같은 상품으로 합치고, 같은 예시 상품은 건너뛴다")
+    void fill_spacingDiffers_isSame() {
+        List<SampleItem> items =
+                samples(2).fill(List.of(item("예시_상품 0", 9_000), item("예시상품0", 8_000)));
+
+        assertThat(items)
+                .containsExactly(
+                        new SampleItem(1, item("예시상품0", 8_000)),
+                        new SampleItem(null, item("예시 상품 1", 2_000)));
+    }
+
+    @Test
     @DisplayName("브랜드가 다르거나 색이 다르면 다른 상품이다")
     void fill_differentBrandOrColor_isNotSame() {
         List<SampleItem> items =

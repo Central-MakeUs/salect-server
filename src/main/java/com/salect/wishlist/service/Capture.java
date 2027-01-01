@@ -13,7 +13,7 @@ import java.time.temporal.ChronoUnit;
 
 /**
  * 담으려고 캡처한 상품과 그 분류·가격. candidate의 이름은 잘못 읽힌 단어를 고친 것이고, misreadName은 고치기 전 이름이다(고치지 않았으면 null).
- * isTrusted는 캡처한 가격을 찍은 날의 가격으로 믿고 공용 기록에 넣어도 되는지다.
+ * isTrusted는 캡처한 가격을 찍은 날의 가격으로 믿고 공용 기록에 넣어도 되는지고, isColorGuessed면 candidate로 상품의 이름을 바꾸지 않는다.
  */
 record Capture(
         ProductCandidate candidate,
@@ -24,7 +24,8 @@ record Capture(
         Integer couponPrice,
         Instant capturedAt,
         boolean isManualInput,
-        boolean isTrusted) {
+        boolean isTrusted,
+        boolean isColorGuessed) {
 
     /** 찍은 지 이보다 오래된 캡처의 가격은 지금 가격으로 보지 않아 공용 기록에 넣지 않는다. */
     private static final Duration MAX_RECORDABLE_AGE = Duration.ofDays(7);
@@ -48,7 +49,8 @@ record Capture(
                 request.couponPrice(),
                 capturedAt.truncatedTo(ChronoUnit.MICROS),
                 request.isManualInput(),
-                !isDateUnknown && !isTooOld && !request.isEdited() && !candidate.isTruncated());
+                !isDateUnknown && !isTooOld && !request.isEdited() && !candidate.isTruncated(),
+                request.isColorGuessed());
     }
 
     boolean isTruncated() {
@@ -87,6 +89,7 @@ record Capture(
                 couponPrice,
                 capturedAt,
                 isManualInput,
-                isTrusted);
+                isTrusted,
+                isColorGuessed);
     }
 }

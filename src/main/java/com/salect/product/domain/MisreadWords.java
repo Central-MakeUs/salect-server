@@ -22,6 +22,10 @@ public final class MisreadWords {
 
     private MisreadWords() {}
 
+    static boolean isMisread(String word) {
+        return ANSWERS.containsKey(word.toLowerCase(Locale.ROOT));
+    }
+
     /** 정리한 상품명을 받는다. 잘린 이름의 마지막 단어도 고쳐야 전체 이름으로 다시 캡처했을 때 같은 상품으로 잇는다. */
     public static String correct(String name) {
         if (name == null) {

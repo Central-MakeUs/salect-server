@@ -14,6 +14,7 @@ import com.salect.global.error.ErrorCode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +46,17 @@ class SwaggerDocsTest {
     void swaggerPaths_withoutAuth_areOpen() throws Exception {
         mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
         mockMvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("서버가 정하는 isColorGuessed는 요청 문서에 나오지 않는다")
+    void itemRequests_colorGuessed_isHidden() throws Exception {
+        for (String request : List.of("WishlistAddItemRequest", "SampleCombinationItemRequest")) {
+            String properties = "$.components.schemas." + request + ".properties";
+            mockMvc.perform(get("/v3/api-docs"))
+                    .andExpect(jsonPath(properties + ".name").exists())
+                    .andExpect(jsonPath(properties + ".isColorGuessed").doesNotExist());
+        }
     }
 
     @Test

@@ -137,7 +137,7 @@ public interface PriceRecordRepository extends JpaRepository<PriceRecord, UUID> 
     /**
      * 배열의 같은 자리 값들이 상품과 지금 가격 하나다. 배열 순서대로 하나씩 돌려준다. 묶인 상품의 기록 중 날짜와 판매가가 같은 것은 한 건으로 센다.
      *
-     * <p>아직 없는 상품이면 productId가 null이다. priceGroupKeys의 값은 상품이 없거나 저장된 키가 비어 있을 때만 쓴다.
+     * <p>아직 없는 상품이면 productId가 null이다. priceGroupKeys의 값이 null이면 상품에 저장된 키를 쓴다.
      */
     @Query(
             nativeQuery = true,
@@ -145,7 +145,7 @@ public interface PriceRecordRepository extends JpaRepository<PriceRecord, UUID> 
                     """
                     with target as (
                         select t.position, t.product_id, t.sale_price, t.priced_on,
-                            coalesce(p.price_group_key, t.price_group_key) as price_group_key
+                            coalesce(t.price_group_key, p.price_group_key) as price_group_key
                         from unnest(
                                 cast(:productIds as bigint[]),
                                 cast(:priceGroupKeys as varchar[]),

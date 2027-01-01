@@ -4,6 +4,7 @@ import com.salect.product.domain.Product;
 import com.salect.product.service.ProductCandidate;
 import com.salect.product.service.ProductService;
 import com.salect.wishlist.domain.ProductCategory;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -28,44 +29,54 @@ public class CategoryFillService {
         if (targets.stream().noneMatch(CategoryTarget::isCategoryMissing)) {
             return targets.stream().map(CategoryTarget::category).toList();
         }
-        Map<Long, Product> matchedProducts = findMatchedProducts(targets);
-        CategoryGuesses guesses =
-                categoryGuessFinder.find(
-                        targets.stream()
-                                .map(CategoryTarget::productId)
-                                .filter(Objects::nonNull)
-                                .collect(Collectors.toSet()));
+        Set<Long> productIds =
+                targets.stream()
+                        .map(CategoryTarget::productId)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toSet());
+        Map<Long, ProductCandidate> names = findNames(targets, productIds);
+        CategoryGuesses guesses = categoryGuessFinder.find(productIds);
         return targets.stream()
                 .map(
                         target ->
                                 target.isCategoryMissing()
-                                        ? guess(target, matchedProducts, guesses)
+                                        ? guess(target, targets, names, guesses)
                                         : target.category())
                 .toList();
     }
 
-    private static ProductCategory guess(
-            CategoryTarget target, Map<Long, Product> matchedProducts, CategoryGuesses guesses) {
-        Product matched = matchedProducts.get(target.productId());
-        return matched != null
-                ? guesses.guess(matched)
-                : guesses.guess(target.productId(), target.candidate());
+    /** 상품마다 담은 뒤의 이름. 담으면 이름이 바뀔 상품은 바뀐 이름이다. */
+    private Map<Long, ProductCandidate> findNames(
+            List<CategoryTarget> targets, Set<Long> productIds) {
+        Map<Long, Product> products =
+                productService.findAll(productIds).stream()
+                        .collect(Collectors.toMap(Product::getId, Function.identity()));
+        Map<Long, ProductCandidate> names = new HashMap<>();
+        for (CategoryTarget target : targets) {
+            Product product = products.get(target.productId());
+            if (product != null && target.canRename() && target.candidate().renames(product)) {
+                names.putIfAbsent(target.productId(), target.candidate());
+            }
+        }
+        products.forEach((id, product) -> names.putIfAbsent(id, ProductCandidate.of(product)));
+        return names;
     }
 
     /**
-     * 잘린 이름에 맞는 상품. 전체 이름의 상품을 함께 담으면 잘린 이름은 그 상품이 아닌 다른 상품으로 담기므로(WishlistAddition#addScreen) 그런
-     * 이름은 뺀다. 한 상품이 서로 다른 길이로 잘린 이름 여럿으로 오면, 담을 때는 하나만 그 상품이 되지만 여기서는 모두 그 상품의 분류를 쓴다.
+     * 이미 있는 상품이면 보낸 이름과 표기가 다를 수 있으므로 그 상품의 이름으로 찾는다. 전체 이름의 상품을 함께 담으면 잘린 이름은 그 상품이 아닌 다른 상품으로
+     * 담기므로(WishlistAddition#addScreen) 보낸 이름으로 찾는다. 한 상품이 서로 다른 길이로 잘린 이름 여럿으로 오면, 담을 때는 하나만 그 상품이
+     * 되지만 여기서는 모두 그 상품의 분류를 쓴다.
      */
-    private Map<Long, Product> findMatchedProducts(List<CategoryTarget> targets) {
-        Set<Long> matchedIds =
-                targets.stream()
-                        .filter(target -> target.productId() != null)
-                        .filter(target -> target.candidate().isTruncated())
-                        .filter(target -> !isFullNameIncluded(target.candidate(), targets))
-                        .map(CategoryTarget::productId)
-                        .collect(Collectors.toSet());
-        return productService.findAll(matchedIds).stream()
-                .collect(Collectors.toMap(Product::getId, Function.identity()));
+    private static ProductCategory guess(
+            CategoryTarget target,
+            List<CategoryTarget> targets,
+            Map<Long, ProductCandidate> names,
+            CategoryGuesses guesses) {
+        ProductCandidate name = names.get(target.productId());
+        boolean isOtherProduct =
+                target.candidate().isTruncated() && isFullNameIncluded(target.candidate(), targets);
+        return guesses.guess(
+                target.productId(), name == null || isOtherProduct ? target.candidate() : name);
     }
 
     private static boolean isFullNameIncluded(
